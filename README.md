@@ -1,0 +1,30 @@
+# Security event lake
+
+A detection pipeline that turns AWS CloudTrail and GuardDuty data into deduplicated, tested alerts within about 15 minutes. The data is normalised to OCSF, stored in Apache Iceberg on S3, and queried with Athena.
+
+> Work in progress. The full design is in [`docs/plan.md`](docs/plan.md); this README will follow the structure in plan section 1 once there are results to show.
+
+## Status
+
+- [x] Repo skeleton, CI (lint, tests, Terraform validate and tflint)
+- [x] Terraform state bootstrap (`infra/envs/bootstrap-state`)
+- [ ] Week 1: accounts, management stack, platform module, raw landing, spikes, fixture inventory
+
+## Getting started
+
+1. Follow [`docs/bootstrap.md`](docs/bootstrap.md): accounts, access, budget, day-1 trail, state bucket.
+2. `uv sync` then `make check` runs everything CI runs.
+3. `make plan ENV=<management|security-live|security-replay|sandbox>`, then `make apply ENV=…`.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `infra/` | Terraform: `modules/platform` (reusable), `modules/sec_lake`, one root module per environment |
+| `ingestion/` | normaliser, IAM snapshot and GeoIP refresh Lambdas |
+| `pipeline/` | the 5-minute cycle steps |
+| `detections/` | rule YAML, SQL and fixtures |
+| `transform/` | dbt models |
+| `tools/` | synthetic logins, capture and replay (replay environment only) |
+| `orchestration/` | Step Functions definitions and the local Airflow DAG |
+| `docs/` | plan, bootstrap, ADRs, data sources, reviews |

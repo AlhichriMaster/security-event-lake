@@ -1,0 +1,9 @@
+# Copy to backend.hcl (git-ignored). Values come from the bootstrap-state output "backend_hcl".
+# The state bucket lives in the security account, so "profile" is always a security-account profile,
+# even for stacks whose resources live in another account.
+bucket       = "sec-tfstate-xxxxxxxx"
+key          = "security-event-lake/security-replay/terraform.tfstate"
+region       = "eu-west-2"
+profile      = "sec-security-admin"
+use_lockfile = true
+encrypt      = true

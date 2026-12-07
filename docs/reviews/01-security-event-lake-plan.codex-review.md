@@ -1,0 +1,81 @@
+# Codex review of 01-security-event-lake-plan.md
+
+> Reviewer: Codex CLI 0.174.0, model gpt-6-astra (as reported in the run header), read-only sandbox, 2026-12-06. Unedited output below.
+
+## Verdict
+
+Revise before implementation. The overall architecture is sensible and covers most deliverables, but the plan does not yet establish reliable incremental processing, retry-safe alerts, or correct historical detection semantics. Those are central requirements, not implementation details. Athena compaction, native AWS raw layouts, and ingest-driven evaluation are reasonable deviations; the latter needs a stronger design. Five weeks is plausible only with an early end-to-end slice, simpler enrichment and delivery, and explicit cuts to optional work.
+
+## Findings
+
+1. **Blocker — §§3.1–3.2, 6.2–6.5: The ingestion watermark can permanently skip records.**  
+   `_ingested_at` is assigned before records become visible in staged/fact tables. A normaliser can timestamp a row, finish after the current merge, and leave that row behind a watermark advanced to `run_end`. “New landing partitions” also does not identify new files arriving in an already processed daily partition. Deterministic filenames prevent some duplication but do not solve either problem.  
+   **Fix:** Track immutable source objects in a processing manifest, select a closed batch, and advance a committed batch cursor only after its staged/fact writes succeed. Specify timestamp stability on retry, midnight handling, landing partition discovery, and recovery after partial merges.
+
+2. **Blocker — §§3.2, 6.3, 7.2–7.3: Ingest-time candidates alone do not make late-event detections correct.**  
+   An hour-late event will lack context if `lookback_start` means “now minus lookback.” Filtering recent event-time partitions can exclude it altogether. A late login can change both its predecessor and successor pairs; a late failure can make an already processed success critical. GuardDuty correlation must also react when either side arrives second.  
+   **Fix:** Define candidate-relative event-time context and reevaluate affected pairs/windows from both arrival directions. Derive partition bounds from those candidates. Add out-of-order tests, including events older than the normal lookback, and define a separate historical backfill policy.
+
+3. **Blocker — §6.6: Alert persistence and delivery are not retry-safe.**  
+   Repeating a successful merge adds the same `event_count` and evidence again. A crash after insertion but before SNS publication can strand an alert because the next run publishes only alerts “inserted this run.” A crash after publication but before setting `notified_at` creates an ambiguous delivery outcome. Suppression matching is also underspecified: placing status/time conditions in `WHEN MATCHED` does not make an expired match become `NOT MATCHED`.  
+   **Fix:** Define stable detection-occurrence IDs, idempotently record their association with alerts, and derive counts from unique occurrences. Add a durable pending-notification/outbox process independent of the current run. State at-least-once notification semantics and test failures around every commit/publish boundary. Specify the suppression predicate and alert-generation key precisely.
+
+4. **Major — §§3.1, 6.1, 6.5–6.6: MERGE inputs and concurrent writers remain unsafe.**  
+   Duplicate events can occur across different files; GuardDuty export and fast-path copies have different source keys. Multiple rule rows can also share one alert dedup key. Athena raises an error when multiple source rows match one target row; deterministic object names do not deduplicate such inputs. The parallel rule map also writes one shared alerts table, while maintenance and status updates introduce further writers. [Athena MERGE documentation](https://docs.aws.amazon.com/us_en/athena/latest/ug/merge-into-statement.html)  
+   **Fix:** Deduplicate each merge source by its documented natural key, including the composite GuardDuty version key. Aggregate rule results before alert merging. Serialize shared-table writes initially and add bounded conflict retries. Replace the non-atomic “check for running execution” with an atomic lease; include maintenance/backfills in the coordination design.
+
+5. **Major — §§6.4, 7.3: The baseline definitions do not implement the specified trailing 30 days.**  
+   `first_seen < event_time - 30d` tests whether an operation is old, not whether it occurred within the preceding month. Lifetime `first_seen`/`last_seen` cannot reliably answer historical as-of queries after later observations have updated them. Daily baseline refreshes may also absorb candidates before detection. The seven-day principal/key exclusions silently suppress exactly the new-account/new-key attacks these rules should expose.  
+   **Fix:** Keep daily observations or query retained events for `[candidate_time - 30d, candidate_time)`, excluding the candidate itself. Define baseline/detection ordering. Treat cold-start confidence separately from detection eligibility and document it as a deviation. For key location, test country and ASN membership independently: an unseen combination of two previously seen values is not necessarily a new country or ASN.
+
+6. **Major — §§3.4, 6.2–6.4, 8: `data_origin` does not actually isolate replay from live processing.**  
+   Replaying a captured live event preserves `eventID`, but merges use only `event_uid`; the replay can disappear into the live row or alter its provenance. Live Stratus activity initially arrives through the ordinary CloudTrail path and therefore needs an explicit classification mechanism. Rule state, suppression state, and metrics are not scoped by replay dataset.  
+   **Fix:** Use separate replay tables/schemas and state namespaces, or include an explicit dataset/run namespace in all relevant keys. Establish how original attack captures are labelled. Require a replay-twice test that proves live rows, baselines, watermarks, alerts, and metrics remain unchanged.
+
+7. **Major — §§6.2, 7.1, 7.3: Brute-force identity and escalation semantics are incomplete.**  
+   `HIDDEN_DUE_TO_SECURITY_REASONS` is not a shared user identity; grouping it as one user combines unrelated attempts. Missing principals have the same risk. A later success must trigger reevaluation, and §6.6 only updates counts/evidence—not severity—so an existing medium alert may never become critical.  
+   **Fix:** Use account-scoped, known user identities for the user grouping and retain unknown-user attempts only in the IP grouping. Define success correlation for each grouping, persist maximum severity, and decide whether escalation sends another notification. Test shared IPs, hidden users, a success arriving in a later run, and overlapping windows.
+
+8. **Major — §§4, 6.1–6.2, 7.3: GuardDuty correlation assumes identity and timestamps that are not universally available.**  
+   GuardDuty findings cover many resource types; they do not universally provide a CloudTrail-compatible `principal_arn`. Sample findings contain placeholder identities, so pairing one with an arbitrary synthetic sensitive call does not prove the join works. `updated_at` also needs to be distinguished from the underlying activity interval. [Finding details](https://docs.aws.amazon.com/guardduty/latest/ug/findings-summary.html), [sample findings](https://docs.aws.amazon.com/guardduty/latest/ug/sample_findings.html)  
+   **Fix:** Limit v1 correlation to explicitly supported finding types, preserve account/access-key/principal identifiers and activity timestamps, and define the identity resolution. Build fixtures with deliberately matching identifiers. Configure detectors, export destinations, and EventBridge routing for each supported region; GuardDuty export configuration is regional. The 15-minute setting applies to updates, while new active findings normally export within about five minutes. [Export documentation](https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_exportfindings.html)
+
+9. **Major — §6.4: The dbt dependency graph and historical dimension semantics are missing.**  
+   The five-minute path runs `fct_*`, but those models depend on `int_ip_geo`; the stated daily sequence does not explicitly refresh that model either. Newly observed IPs can therefore remain unenriched. A check-strategy snapshot records observed changes when snapshots run; it does not automatically reconstruct IAM state at historical event times from archived inventory.  
+   **Fix:** Specify the complete execution graph, dbt runtime host, incremental predicates, and dependency refresh ordering. Preserve inventory observation time, model effective intervals explicitly for backfills, and define unknown/deleted principal handling. Test an old event arriving after a principal changes and a new IP first appearing between daily builds.
+
+10. **Major — §§7.3, 8: The fixture requirement is too weak to validate the rule semantics.**  
+    London–Sydney and nine-failure fixtures cover only easy cases. Impossible travel needs the specified 900 km/h and 24-hour bounds, equal timestamps, late intermediate logins, and identity consistency. Discovery needs exact distinct-operation/error thresholds and boundary cases. Stratus technique availability and whether a chosen capture reaches those thresholds remain **uncertain**; a technique label is not evidence of fixture suitability. DuckDB transpilation cannot prove Athena execution semantics.  
+    **Fix:** Inventory exact captures and expected events before scheduling implementation. Add threshold±1, window-boundary, null-identity, duplicate, and late-arrival cases. Run changed-rule Athena fixtures as a merge gate, with pinned tool/adapter versions. Athena engine 3 documents `RANGE PRECEDING` support; test the exact timestamp/interval expression rather than treating all window frames as unsupported. [Engine 3 documentation](https://docs.aws.amazon.com/athena/latest/ug/engine-versions-reference-0003.html)
+
+11. **Major — §§2, 4, 10: “Terraform apply from empty accounts” overstates the bootstrap contract.**  
+    Account creation/access, organization setup, backend creation, trust relationships, and imports precede the advertised apply. “Management: billing only” is also inaccurate when it performs organization administration. Three accounts are sound isolation, but add substantial setup work. Creating an organization trail from management or a delegated administrator is supported; sandbox membership alone does not grant trail administration. [CloudTrail delegated administrator documentation](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-delegated-administrator.html)  
+    **Fix:** State bootstrap prerequisites and ordered root-module applies, then test that documented path. Validate actual denied tampering events early; do not assume Stratus targets the organization trail. Define region-deny SCP exemptions for global services. SNS email also requires subscription confirmation, contrary to “needs no setup.”
+
+12. **Major — §§6.1, 10: Notification filtering and acceptance assume guarantees S3 does not provide.**  
+    “One message per object” is invalid: notifications are at-least-once and can arrive out of order. Generic prefix/suffix filtering cannot express an interior `/CloudTrail/` match across variable account paths; both logs and digests can end in `.json.gz`. [S3 delivery semantics](https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html), [filter restrictions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-filtering.html)  
+    **Fix:** Specify actual per-account prefixes, suitable EventBridge filtering, or safe digest rejection in the consumer. Test duplicate and unordered messages, and accept “every relevant object eventually processed once logically,” not one physical message.
+
+13. **Major — §§1, 8, 10, 12: Several shared requirements are only partially covered.**  
+    Metadata columns are promised for normalised rows, not **every table**. `--start/--end` is demonstrated for normalisation/replay, not all jobs. CI omits an explicit `dbt build` against a dev schema. Daily quality checks do not stop the five-minute detection path from consuming bad facts. Security Lake as the managed alternative is absent from the README expectations.  
+    **Fix:** Add a compact requirement-to-component/check matrix. Define provenance for aggregated tables, bounded-run semantics for each job, dev-schema dbt CI through OIDC, and blocking checks before detection. Record deliberate exceptions instead of claiming complete conformity.
+
+14. **Major — §§1, 9, 12: Latency acceptance quietly weakens the spec and measures the wrong boundary.**  
+    The spec targets alerts within 15 minutes; the gate accepts any measured percentile. Using the earliest evidence event makes a 30-minute follow-up rule appear slow before its condition even exists. `_ingested_at - event_time` includes processing delay, and SNS publish success does not establish email/Slack delivery.  
+    **Fix:** Document a measurable SLO deviation with sample size and observation period. Report evidence age, condition-satisfied-to-publish latency, and source-arrival-to-publish latency separately. Define the notification endpoint and exclude replay from live latency. Report unavailable FP rates as N/A with counts, rather than manufacturing a percentage from no reviewed alerts.
+
+15. **Major — §§9–10: Cost and schedule omit substantial work already implied by the design.**  
+    The Athena estimate’s arithmetic is reasonable for 3,000 minimum-sized queries, but the actual path includes eight detection queries, up to eight alert merges, three staged merges, fact refreshes, notification updates, and run-log writes per cycle—before dbt helpers, dashboards, maintenance, and CI. Ten MB is a billing floor, not a scan estimate. [Athena pricing](https://aws.amazon.com/athena/pricing/) Week 0 extends the five-week budget; week 5 cannot both finish four rules and supply a full week of stable observations.  
+    **Fix:** Count statements and Step Functions transitions for empty and nonempty runs, then measure a representative cycle. Build one rule through notification and replay by week 2, finish all rules by week 4, and reserve week 5 for measurement/documentation. Cut Slack, the second archive importer, duplicate GeoIP formats, and elaborate dashboards first. Prefer a simple enrichment view initially. D5 is reasonable trial management, but explicitly delays live GuardDuty collection.
+
+16. **Minor — §§2–3, 8–12: Several otherwise good decisions need narrower claims and stronger acceptance checks.**  
+    Athena `OPTIMIZE`/`VACUUM` is a sound portfolio-scale substitute, but needs retention settings, maintenance coordination, and measured benefit—not unconditional hourly work. [Athena OPTIMIZE](https://docs.aws.amazon.com/athena/latest/ug/optimize-statement.html) Keeping AWS-native raw paths and moving geo enrichment into marts are also sound. However, row-count stability alone does not prove idempotency, and “CI green on an empty suite” proves little.  
+    **Fix:** Check stable keys, values, counts, evidence, notifications, and state across retries. Add commit/publish failure injection, concurrent-start tests, source-aware reconciliation, and a clean bootstrap exercise. Resolve the highest-risk `[verify]` items in week 1. Group related deviations into 3–5 ADRs rather than promising one ADR for every deviation plus additional decisions.
+
+## What the plan gets right
+
+- Starts CloudTrail early and keeps archives primarily for backfill and tests.
+- Chooses a credible, reusable stack with OIDC, raw retention, budgets, and operational alarms.
+- Recognizes the need for serialized ingestion commits, provenance, late-data handling, and real-Athena tests.
+- Uses sensible cost-conscious alternatives: local Grafana, Athena maintenance, and delayed GuardDuty activation.
+- Includes documentation, replay, measured results, and explicit tradeoffs as deliverables.

@@ -1,0 +1,57 @@
+SHELL := /bin/bash
+TF_ENVS := management security-live security-replay sandbox
+ENV ?=
+
+.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check
+
+help:
+	@echo "make bootstrap-state        create the Terraform state bucket (local state, once)"
+	@echo "make init ENV=<env>         terraform init with infra/envs/<env>/backend.hcl"
+	@echo "make plan ENV=<env>         terraform plan for one environment"
+	@echo "make apply ENV=<env>        terraform apply for one environment (asks for approval)"
+	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
+	@echo "environments: $(TF_ENVS)"
+
+bootstrap-state:
+	terraform -chdir=infra/envs/bootstrap-state init
+	terraform -chdir=infra/envs/bootstrap-state apply
+
+_require-env:
+	@test -n "$(ENV)" || (echo "set ENV=<one of: $(TF_ENVS)>"; exit 1)
+	@test -f infra/envs/$(ENV)/backend.hcl || (echo "missing infra/envs/$(ENV)/backend.hcl (copy the .example)"; exit 1)
+
+init: _require-env
+	terraform -chdir=infra/envs/$(ENV) init -backend-config=backend.hcl
+
+plan: _require-env
+	terraform -chdir=infra/envs/$(ENV) plan -out=$(ENV).tfplan
+
+apply: _require-env
+	terraform -chdir=infra/envs/$(ENV) apply $(ENV).tfplan
+
+fmt:
+	terraform fmt -recursive infra
+	uv run ruff format .
+
+fmt-check:
+	terraform fmt -check -recursive infra
+	uv run ruff format --check .
+
+validate:
+	@for d in infra/envs/bootstrap-state $(addprefix infra/envs/,$(TF_ENVS)); do \
+		echo "== $$d"; \
+		terraform -chdir=$$d init -backend=false -input=false >/dev/null && \
+		terraform -chdir=$$d validate || exit 1; \
+	done
+
+tflint:
+	tflint --init
+	tflint --recursive --config "$(CURDIR)/.tflint.hcl"
+
+lint:
+	uv run ruff check .
+
+test:
+	uv run pytest
+
+check: fmt-check validate tflint lint test
