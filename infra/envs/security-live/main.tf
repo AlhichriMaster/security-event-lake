@@ -16,8 +16,9 @@ module "platform" {
 module "sec_lake" {
   source = "../../modules/sec_lake"
 
-  env         = "live"
-  kms_key_arn = module.platform.kms_key_arn
+  env              = "live"
+  kms_key_arn      = module.platform.kms_key_arn
+  ops_alert_emails = var.ops_alert_emails
   organization_trail = {
     name                  = var.organization_trail_name
     management_account_id = var.management_account_id

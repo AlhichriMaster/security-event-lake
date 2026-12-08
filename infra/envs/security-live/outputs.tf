@@ -25,3 +25,33 @@ output "organization_trail_arn" {
   description = "Management-owned organization trail ARN."
   value       = module.sec_lake.organization_trail_arn
 }
+
+output "raw_queue_arn" {
+  description = "Raw object notification queue ARN."
+  value       = module.sec_lake.raw_queue_arn
+}
+
+output "raw_queue_url" {
+  description = "Raw object notification queue URL."
+  value       = module.sec_lake.raw_queue_url
+}
+
+output "raw_dlq_arn" {
+  description = "Raw object processing and EventBridge delivery DLQ ARN."
+  value       = module.sec_lake.raw_dlq_arn
+}
+
+output "raw_dlq_url" {
+  description = "Raw object processing and EventBridge delivery DLQ URL."
+  value       = module.sec_lake.raw_dlq_url
+}
+
+output "ops_topic_arn" {
+  description = "Operational alarm SNS topic ARN."
+  value       = module.sec_lake.ops_topic_arn
+}
+
+output "raw_cloudtrail_rule_name" {
+  description = "Default-bus rule forwarding raw CloudTrail objects."
+  value       = module.sec_lake.raw_cloudtrail_rule_name
+}

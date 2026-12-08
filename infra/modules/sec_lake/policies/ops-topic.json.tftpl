@@ -1,0 +1,21 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CloudWatchPublish",
+      "Effect": "Allow",
+      "Principal": {"Service": "cloudwatch.amazonaws.com"},
+      "Action": "sns:Publish",
+      "Resource": "${topic_arn}",
+      "Condition": {"StringEquals": {"aws:SourceAccount": "${account_id}"}}
+    },
+    {
+      "Sid": "DenyInsecureTransport",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": ["sns:Publish", "sns:Subscribe"],
+      "Resource": "${topic_arn}",
+      "Condition": {"Bool": {"aws:SecureTransport": "false"}}
+    }
+  ]
+}

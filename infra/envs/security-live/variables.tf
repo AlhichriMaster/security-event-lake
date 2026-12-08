@@ -3,6 +3,12 @@ variable "aws_profile" {
   type        = string
 }
 
+variable "ops_alert_emails" {
+  description = "Operational alarm email subscribers; put real addresses only in git-ignored tfvars."
+  type        = list(string)
+  default     = []
+}
+
 variable "region" {
   description = "Home region for the lake (decision D2)."
   type        = string
