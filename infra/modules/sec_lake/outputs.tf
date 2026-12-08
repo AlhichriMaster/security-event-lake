@@ -1,3 +1,13 @@
+output "landing_bucket" {
+  description = "Normaliser landing bucket name."
+  value       = aws_s3_bucket.landing.id
+}
+
+output "normaliser_function_name" {
+  description = "Normaliser Lambda function name."
+  value       = aws_lambda_function.normaliser.function_name
+}
+
 output "raw_bucket" {
   description = "Raw source-of-truth bucket name."
   value       = aws_s3_bucket.raw.id

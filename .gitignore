@@ -16,6 +16,7 @@ __pycache__/
 .ruff_cache/
 dist/
 build/
+.build/
 
 # Data that must never be committed (licences / size)
 *.mmdb
