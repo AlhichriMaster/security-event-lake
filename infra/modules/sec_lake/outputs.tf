@@ -12,3 +12,33 @@ output "organization_trail_arn" {
   description = "Management-owned organization trail ARN, or null when no trail is configured."
   value       = one(aws_cloudtrail.organization[*].arn)
 }
+
+output "raw_queue_arn" {
+  description = "Raw object notification queue ARN."
+  value       = aws_sqs_queue.raw_objects.arn
+}
+
+output "raw_queue_url" {
+  description = "Raw object notification queue URL."
+  value       = aws_sqs_queue.raw_objects.id
+}
+
+output "raw_dlq_arn" {
+  description = "Raw object processing and EventBridge delivery DLQ ARN."
+  value       = aws_sqs_queue.raw_objects_dlq.arn
+}
+
+output "raw_dlq_url" {
+  description = "Raw object processing and EventBridge delivery DLQ URL."
+  value       = aws_sqs_queue.raw_objects_dlq.id
+}
+
+output "ops_topic_arn" {
+  description = "Operational alarm SNS topic ARN."
+  value       = aws_sns_topic.ops.arn
+}
+
+output "raw_cloudtrail_rule_name" {
+  description = "Default-bus rule forwarding raw CloudTrail objects."
+  value       = aws_cloudwatch_event_rule.raw_cloudtrail.name
+}

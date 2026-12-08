@@ -4,6 +4,18 @@ variable "name_prefix" {
   default     = "sec"
 }
 
+variable "raw_queue_visibility_timeout_seconds" {
+  description = "Raw queue visibility timeout in seconds; at least 6× the normaliser Lambda timeout."
+  type        = number
+  default     = 360
+}
+
+variable "ops_alert_emails" {
+  description = "Operational alarm email subscribers; put real addresses only in git-ignored tfvars."
+  type        = list(string)
+  default     = []
+}
+
 variable "env" {
   description = "Deployment this lake serves (docs/plan.md ADR-5)."
   type        = string
