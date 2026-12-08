@@ -12,6 +12,7 @@ A detection pipeline that turns AWS CloudTrail and GuardDuty data into deduplica
 - [x] GuardDuty delegation opt-in implemented; disabled by default until week 3 (D5)
 - [x] Raw bucket and organization trail: code done, not deployed
 - [x] Raw landing path S3 → EventBridge → SQS with DLQ and ops alarm: code done, not deployed
+- [x] Normaliser Lambda skeleton: code done, not deployed
 - [ ] Week 1: accounts, management deployment, platform module, raw landing, spikes, fixture inventory
 
 ## Getting started

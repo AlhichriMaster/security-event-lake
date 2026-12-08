@@ -1,3 +1,38 @@
+variable "landing_retention_days" {
+  description = "Days to retain current landing objects."
+  type        = number
+  default     = 30
+}
+
+variable "normaliser_log_retention_days" {
+  description = "Days to retain normaliser Lambda logs."
+  type        = number
+  default     = 30
+}
+
+variable "normaliser_memory_mb" {
+  description = "Normaliser Lambda memory in MB."
+  type        = number
+  default     = 512
+}
+
+variable "normaliser_timeout_seconds" {
+  description = "Normaliser Lambda timeout; the queue visibility must be at least six times this."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = 6 * var.normaliser_timeout_seconds <= var.raw_queue_visibility_timeout_seconds
+    error_message = "raw_queue_visibility_timeout_seconds must be at least 6 * normaliser_timeout_seconds."
+  }
+}
+
+variable "normaliser_layer_arns" {
+  description = "Normaliser layers; default is AWS's public SDK for pandas 3.18.0 (pyarrow included)."
+  type        = list(string)
+  default     = ["arn:aws:lambda:us-east-1:336392948345:layer:AWSSDKPandas-Python313-Arm64:17"]
+}
+
 variable "name_prefix" {
   description = "Prefix for every resource name."
   type        = string

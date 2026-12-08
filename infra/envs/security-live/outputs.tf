@@ -1,3 +1,13 @@
+output "landing_bucket" {
+  description = "Normaliser landing bucket name."
+  value       = module.sec_lake.landing_bucket
+}
+
+output "normaliser_function_name" {
+  description = "Normaliser Lambda function name."
+  value       = module.sec_lake.normaliser_function_name
+}
+
 output "platform" {
   description = "Shared platform resources: KMS key, buckets, workgroups, run_log."
   value = {

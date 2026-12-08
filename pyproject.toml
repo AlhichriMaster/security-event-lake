@@ -8,6 +8,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "pyarrow>=19",
     "pytest>=8",
     "ruff>=0.6",
 ]
@@ -24,4 +25,5 @@ ignore = []
 "tests/**" = ["S101"]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests"]
