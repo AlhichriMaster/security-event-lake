@@ -75,9 +75,22 @@ CloudTrail console in the **management** account → Create trail:
 - New S3 bucket (created in the management account for now), SSE-S3, log file validation **on**
 - Management events, Read + Write; no data events; no Insights
 
-In week 1, Terraform creates the real organization trail from the `security` account (as delegated admin), writing to the lake's raw bucket. At that point:
-1. `aws s3 sync` this bucket's `AWSLogs/` into the raw bucket, to keep history continuous.
-2. Delete the bootstrap trail within a few hours, because two organization trails bill the second copy.
+After management has delegated CloudTrail administration to `security`:
+
+1. Apply `security-live` with the management account ID, organization ID and new trail name (default `sec-org-trail`). This creates the raw bucket and the organization trail from the security account; management owns the trail.
+2. Confirm that the new trail delivers logs from **all accounts** to the raw bucket under `cloudtrail/AWSLogs/`.
+3. Copy the day-1 bucket's `AWSLogs/` into `s3://<raw bucket>/cloudtrail/AWSLogs/`, preserving the paths. Read with the management profile and write with the security profile using a local staging directory:
+
+   ```bash
+   aws s3 sync s3://<day-1 bucket>/AWSLogs/ <local staging directory>/AWSLogs/ --profile sec-management-admin
+   aws s3 sync <local staging directory>/AWSLogs/ s3://<raw bucket>/cloudtrail/AWSLogs/ --profile sec-security-admin
+   ```
+
+   The raw bucket's default SSE-KMS encryption applies to the uploaded history. Confirm the copy completes before retiring the bootstrap trail.
+
+   The copied digest files name the day-1 bucket, so `aws cloudtrail validate-logs` can prove the integrity of that history only against the day-1 bucket. Run it there before you delete that bucket, if you want the proof.
+4. Delete `sec-org-trail-bootstrap` in the management account within hours, because two organization trails bill the second copy.
+5. Set `organization_trail_name` in the management `terraform.tfvars` to the new trail name and re-apply management so its trail protection targets the new trail.
 
 ## 6. Terraform state bucket
 
