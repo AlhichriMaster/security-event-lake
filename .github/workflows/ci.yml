@@ -14,6 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
+      # tests/test_management_policies.py renders policy files with `terraform console`.
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15"
+          terraform_wrapper: false
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
