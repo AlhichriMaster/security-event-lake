@@ -119,6 +119,7 @@ def test_protection_denies_changes_to_runner_and_sso_roles(policies):
         "Resource": [
             f"arn:aws:iam::{account}:role/{role_name}",
             f"arn:aws:iam::{account}:role/aws-reserved/sso.amazonaws.com/*",
+            f"arn:aws:iam::{account}:saml-provider/AWSSSO_*",
         ],
     }
 
