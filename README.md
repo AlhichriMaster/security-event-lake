@@ -8,7 +8,9 @@ A detection pipeline that turns AWS CloudTrail and GuardDuty data into deduplica
 
 - [x] Repo skeleton, CI (lint, tests, Terraform validate and tflint)
 - [x] Terraform state bootstrap (`infra/envs/bootstrap-state`)
-- [ ] Week 1: accounts, management stack, platform module, raw landing, spikes, fixture inventory
+- [x] Management stack code: region deny on both member accounts, trail/GuardDuty protections on sandbox only, CloudTrail delegation, GitHub OIDC plan role (not deployed)
+- [x] GuardDuty delegation opt-in implemented; disabled by default until week 3 (D5)
+- [ ] Week 1: accounts, management deployment, platform module, raw landing, spikes, fixture inventory
 
 ## Getting started
 

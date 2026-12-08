@@ -1,4 +1,4 @@
 # Copy to terraform.tfvars (git-ignored) and fill in.
 aws_profile         = "sec-security-admin"
-region              = "eu-west-2"
+region              = "us-east-1"
 security_account_id = "000000000000"
