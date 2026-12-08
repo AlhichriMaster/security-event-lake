@@ -63,7 +63,7 @@ Billing → Budgets → a cost budget of **$20/month** filtered to the `security
 
 ## 4. Decide the home region (D2)
 
-Pick one region for the lake, for example `eu-west-2`, `eu-central-1` or `us-east-1`. `us-east-1` is enabled regardless.
+The home region is **`us-east-1`**. The region-deny SCP (management stack) denies regional calls from the security and sandbox accounts anywhere else, so every stack, backend and example uses `us-east-1`.
 
 ## 5. Day-1 organization trail (if none exists)
 

@@ -23,7 +23,7 @@ A missed target is reported as measured, together with its breakdown. It is not 
 | # | Decision | Choice | Why |
 | --- | --- | --- | --- |
 | D1 | Accounts **[decide]** | Organization with `management` (organization administration, SCPs, billing), `security` (the lake) and `sandbox` (workloads, Stratus Red Team). Fallback: two accounts. | Keeps attacks away from the lake. Setup takes about one evening, budgeted in week 1. |
-| D2 | Regions | Home region plus `us-east-1`, enforced by a region-deny SCP with the standard global-service exemptions **[verify] list**. | GuardDuty detectors and exports are regional, so two regions keep that work bounded. |
+| D2 | Regions | **`us-east-1` only** (chosen at bootstrap, so home region and `us-east-1` coincide), enforced by a region-deny SCP with the standard global-service exemptions. | GuardDuty detectors and exports are regional, so two regions keep that work bounded. |
 | D3 | Alert channel | SNS email only; each subscriber confirms once. | Slack is cut. |
 | D4 | Compaction | Athena `OPTIMIZE`/`VACUUM`, run by each table's owning job (section 5.3). | Cheaper than a Glue job at this volume. The benefit is measured, not assumed. |
 | D5 | GuardDuty start | Start of week 3. | The 30-day trial then covers the rule, replay and measurement weeks. The cost is no live GuardDuty history before week 3. |
