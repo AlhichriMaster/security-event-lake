@@ -18,82 +18,85 @@ resource "aws_glue_catalog_table" "run_log" {
         location = "s3://${aws_s3_bucket.platform.bucket}/warehouse/${aws_glue_catalog_database.ops.name}/run_log"
 
         schema {
+          schema_id = 0
+          type      = "struct"
+
           fields {
             id       = 1
             name     = "run_id"
-            type     = "string"
+            type     = jsonencode("string")
             required = true
           }
           fields {
             id       = 2
             name     = "job"
-            type     = "string"
+            type     = jsonencode("string")
             required = true
           }
           fields {
             id       = 3
             name     = "step"
-            type     = "string"
+            type     = jsonencode("string")
             required = true
           }
           fields {
             id       = 4
             name     = "status"
-            type     = "string"
+            type     = jsonencode("string")
             required = true
           }
           fields {
             id       = 5
             name     = "started_at"
-            type     = "timestamp"
+            type     = jsonencode("timestamp")
             required = true
           }
           fields {
             id       = 6
             name     = "finished_at"
-            type     = "timestamp"
+            type     = jsonencode("timestamp")
             required = false
           }
           fields {
             id       = 7
             name     = "window_start"
-            type     = "timestamp"
+            type     = jsonencode("timestamp")
             required = false
           }
           fields {
             id       = 8
             name     = "window_end"
-            type     = "timestamp"
+            type     = jsonencode("timestamp")
             required = false
           }
           fields {
             id       = 9
             name     = "rows_in"
-            type     = "long"
+            type     = jsonencode("long")
             required = false
           }
           fields {
             id       = 10
             name     = "rows_out"
-            type     = "long"
+            type     = jsonencode("long")
             required = false
           }
           fields {
             id       = 11
             name     = "bytes_scanned"
-            type     = "long"
+            type     = jsonencode("long")
             required = false
           }
           fields {
             id       = 12
             name     = "duration_ms"
-            type     = "long"
+            type     = jsonencode("long")
             required = false
           }
           fields {
             id       = 13
             name     = "error"
-            type     = "string"
+            type     = jsonencode("string")
             required = false
           }
         }

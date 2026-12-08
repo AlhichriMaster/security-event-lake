@@ -80,3 +80,19 @@ def test_no_email_addresses_committed():
         if ".terraform" in path.parts:
             continue
         assert not pattern.search(path.read_text()), f"real email address in {path}"
+
+
+def test_iceberg_glue_schemas_use_the_api_format():
+    """Glue's Iceberg input needs JSON-encoded field types and a struct schema.
+
+    terraform validate accepts both mistakes; only CreateTable rejects them (#6).
+    """
+    for key, body in blocks("aws_glue_catalog_table").items():
+        if "iceberg_table_input" not in body:
+            continue
+        assert re.search(r'schema\s*{\s*schema_id\s*=\s*\d+\s*type\s*=\s*"struct"', body), key
+        types = re.findall(r"^\s+type\s*=\s*(.+)$", body, flags=re.MULTILINE)
+        field_types = [t for t in types if t.strip() != '"struct"']
+        assert field_types, key
+        for t in field_types:
+            assert t.strip().startswith("jsonencode("), f"{key}: field type {t.strip()}"
