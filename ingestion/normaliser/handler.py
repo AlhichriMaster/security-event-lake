@@ -11,6 +11,9 @@ from fnmatch import fnmatchcase
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+# The managed layer's pyarrow 24 supports only snappy and gzip codecs.
+PARQUET_COMPRESSION = "snappy"
+
 SCHEMA = pa.schema(
     [
         ("source_bucket", pa.string()),
@@ -74,7 +77,7 @@ def process_batch(event, *, s3, landing_bucket, now, run_id):
                 [provenance | {"size": size, "record_count": len(records)}], schema=SCHEMA
             )
             output = io.BytesIO()
-            pq.write_table(table, output, compression="zstd")
+            pq.write_table(table, output, compression=PARQUET_COMPRESSION)
             s3.put_object(
                 Bucket=landing_bucket,
                 Key=f"landing/_skeleton/{partition}/{object_hash}.parquet",
