@@ -1,4 +1,0 @@
-# Copy to terraform.tfvars (git-ignored) and fill in.
-aws_profile = "sec-sandbox-admin"
-region      = "eu-west-2"
-sandbox_account_id = "000000000000"

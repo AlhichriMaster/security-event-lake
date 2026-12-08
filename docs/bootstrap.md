@@ -4,18 +4,18 @@ Manual steps done once, before any `terraform apply` except `bootstrap-state`. P
 
 ## Target organization layout
 
-The organization already has a management account and `DEV` and `PROD` OUs. This project adds two OUs and two accounts and **never attaches its policies to Root, `DEV` or `PROD`**:
+The existing structure stays as it is. No new OUs are needed:
 
 ```text
 Root
-├── DEV            (existing, untouched)
-├── PROD           (existing, untouched)
-├── Security       (new OU)  → security   account: the lake, delegated admin for CloudTrail and GuardDuty
-└── Sandbox        (new OU)  → sandbox    account: workloads and Stratus Red Team
-management account (existing): organization administration and billing only
+├── DEV            → sandbox  account: workloads and Stratus Red Team
+├── PROD           → security account: the lake, delegated admin for CloudTrail and GuardDuty
+management account (existing): organization administration, billing and the existing Route53 domain
 ```
 
-The project's SCPs (the region deny and the trail protection) attach to `Sandbox` and `Security` only.
+- The project's SCPs (the region deny and the trail protection) attach **directly to the `security` and `sandbox` accounts**, never to Root or to an OU. Moving an account between OUs, or adding other accounts to `DEV`/`PROD` later, changes nothing.
+- The management account keeps its existing Route53 domain and is never used for the lake or for attacks. SCPs never apply to the management account, and Stratus Red Team only runs in `sandbox`, so the domain is unaffected. The organization trail will log the management account too, which is harmless.
+- If `DEV` and `PROD` already contain an empty account each, reuse them as `sandbox` and `security`; otherwise create two new accounts.
 
 ## 0. Check what already exists (management account)
 
@@ -34,11 +34,13 @@ aws guardduty list-detectors                                            # GuardD
 - **`DEV` and `PROD` hold real accounts:** an organization trail logs *every* account in the organization, so their activity will flow into the lake. That's good, realistic data, as long as you're comfortable keeping it. The alternative is account-level trails in `security` and `sandbox` only.
 - **GuardDuty:** when `security` becomes delegated admin, turn **off** auto-enable for the whole organization and add only `sandbox` and `security` as members, so `DEV` and `PROD` accounts don't start billing.
 
-## 1. OUs and accounts
+## 1. Accounts
 
-1. Organizations console → create the OUs `Security` and `Sandbox` under Root.
-2. Add account → `security` in `Security` and `sandbox` in `Sandbox`. Each needs a unique email address; plus-addressing on your existing mailbox works.
-3. Turn on MFA for each new account's root user (do a password reset with the account email first).
+Either reuse the existing account in each OU, or create new ones:
+
+1. **Reusing:** if `DEV` and `PROD` each already hold an empty member account, use the one in `PROD` as `security` and the one in `DEV` as `sandbox`. Never use the management account for either.
+2. **Creating:** Organizations console → Add account → `security` in `PROD` and `sandbox` in `DEV`. Each needs a unique email address; plus-addressing on your existing mailbox works.
+3. Make sure MFA is on for each account's root user (for a new account, do a password reset with the account email first).
 
 ## 2. Access (IAM Identity Center)
 
@@ -90,3 +92,6 @@ terraform -chdir=infra/envs/bootstrap-state output -raw backend_hcl
 For each of `management`, `security-live`, `security-replay` and `sandbox`, copy `backend.hcl.example` to `backend.hcl`. Paste in the bucket name, keep the per-environment `key`, and leave `profile = "sec-security-admin"`: the state always lives in the security account. Then copy `terraform.tfvars.example` to `terraform.tfvars` with that environment's own profile and account ID.
 
 The bootstrap state file stays local (`infra/envs/bootstrap-state/terraform.tfstate`, git-ignored). If it's lost, nothing breaks: import the bucket.
+
+
+47_mT+^AVS4ex)Y

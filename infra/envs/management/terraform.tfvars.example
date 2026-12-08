@@ -1,4 +1,0 @@
-# Copy to terraform.tfvars (git-ignored) and fill in.
-aws_profile = "sec-management-admin"
-region      = "eu-west-2"
-management_account_id = "000000000000"
