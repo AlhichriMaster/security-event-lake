@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Principal": {
+        "AWS": "arn:aws:iam::${sandbox_account_id}:root"
+      },
+      "Condition": {
+        "ArnLike": {
+          "aws:PrincipalArn": "arn:aws:iam::${sandbox_account_id}:role/aws-reserved/sso.amazonaws.com/${sso_admin_role_name_pattern}"
+        },
+        "StringLike": {
+          "sts:RoleSessionName": "stratus-*"
+        }
+      }
+    }
+  ]
+}

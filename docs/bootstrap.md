@@ -108,5 +108,30 @@ For each of `management`, `security-live`, `security-replay` and `sandbox`, copy
 
 The bootstrap state file stays local (`infra/envs/bootstrap-state/terraform.tfstate`, git-ignored). If it's lost, nothing breaks: import the bucket.
 
+## Running Stratus Red Team
 
-47_mT+^AVS4ex)Y
+After the management protections and `security-live` stack are in place, initialise, review and apply `infra/envs/sandbox` with `make init ENV=sandbox`, `make plan ENV=sandbox`, then `make apply ENV=sandbox`. GuardDuty membership and the normal-activity Lambda come later; this stack currently creates the runner role.
+
+Add this profile to your local `~/.aws/config` (not this repo), using the `stratus_runner_role_arn` output for `role_arn`:
+
+```ini
+[profile sec-stratus-runner]
+role_arn = arn:aws:iam::<sandbox-account-id>:role/sec-stratus-runner
+source_profile = sec-sandbox-admin
+role_session_name = stratus-<technique>
+region = us-east-1
+```
+
+Replace `<technique>` with the technique for each run. Only the sandbox IAM Identity Center admin role can assume the runner, and the trust policy requires session names to start with `stratus-`. Sessions last at most one hour. The session label appears in CloudTrail, for example `assumed-role/sec-stratus-runner/stratus-aws.defense-evasion.cloudtrail-stop`, so captures can filter the run's principal.
+
+The complete role session name must be at most 64 characters using only `[A-Za-z0-9_+=,.@-]`. Shorten long technique IDs in the session name, for example by dropping the leading `aws.`. Capture filtering relies only on the `stratus-` prefix; keep the full technique ID in Stratus commands.
+
+Log in with `aws sso login --profile sec-sandbox-admin`, then run Stratus **only with the runner profile** in the sandbox account:
+
+```bash
+AWS_PROFILE=sec-stratus-runner stratus detonate <technique>
+AWS_PROFILE=sec-stratus-runner stratus cleanup <technique>
+AWS_PROFILE=sec-stratus-runner stratus status
+```
+
+Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner, IAM Identity Center roles and SAML provider from direct IAM changes.

@@ -1,0 +1,14 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Deny",
+      "NotAction": ["iam:Get*", "iam:List*"],
+      "Resource": [
+        "${runner_role_arn}",
+        "arn:aws:iam::${sandbox_account_id}:role/aws-reserved/sso.amazonaws.com/*",
+        "arn:aws:iam::${sandbox_account_id}:saml-provider/AWSSSO_*"
+      ]
+    }
+  ]
+}

@@ -17,3 +17,25 @@ variable "sandbox_account_id" {
     error_message = "sandbox_account_id must be a 12-digit AWS account ID."
   }
 }
+
+variable "stratus_runner_role_name" {
+  description = "IAM role name for Stratus Red Team runs in the sandbox account."
+  type        = string
+  default     = "sec-stratus-runner"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_+=,.@-]{1,64}$", var.stratus_runner_role_name))
+    error_message = "stratus_runner_role_name must be 1–64 characters using letters, digits, or _+=,.@-."
+  }
+}
+
+variable "sso_admin_role_name_pattern" {
+  description = "IAM Identity Center admin role name pattern trusted to assume the runner role."
+  type        = string
+  default     = "AWSReservedSSO_AdministratorAccess_*"
+
+  validation {
+    condition     = can(regex("^AWSReservedSSO_[A-Za-z0-9_+=,.@-]+\\*?$", var.sso_admin_role_name_pattern))
+    error_message = "sso_admin_role_name_pattern must start with AWSReservedSSO_, followed by role name characters (letters, digits, or _+=,.@-), with at most one trailing * and no /."
+  }
+}
