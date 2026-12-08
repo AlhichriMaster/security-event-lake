@@ -1,7 +1,26 @@
 # security-live: the lake's live deployment in the security account
-# (docs/plan.md 4.1). The sec_lake module joins in later issues (#7, #8).
+# (docs/plan.md 4.1).
 module "platform" {
   source = "../../modules/platform"
 
   env = "live"
+
+  # Variables only: the key must not depend on the trail that uses it.
+  additional_kms_policy_documents = [templatefile("${path.module}/policies/cloudtrail-kms.json.tftpl", {
+    region                  = var.region
+    management_account_id   = var.management_account_id
+    organization_trail_name = var.organization_trail_name
+  })]
+}
+
+module "sec_lake" {
+  source = "../../modules/sec_lake"
+
+  env         = "live"
+  kms_key_arn = module.platform.kms_key_arn
+  organization_trail = {
+    name                  = var.organization_trail_name
+    management_account_id = var.management_account_id
+    organization_id       = var.organization_id
+  }
 }

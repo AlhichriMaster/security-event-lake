@@ -1,0 +1,54 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyInsecureTransport",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": "s3:*",
+      "Resource": ["${bucket_arn}", "${bucket_arn}/*"],
+      "Condition": {
+        "Bool": {"aws:SecureTransport": "false"}
+      }
+    }
+%{ if organization_trail != null ~}
+    ,
+    {
+      "Sid": "CloudTrailGetBucketAcl",
+      "Effect": "Allow",
+      "Principal": {"Service": "cloudtrail.amazonaws.com"},
+      "Action": "s3:GetBucketAcl",
+      "Resource": "${bucket_arn}",
+      "Condition": {
+        "StringEquals": {"aws:SourceArn": "${trail_arn}"}
+      }
+    },
+    {
+      "Sid": "CloudTrailWriteManagement",
+      "Effect": "Allow",
+      "Principal": {"Service": "cloudtrail.amazonaws.com"},
+      "Action": "s3:PutObject",
+      "Resource": "${bucket_arn}/cloudtrail/AWSLogs/${organization_trail.management_account_id}/*",
+      "Condition": {
+        "StringEquals": {
+          "s3:x-amz-acl": "bucket-owner-full-control",
+          "aws:SourceArn": "${trail_arn}"
+        }
+      }
+    },
+    {
+      "Sid": "CloudTrailWriteOrganization",
+      "Effect": "Allow",
+      "Principal": {"Service": "cloudtrail.amazonaws.com"},
+      "Action": "s3:PutObject",
+      "Resource": "${bucket_arn}/cloudtrail/AWSLogs/${organization_trail.organization_id}/*",
+      "Condition": {
+        "StringEquals": {
+          "s3:x-amz-acl": "bucket-owner-full-control",
+          "aws:SourceArn": "${trail_arn}"
+        }
+      }
+    }
+%{ endif ~}
+  ]
+}
