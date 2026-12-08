@@ -168,3 +168,42 @@ def test_valid_role_names_are_accepted(tmp_path, name):
     assert result.returncode == 0, result.stderr
     assert "Invalid value for variable" not in result.stderr
     assert json.loads(result.stdout) == name
+
+
+def test_default_sso_admin_role_name_pattern_is_accepted(tmp_path):
+    result = console(tmp_path, "var.sso_admin_role_name_pattern")
+    assert result.returncode == 0, result.stderr
+    assert "Invalid value for variable" not in result.stderr
+    assert json.loads(result.stdout) == "AWSReservedSSO_AdministratorAccess_*"
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "*",
+        "AWSReservedSSO_*/x",
+        "a/b",
+        "AWSReservedSSO_",
+        "AWSReservedSSO_*",
+        "AWSReservedSSO_Admin**",
+        "AWSReservedSSO_Ad*min",
+        "AWSReservedSSO_Admin Role",
+        "AWSReservedSSO_Admin?",
+    ],
+)
+def test_invalid_sso_admin_role_name_patterns_are_rejected(tmp_path, pattern):
+    result = console(
+        tmp_path, "var.sso_admin_role_name_pattern", {"sso_admin_role_name_pattern": pattern}
+    )
+    assert "Invalid value for variable" in result.stderr
+    assert "sso_admin_role_name_pattern must start with AWSReservedSSO_" in result.stderr
+
+
+@pytest.mark.parametrize("pattern", ["AWSReservedSSO_Admin", "AWSReservedSSO_Role_+=,.@-09*"])
+def test_valid_sso_admin_role_name_patterns_are_accepted(tmp_path, pattern):
+    result = console(
+        tmp_path, "var.sso_admin_role_name_pattern", {"sso_admin_role_name_pattern": pattern}
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Invalid value for variable" not in result.stderr
+    assert json.loads(result.stdout) == pattern

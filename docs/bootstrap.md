@@ -124,11 +124,14 @@ region = us-east-1
 
 Replace `<technique>` with the technique for each run. Only the sandbox IAM Identity Center admin role can assume the runner, and the trust policy requires session names to start with `stratus-`. Sessions last at most one hour. The session label appears in CloudTrail, for example `assumed-role/sec-stratus-runner/stratus-aws.defense-evasion.cloudtrail-stop`, so captures can filter the run's principal.
 
+The complete role session name must be at most 64 characters using only `[A-Za-z0-9_+=,.@-]`. Shorten long technique IDs in the session name, for example by dropping the leading `aws.`. Capture filtering relies only on the `stratus-` prefix; keep the full technique ID in Stratus commands.
+
 Log in with `aws sso login --profile sec-sandbox-admin`, then run Stratus **only with the runner profile** in the sandbox account:
 
 ```bash
 AWS_PROFILE=sec-stratus-runner stratus detonate <technique>
-AWS_PROFILE=sec-stratus-runner stratus cleanup
+AWS_PROFILE=sec-stratus-runner stratus cleanup <technique>
+AWS_PROFILE=sec-stratus-runner stratus status
 ```
 
-Run `stratus cleanup` after each run, including failed runs, and check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner and IAM Identity Center roles from direct IAM changes.
+Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner and IAM Identity Center roles from direct IAM changes.

@@ -33,4 +33,9 @@ variable "sso_admin_role_name_pattern" {
   description = "IAM Identity Center admin role name pattern trusted to assume the runner role."
   type        = string
   default     = "AWSReservedSSO_AdministratorAccess_*"
+
+  validation {
+    condition     = can(regex("^AWSReservedSSO_[A-Za-z0-9_+=,.@-]+\\*?$", var.sso_admin_role_name_pattern))
+    error_message = "sso_admin_role_name_pattern must start with AWSReservedSSO_, followed by role name characters (letters, digits, or _+=,.@-), with at most one trailing * and no /."
+  }
 }
