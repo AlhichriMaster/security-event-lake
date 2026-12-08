@@ -11,3 +11,4 @@ enable_guardduty_delegation = false
 # Match the existing organization trail; update when replacing the bootstrap trail.
 organization_trail_name = "sec-org-trail-bootstrap"
 github_repository       = "AlhichriMaster/security-event-lake"
+budget_alert_emails = ["you+aws-budget@example.com"]

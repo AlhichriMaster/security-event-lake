@@ -87,3 +87,25 @@ variable "management_account_id" {
     error_message = "management_account_id must be a 12-digit AWS account ID."
   }
 }
+
+variable "budget_name" {
+  description = "Name of the existing organization cost budget to adopt."
+  type        = string
+  default     = "My Monthly Cost Budget"
+}
+
+variable "budget_limit_usd" {
+  description = "Monthly cost budget in USD (overview cost guardrail)."
+  type        = string
+  default     = "20.0"
+}
+
+variable "budget_alert_emails" {
+  description = "Email addresses alerted by the budget. Set in the git-ignored terraform.tfvars; never commit real addresses."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.budget_alert_emails) > 0
+    error_message = "At least one budget alert email is required."
+  }
+}
