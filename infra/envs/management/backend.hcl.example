@@ -3,7 +3,7 @@
 # even for stacks whose resources live in another account.
 bucket       = "sec-tfstate-xxxxxxxx"
 key          = "security-event-lake/management/terraform.tfstate"
-region       = "eu-west-2"
+region       = "us-east-1"
 profile      = "sec-security-admin"
 use_lockfile = true
 encrypt      = true

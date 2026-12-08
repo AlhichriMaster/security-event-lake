@@ -4,8 +4,78 @@ variable "aws_profile" {
 }
 
 variable "region" {
-  description = "Home region for the lake (decision D2)."
+  description = "Management deployment region; the frozen work order permits only us-east-1."
   type        = string
+  default     = "us-east-1"
+
+  validation {
+    condition     = var.region == "us-east-1"
+    error_message = "The management stack and GuardDuty delegation must use us-east-1."
+  }
+}
+
+variable "enable_guardduty_delegation" {
+  description = "Enable GuardDuty delegation in week 3 per decision D5. Designating a delegated administrator may enable GuardDuty in the security account and start its free trial, so leave false until then."
+  type        = bool
+  default     = false
+}
+
+variable "security_account_id" {
+  description = "Security member account: region-deny SCP target and delegated administrator."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.security_account_id))
+    error_message = "security_account_id must be a 12-digit AWS account ID, never a Root or OU ID."
+  }
+
+  validation {
+    condition     = var.security_account_id != var.management_account_id
+    error_message = "The security account must be a member account, distinct from management."
+  }
+}
+
+variable "sandbox_account_id" {
+  description = "Sandbox member account: SCP target and Stratus Red Team environment."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.sandbox_account_id))
+    error_message = "sandbox_account_id must be a 12-digit AWS account ID, never a Root or OU ID."
+  }
+
+  validation {
+    condition = (
+      var.sandbox_account_id != var.management_account_id &&
+      var.sandbox_account_id != var.security_account_id
+    )
+    error_message = "The sandbox account must be distinct from management and security."
+  }
+}
+
+variable "organization_trail_name" {
+  description = "Exact organization trail name to protect, including while owned by management."
+  type        = string
+
+  validation {
+    condition = (
+      can(regex("^[A-Za-z0-9][A-Za-z0-9._-]{1,126}[A-Za-z0-9]$", var.organization_trail_name)) &&
+      !can(regex("[._-]{2}", var.organization_trail_name)) &&
+      !can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$", var.organization_trail_name))
+    )
+    error_message = "Use a valid 3-128 character CloudTrail name, without ARN wildcards or an IP address."
+  }
+}
+
+variable "github_repository" {
+  description = "Exact GitHub owner/repository allowed to assume the management plan role."
+  type        = string
+  default     = "AlhichriMaster/security-event-lake"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", var.github_repository))
+    error_message = "github_repository must be an exact owner/repository slug without wildcards."
+  }
 }
 
 variable "management_account_id" {

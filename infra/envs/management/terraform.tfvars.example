@@ -1,4 +1,13 @@
 # Copy to terraform.tfvars (git-ignored) and fill in.
-aws_profile = "sec-management-admin"
-region      = "eu-west-2"
+aws_profile           = "sec-management-admin"
+region                = "us-east-1"
 management_account_id = "000000000000"
+security_account_id   = "111111111111"
+sandbox_account_id    = "222222222222"
+
+# Enable in week 3 (D5); delegation may enable GuardDuty and start its free trial.
+enable_guardduty_delegation = false
+
+# Match the existing organization trail; update when replacing the bootstrap trail.
+organization_trail_name = "sec-org-trail-bootstrap"
+github_repository       = "AlhichriMaster/security-event-lake"
