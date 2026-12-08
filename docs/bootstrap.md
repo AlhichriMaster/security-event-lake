@@ -78,6 +78,8 @@ CloudTrail console in the **management** account → Create trail:
 After management has delegated CloudTrail administration to `security`:
 
 1. Apply `security-live` with the management account ID, organization ID and new trail name (default `sec-org-trail`). This creates the raw bucket and the organization trail from the security account; management owns the trail.
+
+   Known provider bug ([hashicorp/terraform-provider-aws#51505](https://github.com/hashicorp/terraform-provider-aws/issues/51505)): the first apply can fail right after `CreateTrail` with `InvalidTrailNameException ... Account number does not match caller's account`, because CloudTrail creates the management-owned copy a few seconds later. The trail is created correctly but saved as tainted. Do not let Terraform replace it: confirm it exists (`aws cloudtrail describe-trails --trail-name-list <trail ARN>`), then `terraform untaint 'module.sec_lake.aws_cloudtrail.organization[0]'` and plan again, which should show no changes.
 2. Confirm that the new trail delivers logs from **all accounts** to the raw bucket under `cloudtrail/AWSLogs/`.
 3. Copy the day-1 bucket's `AWSLogs/` into `s3://<raw bucket>/cloudtrail/AWSLogs/`, preserving the paths. Read with the management profile and write with the security profile using a local staging directory:
 
