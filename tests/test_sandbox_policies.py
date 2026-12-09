@@ -52,6 +52,7 @@ def console(tmp_path, expression, overrides=None):
         {
             "sandbox_account_id": "333333333333",
             "stratus_runner_role_name": "custom-stratus-runner",
+            "ci_plan_role_name": "custom-ci-plan",
             "sso_admin_role_name_pattern": "AWSReservedSSO_AdministratorAccess_test*",
         },
     ],
@@ -65,7 +66,10 @@ def policies(request, tmp_path_factory):
     ]
     for resource_type, attribute, name in bindings:
         found = resources(resource_type)
-        assert set(found) == {name}
+        assert set(found) == {
+            name,
+            "ci_plan" if resource_type == "aws_iam_role" else "ci_plan_deny_object_reads",
+        }
         match = re.search(
             rf"\b{attribute}\s*=\s*(templatefile\(.*?\n  }}\))",
             found[name],
@@ -109,10 +113,11 @@ def test_trust_is_only_sandbox_sso_admin_with_labelled_session(policies):
     }
 
 
-def test_protection_denies_changes_to_runner_and_sso_roles(policies):
+def test_protection_denies_changes_to_runner_sso_and_ci_identities(policies):
     rendered, inputs = policies
     account = inputs["sandbox_account_id"]
     role_name = inputs.get("stratus_runner_role_name", "sec-stratus-runner")
+    ci_role_name = inputs.get("ci_plan_role_name", "sec-ci-plan-sandbox")
     assert rendered["protect_identity"]["Statement"][0] == {
         "Effect": "Deny",
         "NotAction": ["iam:Get*", "iam:List*"],
@@ -120,6 +125,8 @@ def test_protection_denies_changes_to_runner_and_sso_roles(policies):
             f"arn:aws:iam::{account}:role/{role_name}",
             f"arn:aws:iam::{account}:role/aws-reserved/sso.amazonaws.com/*",
             f"arn:aws:iam::{account}:saml-provider/AWSSSO_*",
+            f"arn:aws:iam::{account}:role/{ci_role_name}",
+            f"arn:aws:iam::{account}:oidc-provider/token.actions.githubusercontent.com",
         ],
     }
 
@@ -130,7 +137,7 @@ def test_role_settings_attachments_and_output():
     assert re.search(r"^\s*max_session_duration\s*=\s*3600\s*$", role, re.MULTILINE)
     assert re.search(r'description\s*=\s*"[^"\n]*Stratus Red Team[^"\n]*stratus-', role)
     attachments = resources("aws_iam_role_policy_attachment")
-    assert set(attachments) == {"stratus_runner_admin"}
+    assert set(attachments) == {"stratus_runner_admin", "ci_plan_read_only"}
     assert attachments["stratus_runner_admin"].split() == [
         "role",
         "=",

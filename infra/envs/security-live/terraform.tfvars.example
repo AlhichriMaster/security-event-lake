@@ -6,3 +6,4 @@ management_account_id   = "000000000000"
 organization_id         = "o-exampleorgid"
 organization_trail_name = "sec-org-trail"
 # ops_alert_emails = ["you@example.com"]
+state_bucket_name = "sec-tfstate-xxxxxxxx"

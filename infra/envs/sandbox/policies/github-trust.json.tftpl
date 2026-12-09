@@ -1,0 +1,22 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "GitHubPlan",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Principal": {
+        "Federated": "${provider_arn}"
+      },
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": [
+            "repo:${github_owner}@${github_owner_id}/${github_name}@${github_repository_id}:pull_request",
+            "repo:${github_owner}@${github_owner_id}/${github_name}@${github_repository_id}:ref:refs/heads/main"
+          ]
+        }
+      }
+    }
+  ]
+}

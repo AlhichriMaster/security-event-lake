@@ -12,8 +12,8 @@
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
           "token.actions.githubusercontent.com:sub": [
-            "repo:${github_repository}:pull_request",
-            "repo:${github_repository}:ref:refs/heads/main"
+            "repo:${github_owner}@${github_owner_id}/${github_name}@${github_repository_id}:pull_request",
+            "repo:${github_owner}@${github_owner_id}/${github_name}@${github_repository_id}:ref:refs/heads/main"
           ]
         }
       }

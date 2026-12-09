@@ -19,6 +19,7 @@ TRAIL = {
     "organization_id": "o-exampleorgid",
 }
 LIVE_INPUTS = {
+    "state_bucket_name": "sec-tfstate-offline-test",
     "aws_profile": "unused-offline-test",
     "region": "us-east-1",
     "security_account_id": "111111111111",

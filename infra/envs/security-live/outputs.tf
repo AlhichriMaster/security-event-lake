@@ -65,3 +65,8 @@ output "raw_cloudtrail_rule_name" {
   description = "Default-bus rule forwarding raw CloudTrail objects."
   value       = module.sec_lake.raw_cloudtrail_rule_name
 }
+
+output "ci_plan_role_arn" {
+  description = "GitHub OIDC role ARN for read-only Terraform plans."
+  value       = aws_iam_role.ci_plan.arn
+}

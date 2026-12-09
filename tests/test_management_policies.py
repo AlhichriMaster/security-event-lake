@@ -220,8 +220,8 @@ def test_github_trust_and_read_only_permissions(policies):
         "StringEquals": {
             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
             "token.actions.githubusercontent.com:sub": [
-                "repo:AlhichriMaster/security-event-lake:pull_request",
-                "repo:AlhichriMaster/security-event-lake:ref:refs/heads/main",
+                "repo:AlhichriMaster@74574079/security-event-lake@1486410767:pull_request",
+                "repo:AlhichriMaster@74574079/security-event-lake@1486410767:ref:refs/heads/main",
             ],
         }
     }
@@ -284,10 +284,47 @@ def test_guardduty_delegation_is_opt_in(tmp_path, overrides, expected_count):
         {"organization_trail_name": "*"},
         {"organization_trail_name": "test-org-trail*"},
         {"github_repository": "AlhichriMaster/*"},
+        {"github_owner_id": "not-numeric"},
+        {"github_repository_id": "not-numeric"},
     ],
 )
 def test_unsafe_inputs_are_rejected(tmp_path, overrides):
     expression = "[var.region, var.security_account_id, var.sandbox_account_id, "
-    expression += "var.organization_trail_name, var.github_repository]"
+    expression += "var.organization_trail_name, var.github_repository, "
+    expression += "var.github_owner_id, var.github_repository_id]"
     result = console(tmp_path, expression, overrides)
     assert "Invalid value for variable" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "overrides, expected_subject",
+    [
+        ({}, "AlhichriMaster@74574079/security-event-lake@1486410767"),
+        (
+            {
+                "github_repository": "example/other.repo",
+                "github_owner_id": "123",
+                "github_repository_id": "456",
+            },
+            "example@123/other.repo@456",
+        ),
+    ],
+)
+def test_immutable_subject_uses_repository_and_id_variables(tmp_path, overrides, expected_subject):
+    role = resources("aws_iam_role")["ci_plan"]
+    binding = re.search(r"assume_role_policy\s*=\s*(templatefile\(.*?\n  }\))", role, re.S)
+    assert binding
+    expression = binding[1].replace("${path.module}", str(MODULE))
+    expression = expression.replace(
+        "aws_iam_openid_connect_provider.github.arn", json.dumps(PROVIDER_ARN)
+    )
+    result = console(tmp_path, f"jsonencode(jsondecode({expression}))", overrides)
+    assert result.returncode == 0, result.stderr
+    assert not result.stderr
+    policy = json.loads(json.loads(result.stdout))
+    assert policy["Statement"][0]["Condition"]["StringEquals"][
+        "token.actions.githubusercontent.com:sub"
+    ] == [
+        f"repo:{expected_subject}:pull_request",
+        f"repo:{expected_subject}:ref:refs/heads/main",
+    ]

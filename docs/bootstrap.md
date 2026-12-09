@@ -108,6 +108,52 @@ For each of `management`, `security-live`, `security-replay` and `sandbox`, copy
 
 The bootstrap state file stays local (`infra/envs/bootstrap-state/terraform.tfstate`, git-ignored). If it's lost, nothing breaks: import the bucket.
 
+## CI terraform plan
+
+The `terraform-plan` workflow plans `management`, `security-live` and `sandbox`
+for same-repository PRs touching `infra/**`, `ingestion/**` or `.github/workflows/**`,
+and on manual dispatch from `main` only. Fork PRs are skipped. Each account has
+its own GitHub OIDC role: `sec-ci-plan-management` (already deployed), `sec-ci-plan-security` and
+`sec-ci-plan-sandbox`. Only the security role reads the shared state bucket;
+Terraform uses separate `ci-state` and `ci-target` credential profiles.
+This repo uses GitHub's immutable OIDC subject, with owner and repository IDs
+from `gh api repos/<repo>/actions/oidc/customization/sub`.
+
+Host setup, in order:
+
+1. Add `state_bucket_name` to the local, git-ignored security-live tfvars, using
+   the existing state bucket. Apply `security-live` and `sandbox` locally to
+   create their OIDC providers and plan roles; also apply `management` locally
+   so all three trust policies use the immutable OIDC subject.
+2. Set these repository Actions secrets (names only):
+   `AWS_MANAGEMENT_ACCOUNT_ID`, `AWS_SECURITY_ACCOUNT_ID`, `AWS_SANDBOX_ACCOUNT_ID`,
+   `TF_STATE_BUCKET`, `TFVARS_MANAGEMENT`, `TFVARS_SECURITY_LIVE`, `TFVARS_SANDBOX`.
+   Each `TFVARS_*` secret holds that stack's full local `terraform.tfvars` contents.
+   CI passes security-live's `state_bucket_name` from `TF_STATE_BUCKET`, so it need
+   not be present in `TFVARS_SECURITY_LIVE`.
+3. Open the PR and use its plan run as the acceptance test. If the normaliser zip
+   differs from the local build (including file modes), fix the build; do not
+   ignore the resulting change.
+
+Refresh the corresponding secret after changing local tfvars:
+
+```bash
+gh secret set TFVARS_MANAGEMENT < infra/envs/management/terraform.tfvars
+gh secret set TFVARS_SECURITY_LIVE < infra/envs/security-live/terraform.tfvars
+gh secret set TFVARS_SANDBOX < infra/envs/sandbox/terraform.tfvars
+```
+
+CI plans run with `-lock=false`: these roles cannot write the state lock. Local
+`make plan` and `make apply` still lock. Changes do not fail CI; plan errors do.
+Public logs and job summaries contain only create/update/replace/delete/forget counts
+and changed resource addresses with actions, with every string instance key
+replaced by `["<redacted>"]` and numeric indexes preserved. Each resource keeps
+its own line even when redacted addresses match. Email-like values in tfvars
+are registered as log masks before Terraform runs. Full plan stdout is kept in a
+private runner file, errors are printed only on failure with compact warnings,
+and no plan or state artifacts are uploaded. Temporary credentials, tfvars and plans are removed at
+job completion. Athena rule tests and `dbt build` arrive later.
+
 ## Running Stratus Red Team
 
 After the management protections and `security-live` stack are in place, initialise, review and apply `infra/envs/sandbox` with `make init ENV=sandbox`, `make plan ENV=sandbox`, then `make apply ENV=sandbox`. GuardDuty membership and the normal-activity Lambda come later; this stack currently creates the runner role.
@@ -134,4 +180,4 @@ AWS_PROFILE=sec-stratus-runner stratus cleanup <technique>
 AWS_PROFILE=sec-stratus-runner stratus status
 ```
 
-Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner, IAM Identity Center roles and SAML provider from direct IAM changes.
+Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner, IAM Identity Center roles and SAML provider, and the sandbox CI plan role and GitHub OIDC provider from direct IAM changes.

@@ -1,0 +1,141 @@
+name: terraform-plan
+
+on:
+  pull_request:
+    paths:
+      - 'infra/**'
+      - 'ingestion/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [management, security-live, sandbox]
+    env:
+      STACK: ${{ matrix.stack }}
+      TF_IN_AUTOMATION: 'true'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15"
+          terraform_wrapper: false
+
+      - name: Assume security role for state
+        id: state
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_SECURITY_ACCOUNT_ID }}:role/sec-ci-plan-security
+          role-session-name: ci-plan-${{ matrix.stack }}-${{ github.run_id }}
+          aws-region: us-east-1
+          output-credentials: true
+          output-env-credentials: false
+          mask-aws-account-id: true
+
+      - name: Select target account
+        id: target-role
+        env:
+          MANAGEMENT_ACCOUNT_ID: ${{ secrets.AWS_MANAGEMENT_ACCOUNT_ID }}
+          SECURITY_ACCOUNT_ID: ${{ secrets.AWS_SECURITY_ACCOUNT_ID }}
+          SANDBOX_ACCOUNT_ID: ${{ secrets.AWS_SANDBOX_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          case "$STACK" in
+            management) account="$MANAGEMENT_ACCOUNT_ID"; role=management ;;
+            security-live) account="$SECURITY_ACCOUNT_ID"; role=security ;;
+            sandbox) account="$SANDBOX_ACCOUNT_ID"; role=sandbox ;;
+          esac
+          printf 'arn=arn:aws:iam::%s:role/sec-ci-plan-%s\n' "$account" "$role" >> "$GITHUB_OUTPUT"
+
+      - name: Assume target account role
+        id: target
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ steps.target-role.outputs.arn }}
+          role-session-name: ci-plan-${{ matrix.stack }}-${{ github.run_id }}
+          aws-region: us-east-1
+          output-credentials: true
+          output-env-credentials: false
+          mask-aws-account-id: true
+
+      - name: Write named credential profiles and tfvars
+        env:
+          STATE_ACCESS_KEY: ${{ steps.state.outputs.aws-access-key-id }}
+          STATE_SECRET_KEY: ${{ steps.state.outputs.aws-secret-access-key }}
+          STATE_SESSION_TOKEN: ${{ steps.state.outputs.aws-session-token }}
+          TARGET_ACCESS_KEY: ${{ steps.target.outputs.aws-access-key-id }}
+          TARGET_SECRET_KEY: ${{ steps.target.outputs.aws-secret-access-key }}
+          TARGET_SESSION_TOKEN: ${{ steps.target.outputs.aws-session-token }}
+          TFVARS_MANAGEMENT: ${{ secrets.TFVARS_MANAGEMENT }}
+          TFVARS_SECURITY_LIVE: ${{ secrets.TFVARS_SECURITY_LIVE }}
+          TFVARS_SANDBOX: ${{ secrets.TFVARS_SANDBOX }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$STACK" in
+            management) TFVARS="${TFVARS_MANAGEMENT:?TFVARS_MANAGEMENT must not be empty}" ;;
+            security-live) TFVARS="${TFVARS_SECURITY_LIVE:?TFVARS_SECURITY_LIVE must not be empty}" ;;
+            sandbox) TFVARS="${TFVARS_SANDBOX:?TFVARS_SANDBOX must not be empty}" ;;
+            *) printf 'Unsupported stack\n' >&2; exit 1 ;;
+          esac
+          printf '%s' "$TFVARS" | python3 "$GITHUB_WORKSPACE/tools/mask_tfvars_emails.py"
+          umask 077
+          mkdir -p "$HOME/.aws"
+          {
+            printf '[ci-state]\naws_access_key_id=%s\naws_secret_access_key=%s\naws_session_token=%s\n' \
+              "$STATE_ACCESS_KEY" "$STATE_SECRET_KEY" "$STATE_SESSION_TOKEN"
+            printf '[ci-target]\naws_access_key_id=%s\naws_secret_access_key=%s\naws_session_token=%s\n' \
+              "$TARGET_ACCESS_KEY" "$TARGET_SECRET_KEY" "$TARGET_SESSION_TOKEN"
+          } > "$HOME/.aws/credentials"
+          printf '%s\n' "$TFVARS" > "infra/envs/$STACK/terraform.tfvars"
+
+      - name: Plan and publish summary
+        env:
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE
+          umask 077
+          work="$RUNNER_TEMP/terraform-plan-$STACK"
+          mkdir -p "$work"
+          cd "infra/envs/$STACK"
+          terraform init -input=false \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="key=security-event-lake/$STACK/terraform.tfstate" \
+            -backend-config=region=us-east-1 \
+            -backend-config=profile=ci-state \
+            -backend-config=use_lockfile=true \
+            -backend-config=encrypt=true
+          extra_vars=()
+          if [[ "$STACK" == security-live ]]; then
+            extra_vars+=(-var "state_bucket_name=$TF_STATE_BUCKET")
+          fi
+          if terraform plan -lock=false -input=false -compact-warnings -no-color -out="$work/plan.tfplan" \
+            -var aws_profile=ci-target "${extra_vars[@]}" > "$work/plan.stdout" 2> "$work/plan.stderr"; then
+            terraform show -json "$work/plan.tfplan" | \
+              python3 "$GITHUB_WORKSPACE/tools/plan_summary.py" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            cat "$work/plan.stderr" >&2
+            exit 1
+          fi
+
+      - name: Remove temporary credentials and plan files
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$HOME/.aws/credentials" "infra/envs/$STACK/terraform.tfvars"
+          rm -rf "$RUNNER_TEMP/terraform-plan-$STACK"
