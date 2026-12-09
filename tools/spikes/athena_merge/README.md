@@ -25,7 +25,11 @@ never changes infrastructure or overrides the result location. Result reuse is
 explicitly disabled so the scan comparison measures fresh queries.
 
 The database and S3 prefix are reserved for this experiment. Do not run concurrent
-instances. Before any DDL or upload, a read-only preflight checks the spike
+instances. Both `run` and `cleanup` first call
+`aws sts get-caller-identity --query Account --output text`. The account stays in
+memory solely for report redaction. A failed or malformed lookup aborts before
+any other step; raw lookup diagnostics are omitted because the account is unknown.
+Before any DDL or upload, a read-only preflight checks the spike
 prefix with `s3api list-objects-v2 --max-items 1` and checks for `sec_live_spike`
 with `athena list-databases` (CLI pagination enabled). Either existing objects
 or an existing database aborts with `prefix not empty; run cleanup`; lookup
@@ -35,16 +39,19 @@ a concurrency lock; the harness does not adopt existing tables or recover in pla
 ## Resources and execution
 
 Athena DDL creates `sec_live_spike`, external table `landing`, and Iceberg table
-`target`. All fixture and Iceberg objects live under these paths:
+`target`. The precision variant also attempts external table `landing_us` over
+the same files and Iceberg table `target_us`. All fixture and Iceberg objects live
+under these paths:
 
 ```text
 s3://<platform-bucket>/spike/athena-merge/landing/activity/
   arrival_date=YYYY-MM-DD/arrival_hour=HH/<sha256>.parquet
 s3://<platform-bucket>/spike/athena-merge/warehouse/activity/
+s3://<platform-bucket>/spike/athena-merge/warehouse/precision/
 ```
 
 Uploads rely on the bucket's default SSE-KMS configuration; there are no SSE CLI
-flags. Permissions must cover the preflight catalog listing and S3 ListBucket,
+flags. Access must allow the STS identity lookup, preflight catalog listing and S3 ListBucket,
 Athena queries/results, Glue DDL, this S3 prefix, the enforced query-result
 location, and the lake KMS key. No policies are changed.
 
@@ -58,7 +65,7 @@ location, and the lake KMS key. No policies are changed.
 2. Merge the half-open arrival window `[2026-01-01 22, 2026-01-02 02)`. The inner
    `row_number()` chooses the lexically first `_source_file` per `event_uid`;
    duplicate payloads within each file are identical. Check all columns and the
-   count of 10 target rows, then replay byte-identical MERGE SQL and repeat both
+   count of 12 target rows, then replay byte-identical MERGE SQL and repeat both
    checks. The initial `_staged_at` is fixed at `2026-01-02 02:00:00`.
 3. Scan `sum(length(event_uid))` over that window and over all initial hours.
    Reading a data column avoids a metadata-only count. Both scalar results are
@@ -72,14 +79,16 @@ location, and the lake KMS key. No policies are changed.
    retain the raw rows for review; text merely mentioning a predicate is not proof.
 4. Upload the withheld eighth file into new arrival hour `2026-01-02/02`, containing
    repeated old keys and duplicate copies of new key `k`. Merge `[02,03)` and
-   compare the full 11-row snapshot: all previous values stay unchanged and only
+   compare the full 13-row snapshot: all previous values stay unchanged and only
    `k` receives the late `_staged_at` of `2026-01-02 03:00:00`.
 5. On the final target, compare every five-minute count grouped by `src_ip` with
    explicit inclusive Python timestamp arithmetic. All fixture outcomes are
    failures. Ties share the same RANGE count; events exactly five minutes apart
    are included, and gaps longer than five minutes reset the frame. Threshold 3
    crossings order previous rows by `(event_time ASC, event_uid ASC)` within each
-   IP, with a default previous count of zero. Expected crossings are `c` and `f`.
+   IP, with a default previous count of zero. Row `l` at minute 10 resets the count
+   to 2; tied rows `d` and `e` at minute 11 each have count 3. Only the lower UID `d`
+   crosses in that tie. Expected crossings are `c` and `d`.
 6. Try native `count(DISTINCT operation)` over a ten-minute RANGE grouped by
    `principal_key`. A successful query must match every Python distinct count.
    Only an explicit unsupported-DISTINCT-window error is an expected failure;
@@ -108,10 +117,32 @@ Landing DDL uses Hive `timestamp`. Iceberg CREATE TABLE also uses the Hive DDL
 spelling `timestamp` (Iceberg's microsecond timestamp representation), while the
 MERGE explicitly casts `event_time` and `_staged_at` to DML `timestamp(6)`.
 Snapshots format both timestamps with six fractional digits for exact comparison.
-The fixture timestamps are whole seconds: these results will **not** establish
-preservation of submillisecond precision. The host's execution validates the
-chosen mapping; a type error is an unexpected failure, with no automatic SQL
-fallback or alternative schema.
+Row `m` has `event_time = 2026-01-01 23:45:00.123456`, its own principal, and its own
+IP (`192.0.2.3`), so it does not alter other groups' window expectations.
+
+After upload, `17_precision.sql` selects
+`date_format(event_time, '%Y-%m-%d %H:%i:%s.%f')` for `m` from `landing` within the
+initial arrival window. It selects the same value from `target` after the first
+MERGE. Both steps require the independently generated `.123456` value, and all
+baseline snapshots still compare exactly to microseconds. Precision loss fails
+the baseline checks; expectations are never rounded to match observed truncation.
+
+Before the baseline MERGE, an independent variant attempts `14_landing_us.sql`,
+which declares Hive `timestamp(6)` over the same projected Parquet files. If DDL
+and reading succeed, `15_target_us.sql` and `16_merge_us.sql` test that mapping
+through an isolated Iceberg target. Both tables receive the same formatted
+precision probe. Each variant query records acceptance, raw result rows, the
+expected value, and whether it matched. Terminal Athena failures and observed
+precision loss are allowed outcomes for this optional experiment; CLI errors,
+timeouts and cancellations still fail the harness. Dependent variant work is
+skipped after a rejection, and cleanup includes both variant tables even after
+partial setup. The baseline mapping is never automatically replaced.
+
+The results' `mapping.precision_observations` records actual formatted values,
+comparison outcomes, errors, or an explicit unobserved state for each variant.
+No claim that microseconds survive is made before a successful comparison. If
+neither mapping preserves them, that is a reported experiment result for the
+host to review; this round does not assume another conversion will work.
 
 Partition columns are strings, projected as date `yyyy-MM-dd` over
 `2026-01-01,2026-01-02` and integer hour `0,23` with `digits=2`. Predicates compare
@@ -122,7 +153,7 @@ Two necessary exceptions to literal work-order wording are explicit:
 - “No `${` left after substitution” cannot apply to Athena's own projection
   variables. SQL templates escape those as `$${arrival_date}` and
   `$${arrival_hour}`. Rendering resolves every harness placeholder and preserves
-  exactly those two literal Athena variables in the landing DDL. Tests enforce
+  exactly those two literal Athena variables in both landing DDL files. Tests enforce
   that exception; other unresolved variables fail.
 - “All data under the spike prefix” cannot include query-result objects with
   the already-enforced workgroup location. Fixtures and Iceberg data are scoped
@@ -140,15 +171,17 @@ combines the preceding scan and EXPLAIN steps.
 
 Reports are atomically checkpointed after query submission, polling, and each
 step, and redact S3 URIs, the supplied bucket name, ARN account components,
-and explicit account fields. Numeric runs in query UUIDs and source hashes are
-preserved, including when they contain twelve consecutive digits. Raw AWS
+and explicit account fields. The exact caller account string is replaced
+everywhere, including plain error text, dictionary keys, UUIDs and source hashes.
+Other numeric runs in UUIDs and hashes remain intact. The lookup result itself
+is never stored in the report. Raw AWS
 configuration, profile, SQL text with resolved locations, and credentials are not stored. Query costs use
 $5 per decimal TB, round scans up to MB, and apply the 10 MB minimum per submitted
 query. This intentionally conservative estimate also applies the minimum to DDL
 and failed statements; it is not an invoice and excludes S3, Glue, and KMS costs.
 
 Exit zero means every required check passed (including any narrowly recognized
-expected DISTINCT failure). Unexpected query or comparison failures yield nonzero.
+expected DISTINCT failure and recorded precision-variant outcomes). Unexpected query or comparison failures yield nonzero.
 Setup, upload, and MERGE failures stop dependent work; independent comparisons
 continue after check failures. `--timeout-seconds` defaults to 600 per query.
 A polling timeout or interruption does **not** cancel an Athena query. Its ID is
@@ -166,8 +199,8 @@ uv run --no-sync python tools/spikes/athena_merge/run.py cleanup \
 
 `--out` is required for both `run` and `cleanup`; neither command defaults to
 writing a report in the checkout. No fixtures or prior report are required.
-Cleanup attempts all three `DROP ... IF EXISTS` statements
-(target, landing, then database), tolerates a missing database, then recursively
+Cleanup attempts all five `DROP ... IF EXISTS` statements
+(variant target and landing, baseline target and landing, then database), tolerates a missing database, then recursively
 deletes **only** `spike/athena-merge/` including abandoned Iceberg objects.
 The trailing slash keeps the deletion scoped to that prefix. It is repeatable
 after a partial run or a partially completed cleanup. If any metadata drop fails

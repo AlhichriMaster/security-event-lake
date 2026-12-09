@@ -122,6 +122,11 @@ def generate(root):
     i = event("i", 5, principal="bob", operation="ListRoles")
     j = event("j", 10, principal="bob", operation="GetUser")
     k = event("k", 30, operation="ListPolicies")
+    reset = event("l", 10)  # Count 2 before the d/e tie reaches 3 at minute 11.
+    precision = event("m", 45, principal="precision")
+    precision.update(
+        src_ip="192.0.2.3", event_time=precision["event_time"].replace(microsecond=123456)
+    )
     # Excluded hours on BOTH dates exercise the correlation of date/hour predicates.
     outside = [a] + [event(f"outside-{n:04}", n, principal="outside") for n in range(512)]
     files = [
@@ -130,7 +135,7 @@ def generate(root):
         ("initial", "2026-01-01", "23", "before-midnight-second", [b, c, h]),
         ("initial", "2026-01-02", "00", "first", [a, b]),
         ("initial", "2026-01-02", "00", "second", [b, d, i]),
-        ("initial", "2026-01-02", "01", "third", [a, e, f, g, j]),
+        ("initial", "2026-01-02", "01", "third", [a, e, f, g, j, reset, precision]),
         ("initial", "2026-01-02", "23", "outside-after", outside),
         ("late", "2026-01-02", "02", "late", [a, c, k, k]),
     ]
@@ -163,6 +168,8 @@ def generate(root):
         "initial_stage": INITIAL_STAGE,
         "late_stage": LATE_STAGE,
         "threshold": THRESHOLD,
+        "precision_uid": precision["event_uid"],
+        "precision_rows": [[precision["event_time"].isoformat(" ", timespec="microseconds")]],
         "ties": "RANGE includes all timestamp peers; lag orders event_time then event_uid ASC",
         "initial_snapshot": snapshot(initial, staged),
         "initial_count": len(initial),

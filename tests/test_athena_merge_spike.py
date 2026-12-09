@@ -14,6 +14,7 @@ from tools.spikes.athena_merge import fixtures
 from tools.spikes.athena_merge import run as runner
 
 BUCKET = "example-platform-bucket"
+ACCOUNT = "123456" + "789012"
 
 
 def io_plan():
@@ -68,20 +69,22 @@ def test_deterministic_parquet_and_expectations(tmp_path):
         table = pq.ParquetFile(path).read()
         assert table.schema.field("event_time").type == pa.timestamp("us")
         assert table.column_names == [*fixtures.COLUMNS, "_source_file"]
-    assert expected["initial_count"] == 10
-    assert expected["final_count"] == 11
+    assert expected["initial_count"] == 12
+    assert expected["final_count"] == 13
     assert expected["new_keys"] == ["k"]
-    assert expected["threshold_crossings"] == [["c"], ["f"]]
+    assert expected["threshold_crossings"] == [["c"], ["d"]]
     assert not any(row[0].startswith("outside-") for row in expected["final_snapshot"])
     # Old rows, including provenance and staging time, stay byte-for-byte equivalent.
-    assert expected["final_snapshot"][:-1] == expected["initial_snapshot"]
+    assert [row for row in expected["final_snapshot"] if row[0] != "k"] == expected[
+        "initial_snapshot"
+    ]
 
 
 def test_cross_midnight_window_and_scan_expectations(tmp_path):
     expected = fixtures.generate(tmp_path)
-    # Hand counted: 3 + 3 + 2 + 3 + 5 one-character keys inside the window.
-    assert expected["scan_window"] == [["16"]]
-    assert expected["scan_all"] == [[str(16 + 2 * (1 + 512 * len("outside-0000")))]]
+    # Hand counted: 3 + 3 + 2 + 3 + 7 one-character keys inside the window.
+    assert expected["scan_window"] == [["18"]]
+    assert expected["scan_all"] == [[str(18 + 2 * (1 + 512 * len("outside-0000")))]]
     assert fixtures.in_window("2026-01-01", "22", fixtures.INITIAL_WINDOW)
     assert fixtures.in_window("2026-01-02", "01", fixtures.INITIAL_WINDOW)
     assert not fixtures.in_window("2026-01-01", "21", fixtures.INITIAL_WINDOW)
@@ -155,10 +158,13 @@ def test_sql_substitution_and_required_projection_literals():
         **fixtures.INITIAL_WINDOW,
         "staged_at": fixtures.INITIAL_STAGE,
         "threshold": 3,
+        "precision_table": "landing",
+        "precision_uid": "m",
+        "precision_predicate": "TRUE",
     }
     for path in (runner.HERE / "sql").glob("*.sql"):
         sql = runner.render_sql(path.name, values)
-        if path.name == "02_landing.sql":
+        if path.name in {"02_landing.sql", "14_landing_us.sql"}:
             for token in runner.PROJECTION_TOKENS:
                 assert token in sql
                 sql = sql.replace(token, "")
@@ -211,6 +217,8 @@ class FakeAWS:
         self.drop_error = None
         self.prefix_exists = False
         self.database_exists = False
+        self.variant_error = None
+        self.precision_values = {}
 
     def __call__(self, command, **kwargs):
         assert kwargs.get("capture_output") and kwargs.get("text")
@@ -226,6 +234,9 @@ class FakeAWS:
             return SimpleNamespace(returncode=1, stdout="", stderr=self.command_error)
         args = command[4:]
         result = {}
+        if args[:2] == ["sts", "get-caller-identity"]:
+            assert args == ["sts", "get-caller-identity", "--query", "Account", "--output", "text"]
+            return SimpleNamespace(returncode=0, stdout=ACCOUNT + "\n", stderr="")
         if args[:2] == ["s3api", "list-objects-v2"]:
             result = {"Contents": [{"Key": "orphan"}]} if self.prefix_exists else {}
         elif args[:2] == ["athena", "list-databases"]:
@@ -234,12 +245,14 @@ class FakeAWS:
             sql = args[args.index("--query-string") + 1]
             query_id = f"query-{len(self.queries)}"
             self.queries[query_id] = sql
-            if sql.startswith("MERGE"):
+            if sql.startswith(f"MERGE INTO {runner.DATABASE}.target AS"):
                 self.merges += 1
             result = {"QueryExecutionId": query_id}
         elif args[:2] == ["athena", "get-query-execution"]:
             sql = self.queries[args[args.index("--query-execution-id") + 1]]
             error = self.distinct_error if "count(DISTINCT" in sql else None
+            if "landing_us" in sql and not sql.startswith("DROP"):
+                error = self.variant_error
             if sql.startswith("DROP"):
                 error = self.drop_error
             error = "Access denied" if self.fail_sql and self.fail_sql in sql else error
@@ -281,6 +294,9 @@ class FakeAWS:
             return []
         expected = self.expected
         phase = "final" if self.merges == 3 else "initial"
+        if sql.startswith("SELECT date_format"):
+            table = sql.split("FROM ")[1].split()[0].split(".")[-1]
+            return self.precision_values.get(table, expected["precision_rows"])
         if sql.startswith("SELECT count(*)"):
             return [[str(expected[f"{phase}_count"])]]
         if sql.startswith("SELECT event_uid, date_format"):
@@ -315,7 +331,7 @@ def test_mocked_full_run_and_command_contract(tmp_path, monkeypatch, distinct_er
     assert report["window_predicates"]["initial"] == runner.window_predicate(
         fixtures.INITIAL_WINDOW
     )
-    assert fake.calls[0] == [
+    assert fake.calls[1] == [
         "aws",
         "--region",
         "us-east-1",
@@ -331,7 +347,7 @@ def test_mocked_full_run_and_command_contract(tmp_path, monkeypatch, distinct_er
         "--output",
         "json",
     ]
-    assert fake.calls[1] == [
+    assert fake.calls[2] == [
         "aws",
         "--region",
         "us-east-1",
@@ -343,7 +359,11 @@ def test_mocked_full_run_and_command_contract(tmp_path, monkeypatch, distinct_er
         "--output",
         "json",
     ]
-    merges = [sql for sql in fake.queries.values() if sql.startswith("MERGE")]
+    merges = [
+        sql
+        for sql in fake.queries.values()
+        if sql.startswith(f"MERGE INTO {runner.DATABASE}.target AS")
+    ]
     assert len(merges) == 3
     assert merges[0] == merges[1]
     assert "arrival_hour >= '02'" in merges[2]
@@ -405,10 +425,13 @@ def test_preflight_aborts_before_any_changes(tmp_path, monkeypatch, occupied):
     output = tmp_path / "result.json"
     assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 1
     assert not fake.queries
-    assert all(call[5] in {"list-objects-v2", "list-databases"} for call in fake.calls)
+    assert all(
+        call[5] in {"get-caller-identity", "list-objects-v2", "list-databases"}
+        for call in fake.calls
+    )
     report = json.loads(output.read_text())
-    assert len(report["steps"]) == 1
-    assert "prefix not empty; run cleanup" in report["steps"][0]["error"]
+    assert len(report["steps"]) == 2
+    assert "prefix not empty; run cleanup" in report["steps"][-1]["error"]
 
 
 def test_preflight_fails_closed_on_cli_error(tmp_path, monkeypatch):
@@ -418,7 +441,7 @@ def test_preflight_fails_closed_on_cli_error(tmp_path, monkeypatch):
     output = tmp_path / "result.json"
     assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 1
     assert len(fake.calls) == 1
-    assert json.loads(output.read_text())["steps"][0]["error"] == "Access denied"
+    assert "lookup failed" in json.loads(output.read_text())["steps"][0]["error"]
 
 
 @pytest.mark.parametrize("command", ["run", "cleanup"])
@@ -443,7 +466,7 @@ def test_cleanup_attempts_all_drops_and_only_deletes_spike(tmp_path, monkeypatch
         )
         == 0
     )
-    assert len(fake.queries) == 3
+    assert len(fake.queries) == 5
     assert all("IF EXISTS" in sql for sql in fake.queries.values())
     assert fake.calls[-1] == [
         "aws",
@@ -467,7 +490,7 @@ def test_failed_cleanup_preserves_metadata_for_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", fake)
     output = tmp_path / "cleanup.json"
     assert runner.main(["cleanup", "--bucket", BUCKET, "--out", str(output)]) == 1
-    assert len(fake.queries) == 3
+    assert len(fake.queries) == 5
     assert not any("rm" in call for call in fake.calls)
     assert json.loads(output.read_text())["steps"][-1]["state"] == "BLOCKED"
 
@@ -487,7 +510,7 @@ def test_cleanup_with_absent_database_still_deletes_orphans(tmp_path, monkeypatc
     assert runner.main(["cleanup", "--bucket", BUCKET, "--out", str(output)]) == 0
     assert "rm" in fake.calls[-1]
     steps = json.loads(output.read_text())["steps"]
-    assert all(step["expected_failure"] for step in steps[:3])
+    assert all(step["expected_failure"] for step in steps[1:6])
 
 
 def test_cli_error_redacts_locations_and_account_numbers(tmp_path, monkeypatch):
@@ -591,3 +614,139 @@ def test_cost_rounding_and_minimum():
     assert runner.cost_estimate(0) == 0.00005
     assert runner.cost_estimate(10_000_001) == 0.000055
     assert runner.cost_estimate(1_000_000_000_000) == 5
+
+
+def test_real_fixture_precision_is_isolated_and_tied_crossing_is_hand_checked(tmp_path):
+    expected = fixtures.generate(tmp_path)
+    rows = [
+        row
+        for path in (tmp_path / "initial").rglob("*.parquet")
+        for row in pq.ParquetFile(path).read().to_pylist()
+    ]
+    precision = [row for row in rows if row["event_uid"] == "m"]
+    assert len(precision) == 1
+    assert precision[0]["event_time"].microsecond == 123456
+    assert expected["precision_rows"] == [["2026-01-01 23:45:00.123456"]]
+    assert not any(
+        row["principal_key"] == precision[0]["principal_key"]
+        or row["src_ip"] == precision[0]["src_ip"]
+        for row in rows
+        if row["event_uid"] != "m"
+    )
+    counts = dict(expected["range_counts"])
+    assert counts["m"] == "1"
+    assert counts["l"] == "2"  # Reset at minute 10 (includes c at minute 5).
+    assert counts["d"] == counts["e"] == "3"  # l plus both minute-11 peers.
+    assert expected["threshold_crossings"] == [["c"], ["d"]]
+
+
+@pytest.mark.parametrize("command", ["run", "cleanup"])
+@pytest.mark.parametrize("failure", ["cli_error", "invalid_response"])
+def test_identity_failure_aborts_before_all_other_work(tmp_path, monkeypatch, command, failure):
+    calls = []
+
+    def fake(args, **kwargs):
+        calls.append(args)
+        assert args[4:] == ["sts", "get-caller-identity", "--query", "Account", "--output", "text"]
+        return SimpleNamespace(
+            returncode=1 if failure == "cli_error" else 0,
+            stdout=f"unexpected response {ACCOUNT}",
+            stderr=f"Error for account {ACCOUNT}",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "failed.json"
+    assert runner.main([command, "--bucket", BUCKET, "--out", str(output)]) == 1
+    assert len(calls) == 1
+    assert ACCOUNT not in output.read_text()
+    report = json.loads(output.read_text())
+    assert len(report["steps"]) == 1
+    assert report["steps"][0]["name"] == "caller_identity"
+    assert "lookup failed" in report["steps"][0]["error"]
+
+
+def test_identity_exact_redaction_everywhere_including_unlabelled_text(tmp_path, monkeypatch):
+    fake = FakeAWS()
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "redaction.json"
+    harness = runner.Harness(BUCKET, output)
+    assert harness.identity()
+    assert harness.account == ACCOUNT
+    unrelated = "987654" + "321098"
+    harness.report["diagnostics"] = {
+        f"key-{ACCOUNT}": [f"Account {ACCOUNT} denied", int(ACCOUNT), f"uuid-tail-{ACCOUNT}"],
+        "unrelated_hash": "a" * 26 + unrelated + "b" * 26,
+    }
+    harness.save()
+    saved = output.read_text()
+    assert ACCOUNT not in saved
+    assert unrelated in saved
+    assert "[account omitted]" in saved
+    assert json.loads(saved)["steps"][0]["rows"] == []
+
+
+@pytest.mark.parametrize("variant_error", [None, "ParseException: timestamp(6) not supported"])
+def test_precision_variant_records_acceptance_or_rejection(tmp_path, monkeypatch, variant_error):
+    fake = FakeAWS(fixtures.generate(tmp_path / "fixtures"))
+    fake.variant_error = variant_error
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "result.json"
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 0
+    assert fake.calls[0][4:] == [
+        "sts",
+        "get-caller-identity",
+        "--query",
+        "Account",
+        "--output",
+        "text",
+    ]
+    report = json.loads(output.read_text())
+    observations = report["mapping"]["precision_observations"]
+    for table in ("landing", "target"):
+        assert observations[table]["preserves_microseconds"] is True
+        assert observations[table]["rows"] == [["2026-01-01 23:45:00.123456"]]
+    steps = {step["name"]: step for step in report["steps"]}
+    variant = steps["create_landing_us"]
+    assert variant["accepted"] == (variant_error is None)
+    assert variant["expected_failure"] == (variant_error is not None)
+    if variant_error:
+        assert observations["landing_us"]["preserves_microseconds"] is None
+        assert observations["target_us"]["state"] == "NOT_RUN"
+        assert "merge_us" not in steps
+    else:
+        assert observations["landing_us"]["preserves_microseconds"] is True
+        assert observations["target_us"]["preserves_microseconds"] is True
+        assert "timestamp(6)" in next(
+            sql
+            for sql in fake.queries.values()
+            if sql.startswith("CREATE EXTERNAL TABLE") and "landing_us" in sql
+        )
+
+
+@pytest.mark.parametrize("table", ["landing", "target", "landing_us", "target_us"])
+def test_precision_loss_is_observed_without_weakening_baseline_checks(tmp_path, monkeypatch, table):
+    fake = FakeAWS(fixtures.generate(tmp_path / "fixtures"))
+    fake.precision_values[table] = [["2026-01-01 23:45:00.123000"]]
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "result.json"
+    variant = table.endswith("_us")
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == (0 if variant else 1)
+    report = json.loads(output.read_text())
+    observed = report["mapping"]["precision_observations"][table]
+    assert observed["preserves_microseconds"] is False
+    assert observed["rows"] == fake.precision_values[table]
+    steps = {step["name"]: step for step in report["steps"]}
+    assert steps[f"precision_{table}"]["passed"] == variant
+    assert steps["snapshot_initial"]["expected"] == fake.expected["initial_snapshot"]
+    assert steps["threshold_crossings"]["passed"]
+
+
+def test_variant_transport_failure_is_not_an_engine_observation(tmp_path, monkeypatch):
+    fake = FakeAWS()
+    fake.command_error = "CLI transport failed"
+    monkeypatch.setattr(subprocess, "run", fake)
+    harness = runner.Harness(BUCKET, tmp_path / "result.json")
+    step = harness.query("create_landing_us", "14_landing_us.sql", variant_probe=True)
+    assert not step["passed"]
+    assert not step["expected_failure"]
+    assert step["state"] == "PENDING"

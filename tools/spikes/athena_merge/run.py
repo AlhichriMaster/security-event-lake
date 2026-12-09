@@ -24,7 +24,7 @@ def render_sql(filename, values):
         values = values | {"window_predicate": window_predicate(values)}
     rendered = string.Template((HERE / "sql" / filename).read_text()).substitute(values)
     remaining = set(re.findall(r"\$\{[^}]*\}", rendered))
-    allowed = PROJECTION_TOKENS if filename == "02_landing.sql" else set()
+    allowed = PROJECTION_TOKENS if filename in {"02_landing.sql", "14_landing_us.sql"} else set()
     if remaining - allowed or "${" in re.sub(r"\$\{(?:arrival_date|arrival_hour)\}", "", rendered):
         raise ValueError("Unresolved SQL placeholder")
     return rendered
@@ -41,17 +41,21 @@ def window_predicate(window):
     )
 
 
-def redact(value, bucket):
+def redact(value, bucket, account=None):
     if isinstance(value, dict):
         return {
-            key: "[account omitted]"
+            redact(key, bucket, account): "[account omitted]"
             if re.fullmatch(r"(?:aws)?account(?:id|number)?", re.sub(r"[_-]", "", key), re.I)
-            else redact(item, bucket)
+            else redact(item, bucket, account)
             for key, item in value.items()
         }
     if isinstance(value, list):
-        return [redact(item, bucket) for item in value]
+        return [redact(item, bucket, account) for item in value]
+    if account and isinstance(value, int) and str(value) == account:
+        return "[account omitted]"
     if isinstance(value, str):
+        if account:
+            value = value.replace(account, "[account omitted]")
         value = re.sub(r"s3://[^\s\"'<>]+", "[S3 location omitted]", value)
         value = value.replace(bucket, "[bucket omitted]")
         return re.sub(r"(arn:aws[^:]*:[^:]*:[^:]*:)\d{12}:", r"\1[account omitted]:", value)
@@ -151,6 +155,7 @@ class Harness:
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", workgroup):
             raise ValueError("Invalid workgroup name")
         self.bucket, self.out = bucket, Path(out)
+        self.account = None
         self.workgroup, self.timeout, self.poll_interval = workgroup, timeout, poll_interval
         self.values = {"bucket": bucket, "prefix": PREFIX, "database": DATABASE}
         self.report = {
@@ -161,8 +166,14 @@ class Harness:
             "mapping": {
                 "parquet_event_time": "timestamp[us], naive UTC",
                 "landing_ddl": "timestamp",
-                "target_ddl": "timestamp (Iceberg microseconds); INSERT casts timestamp(6)",
-                "precision_scope": "Whole-second fixtures; submillisecond preservation untested",
+                "target_ddl": "timestamp; INSERT casts timestamp(6)",
+                "variant_landing_ddl": "timestamp(6) over the same Parquet files",
+                "precision_observations": {
+                    table: {"state": "NOT_RUN", "rows": [], "preserves_microseconds": None}
+                    for table in ("landing", "target", "landing_us", "target_us")
+                },
+                "precision_scope": "Not observed yet; no precision preservation assumed",
+                "selected_mapping": "Baseline Hive timestamp -> CAST timestamp(6)",
                 "projection": {
                     "arrival_date": "date yyyy-MM-dd",
                     "arrival_hour": "integer 0-23 digits=2",
@@ -184,7 +195,9 @@ class Harness:
         )
         self.out.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.out.with_name(self.out.name + ".tmp")
-        temporary.write_text(json.dumps(redact(self.report, self.bucket), indent=2) + "\n")
+        temporary.write_text(
+            json.dumps(redact(self.report, self.bucket, self.account), indent=2) + "\n"
+        )
         temporary.replace(self.out)
 
     def cli(self, *args, json_output=True):
@@ -217,7 +230,9 @@ class Harness:
         self.report["steps"].append(step)
         return step
 
-    def query(self, name, filename, values=None, expected=None, distinct_probe=False):
+    def query(
+        self, name, filename, values=None, expected=None, distinct_probe=False, variant_probe=False
+    ):
         step = self.new_step(name, filename, expected if expected is not None else "SUCCEEDED")
         try:
             sql = render_sql(filename, self.values | (values or {}))
@@ -299,8 +314,109 @@ class Harness:
                 }
         except (OSError, ValueError, KeyError, RuntimeError, TimeoutError) as exc:
             step["error"] = str(exc)
+        if variant_probe:
+            # An engine rejection is evidence for this optional mapping. Transport errors,
+            # cancellations and timeouts are not evidence and remain unexpected failures.
+            step["accepted"] = step["state"] == "SUCCEEDED"
+            step["expected_failure"] = step["state"] == "FAILED" and bool(step["query_id"])
+            step["matches_expected"] = step["passed"] if step["accepted"] else None
+            step["passed"] = (
+                step["passed"]
+                or step["expected_failure"]
+                or (
+                    step["accepted"]
+                    and step["error"]
+                    == "Result rows differ from the independent Python expectation"
+                )
+            )
+            step["expected"] = {
+                "if_preserved": step["expected"],
+                "otherwise": "Record engine rejection or observed precision loss",
+            }
         self.save()
         return step
+
+    def identity(self):
+        step = self.new_step("caller_identity", expected="Caller account available for redaction")
+        try:
+            account = self.cli(
+                "sts",
+                "get-caller-identity",
+                "--query",
+                "Account",
+                "--output",
+                "text",
+                json_output=False,
+            ).strip()
+            if not re.fullmatch(r"\d{12}", account):
+                raise ValueError("Invalid account response")
+            self.account = account
+            step.update(state="SUCCEEDED", passed=True)
+        except (OSError, ValueError, RuntimeError):
+            # The account is unknown: do not persist raw STS diagnostics that may expose it.
+            step.update(state="FAILED", error="Caller account lookup failed; no changes attempted")
+        self.save()
+        return step["passed"]
+
+    def precision(self, table, expected, variant=False):
+        step = self.query(
+            f"precision_{table}",
+            "17_precision.sql",
+            {
+                "precision_table": table,
+                "precision_uid": expected["precision_uid"],
+                "precision_predicate": window_predicate(expected["initial_window"])
+                if table.startswith("landing")
+                else "TRUE",
+            },
+            expected["precision_rows"],
+            variant_probe=variant,
+        )
+        self.report["mapping"]["precision_observations"][table] = {
+            "state": step["state"],
+            "rows": step["rows"],
+            "expected": expected["precision_rows"],
+            "preserves_microseconds": step["rows"] == expected["precision_rows"]
+            if step["state"] == "SUCCEEDED"
+            else None,
+            "error": step["error"],
+        }
+        self.report["mapping"]["precision_scope"] = (
+            "Observed values are recorded per table for the isolated .123456 fixture; "
+            "unqueried or rejected mappings have no precision conclusion. "
+            "Baseline snapshots remain exact to microseconds; no fallback is selected."
+        )
+        self.save()
+        return step
+
+    def precision_variant(self, expected):
+        observations = self.report["mapping"]["precision_observations"]
+        for name, filename in (
+            ("create_landing_us", "14_landing_us.sql"),
+            ("create_target_us", "15_target_us.sql"),
+        ):
+            step = self.query(name, filename, variant_probe=True)
+            if step["state"] != "SUCCEEDED" or not step["passed"]:
+                observations[name.removeprefix("create_")].update(
+                    state=step["state"], error=step["error"]
+                )
+                self.save()
+                return
+            if name == "create_landing_us":
+                read = self.precision("landing_us", expected, variant=True)
+                if read["state"] != "SUCCEEDED" or not read["passed"]:
+                    return
+        merge = self.query(
+            "merge_us",
+            "16_merge_us.sql",
+            expected["initial_window"] | {"staged_at": expected["initial_stage"]},
+            variant_probe=True,
+        )
+        if merge["state"] == "SUCCEEDED" and merge["passed"]:
+            self.precision("target_us", expected, variant=True)
+        else:
+            observations["target_us"].update(state=merge["state"], error=merge["error"])
+            self.save()
 
     def transfer(self, name, *args):
         step = self.new_step(name, expected="AWS CLI exit 0")
@@ -338,7 +454,7 @@ class Harness:
 
     def run(self):
         self.report["command"] = "run"
-        if not self.preflight():
+        if not self.identity() or not self.preflight():
             return
         with tempfile.TemporaryDirectory(prefix="athena-merge-") as directory:
             step = self.new_step(
@@ -385,11 +501,15 @@ class Harness:
                 "--only-show-errors",
             )["passed"]:
                 return
+            self.precision("landing", expected)
+            self.precision_variant(expected)
             initial = expected["initial_window"] | {"staged_at": expected["initial_stage"]}
             # Byte-identical SQL for the replay; snapshot includes _staged_at and _source_file.
             for phase in ("initial", "replay"):
                 if not self.query(f"merge_{phase}", "04_merge.sql", initial)["passed"]:
                     return
+                if phase == "initial":
+                    self.precision("target", expected)
                 self.query(
                     f"snapshot_{phase}", "05_snapshot.sql", expected=expected["initial_snapshot"]
                 )
@@ -452,8 +572,12 @@ class Harness:
 
     def cleanup(self):
         self.report["command"] = "cleanup"
+        if not self.identity():
+            return
         drops = []
         for name, filename in [
+            ("drop_target_us", "88_drop_target_us.sql"),
+            ("drop_landing_us", "89_drop_landing_us.sql"),
             ("drop_target", "90_drop_target.sql"),
             ("drop_landing", "91_drop_landing.sql"),
             ("drop_database", "92_drop_database.sql"),
