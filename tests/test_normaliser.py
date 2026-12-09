@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import inspect
 import io
 import json
 import sys
@@ -13,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from ingestion.normaliser import handler
 from ingestion.normaliser.handler import lambda_handler, process_batch
 
 ARRIVAL = datetime(2026, 12, 8, 23, 59, 58, 123456, tzinfo=UTC)
@@ -107,7 +109,7 @@ def assert_outputs(s3, record, count, offset=0, arrival=ARRIVAL):
     assert file.schema_arrow.field("source_version_id").nullable
     assert file.metadata.num_rows == 1
     for i in range(file.metadata.num_columns):
-        assert file.metadata.row_group(0).column(i).compression == "ZSTD"
+        assert file.metadata.row_group(0).column(i).compression == "SNAPPY"
     provenance = {
         "source_bucket": RAW,
         "source_key": obj["key"],
@@ -141,6 +143,13 @@ def test_two_accounts_exact_outputs_and_versioned_reads():
         assert s3.gets[i] == {"Bucket": RAW, "Key": obj["key"], "VersionId": obj["version-id"]}
         assert_outputs(s3, record, i + 1, offset=i * 2)
     assert all(body.closed for body in s3.bodies)
+
+
+def test_parquet_codec_matches_managed_layer():
+    assert handler.PARQUET_COMPRESSION == "snappy"
+    source = inspect.getsource(handler).lower()
+    for unsupported_codec in ("zstd", "lz4", "brotli"):
+        assert unsupported_codec not in source
 
 
 def test_all_outputs_stay_under_disposable_skeleton_prefix():

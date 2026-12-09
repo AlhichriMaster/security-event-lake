@@ -8,7 +8,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
-    "pyarrow>=19",
+    "pyarrow==24.*",
     "pytest>=8",
     "ruff>=0.6",
 ]
