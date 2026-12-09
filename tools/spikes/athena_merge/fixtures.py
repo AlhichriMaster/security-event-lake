@@ -6,8 +6,18 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-INITIAL_WINDOW = {"window_date": "2026-01-02", "window_hour_start": "00", "window_hour_end": "02"}
-LATE_WINDOW = {"window_date": "2026-01-02", "window_hour_start": "02", "window_hour_end": "03"}
+INITIAL_WINDOW = {
+    "window_date_start": "2026-01-01",
+    "window_date_end": "2026-01-02",
+    "window_hour_start": "22",
+    "window_hour_end": "02",
+}
+LATE_WINDOW = {
+    "window_date_start": "2026-01-02",
+    "window_date_end": "2026-01-02",
+    "window_hour_start": "02",
+    "window_hour_end": "03",
+}
 INITIAL_STAGE = "2026-01-02 02:00:00.000000"
 LATE_STAGE = "2026-01-02 03:00:00.000000"
 THRESHOLD = 3
@@ -66,6 +76,15 @@ def deduplicate(rows):
     return [unique[key] for key in sorted(unique)]
 
 
+def in_window(date, hour, window):
+    arrival = datetime.fromisoformat(f"{date}T{hour}:00:00")
+    start = datetime.fromisoformat(
+        f"{window['window_date_start']}T{window['window_hour_start']}:00:00"
+    )
+    end = datetime.fromisoformat(f"{window['window_date_end']}T{window['window_hour_end']}:00:00")
+    return start <= arrival < end
+
+
 def snapshot(rows, staged):
     return [
         [
@@ -103,13 +122,16 @@ def generate(root):
     i = event("i", 5, principal="bob", operation="ListRoles")
     j = event("j", 10, principal="bob", operation="GetUser")
     k = event("k", 30, operation="ListPolicies")
-    # The excluded hour is deliberately larger and shares a key with the included window.
+    # Excluded hours on BOTH dates exercise the correlation of date/hour predicates.
     outside = [a] + [event(f"outside-{n:04}", n, principal="outside") for n in range(512)]
     files = [
-        ("initial", "2026-01-01", "23", "outside", outside),
-        ("initial", "2026-01-02", "00", "first", [a, a, b, c, h]),
+        ("initial", "2026-01-01", "00", "outside-before", outside),
+        ("initial", "2026-01-01", "22", "before-midnight-first", [a, a, b]),
+        ("initial", "2026-01-01", "23", "before-midnight-second", [b, c, h]),
+        ("initial", "2026-01-02", "00", "first", [a, b]),
         ("initial", "2026-01-02", "00", "second", [b, d, i]),
         ("initial", "2026-01-02", "01", "third", [a, e, f, g, j]),
+        ("initial", "2026-01-02", "23", "outside-after", outside),
         ("late", "2026-01-02", "02", "late", [a, c, k, k]),
     ]
     initial_rows, late_rows, all_initial = [], [], []
@@ -121,10 +143,11 @@ def generate(root):
         path.parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.Table.from_pylist(rows, schema=schema), path, coerce_timestamps="us")
         if phase == "late":
-            late_rows.extend(rows)
+            if in_window(date, hour, LATE_WINDOW):
+                late_rows.extend(rows)
         else:
             all_initial.extend(rows)
-            if date == INITIAL_WINDOW["window_date"]:
+            if in_window(date, hour, INITIAL_WINDOW):
                 initial_rows.extend(rows)
     initial = deduplicate(initial_rows)
     existing = {row["event_uid"] for row in initial}

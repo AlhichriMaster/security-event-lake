@@ -33,14 +33,14 @@ def io_plan():
                         "columnName": "arrival_date",
                         "domain": {
                             "nullsAllowed": False,
-                            "ranges": [interval("2026-01-02", "2026-01-02")],
+                            "ranges": [interval("2026-01-01", "2026-01-02")],
                         },
                     },
                     {
                         "columnName": "arrival_hour",
                         "domain": {
                             "nullsAllowed": False,
-                            "ranges": [interval("00", "02", "BELOW")],
+                            "ranges": [interval("00", "02", "BELOW"), interval("22", "23")],
                         },
                     },
                 ],
@@ -61,8 +61,8 @@ def test_deterministic_parquet_and_expectations(tmp_path):
     }
     assert first_files == second_files
     files = list(first.rglob("*.parquet"))
-    assert len(files) == 5
-    assert len({path.parent.name for path in files}) == 4
+    assert len(files) == 8
+    assert len({path.parent.name for path in files}) == 5
     assert len({path.parent.parent.name for path in files}) == 2
     for path in files:
         table = pq.ParquetFile(path).read()
@@ -75,6 +75,33 @@ def test_deterministic_parquet_and_expectations(tmp_path):
     assert not any(row[0].startswith("outside-") for row in expected["final_snapshot"])
     # Old rows, including provenance and staging time, stay byte-for-byte equivalent.
     assert expected["final_snapshot"][:-1] == expected["initial_snapshot"]
+
+
+def test_cross_midnight_window_and_scan_expectations(tmp_path):
+    expected = fixtures.generate(tmp_path)
+    # Hand counted: 3 + 3 + 2 + 3 + 5 one-character keys inside the window.
+    assert expected["scan_window"] == [["16"]]
+    assert expected["scan_all"] == [[str(16 + 2 * (1 + 512 * len("outside-0000")))]]
+    assert fixtures.in_window("2026-01-01", "22", fixtures.INITIAL_WINDOW)
+    assert fixtures.in_window("2026-01-02", "01", fixtures.INITIAL_WINDOW)
+    assert not fixtures.in_window("2026-01-01", "21", fixtures.INITIAL_WINDOW)
+    assert not fixtures.in_window("2026-01-02", "02", fixtures.INITIAL_WINDOW)
+    assert fixtures.in_window("2026-01-02", "02", fixtures.LATE_WINDOW)
+    assert not fixtures.in_window("2026-01-02", "03", fixtures.LATE_WINDOW)
+    predicate = (
+        "(arrival_date = '2026-01-01' AND arrival_hour >= '22') OR "
+        "(arrival_date = '2026-01-02' AND arrival_hour < '02')"
+    )
+    values = {
+        "database": runner.DATABASE,
+        **fixtures.INITIAL_WINDOW,
+        "staged_at": fixtures.INITIAL_STAGE,
+    }
+    for filename in ("04_merge.sql", "07_scan_window.sql", "09_explain.sql"):
+        assert f"WHERE {predicate}" in runner.render_sql(filename, values)
+    initial = {row[0]: row for row in expected["initial_snapshot"]}
+    assert "arrival_date=2026-01-01/arrival_hour=23" in initial["c"][6]
+    assert "arrival_date=2026-01-02/arrival_hour=01" in initial["g"][6]
 
 
 def test_hand_checked_windows_with_peers_boundary_and_gap():
@@ -156,6 +183,19 @@ def test_explain_requires_actual_bounded_partition_domains():
     assert not runner.partition_constraint([[json.dumps(plan)]])
 
 
+def test_explain_open_ended_hour_ranges():
+    plan = io_plan()
+    ranges = plan["inputTableColumnInfos"][0]["columnConstraints"][1]["domain"]["ranges"]
+    ranges[0]["low"] = {"bound": "ABOVE"}
+    ranges[1]["high"] = {"bound": "BELOW"}
+    assert runner.partition_constraint([[json.dumps(plan)]])
+    ranges[0]["low"]["bound"] = "BELOW"
+    assert not runner.partition_constraint([[json.dumps(plan)]])
+    ranges[0]["low"]["bound"] = "ABOVE"
+    ranges[1]["high"]["bound"] = "ABOVE"
+    assert not runner.partition_constraint([[json.dumps(plan)]])
+
+
 class FakeAWS:
     """Scripted service responses for transport/orchestration tests, not a SQL evaluator."""
 
@@ -169,6 +209,8 @@ class FakeAWS:
         self.bad_snapshot = False
         self.command_error = None
         self.drop_error = None
+        self.prefix_exists = False
+        self.database_exists = False
 
     def __call__(self, command, **kwargs):
         assert kwargs.get("capture_output") and kwargs.get("text")
@@ -184,7 +226,11 @@ class FakeAWS:
             return SimpleNamespace(returncode=1, stdout="", stderr=self.command_error)
         args = command[4:]
         result = {}
-        if args[:2] == ["athena", "start-query-execution"]:
+        if args[:2] == ["s3api", "list-objects-v2"]:
+            result = {"Contents": [{"Key": "orphan"}]} if self.prefix_exists else {}
+        elif args[:2] == ["athena", "list-databases"]:
+            result = {"DatabaseList": [{"Name": runner.DATABASE}] if self.database_exists else []}
+        elif args[:2] == ["athena", "start-query-execution"]:
             sql = args[args.index("--query-string") + 1]
             query_id = f"query-{len(self.queries)}"
             self.queries[query_id] = sql
@@ -204,7 +250,7 @@ class FakeAWS:
                         "StateChangeReason": error,
                     },
                     "Statistics": {
-                        "DataScannedInBytes": 100 if "WHERE arrival_date" in sql else 1000,
+                        "DataScannedInBytes": 100 if "WHERE (arrival_date" in sql else 1000,
                         "EngineExecutionTimeInMillis": 12,
                         "TotalExecutionTimeInMillis": 34,
                     },
@@ -266,6 +312,37 @@ def test_mocked_full_run_and_command_contract(tmp_path, monkeypatch, distinct_er
     assert steps["partition_pruning"]["passed"]
     assert steps["distinct_native"]["accepted"] == (distinct_error is None)
     assert steps["distinct_array"]["passed"]
+    assert report["window_predicates"]["initial"] == runner.window_predicate(
+        fixtures.INITIAL_WINDOW
+    )
+    assert fake.calls[0] == [
+        "aws",
+        "--region",
+        "us-east-1",
+        "--no-cli-pager",
+        "s3api",
+        "list-objects-v2",
+        "--bucket",
+        BUCKET,
+        "--prefix",
+        f"{runner.PREFIX}/",
+        "--max-items",
+        "1",
+        "--output",
+        "json",
+    ]
+    assert fake.calls[1] == [
+        "aws",
+        "--region",
+        "us-east-1",
+        "--no-cli-pager",
+        "athena",
+        "list-databases",
+        "--catalog-name",
+        "AwsDataCatalog",
+        "--output",
+        "json",
+    ]
     merges = [sql for sql in fake.queries.values() if sql.startswith("MERGE")]
     assert len(merges) == 3
     assert merges[0] == merges[1]
@@ -318,6 +395,42 @@ def test_setup_failure_stops_uploads_and_preserves_diagnostics(tmp_path, monkeyp
     report = json.loads(output.read_text())
     assert report["steps"][-1]["query_id"]
     assert report["steps"][-1]["error"] == "Access denied"
+
+
+@pytest.mark.parametrize("occupied", ["prefix_exists", "database_exists"])
+def test_preflight_aborts_before_any_changes(tmp_path, monkeypatch, occupied):
+    fake = FakeAWS()
+    setattr(fake, occupied, True)
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "result.json"
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 1
+    assert not fake.queries
+    assert all(call[5] in {"list-objects-v2", "list-databases"} for call in fake.calls)
+    report = json.loads(output.read_text())
+    assert len(report["steps"]) == 1
+    assert "prefix not empty; run cleanup" in report["steps"][0]["error"]
+
+
+def test_preflight_fails_closed_on_cli_error(tmp_path, monkeypatch):
+    fake = FakeAWS()
+    fake.command_error = "Access denied"
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "result.json"
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 1
+    assert len(fake.calls) == 1
+    assert json.loads(output.read_text())["steps"][0]["error"] == "Access denied"
+
+
+@pytest.mark.parametrize("command", ["run", "cleanup"])
+def test_both_commands_require_explicit_output(command, monkeypatch, capsys):
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("Missing --out must fail before running any subprocess")
+
+    monkeypatch.setattr(subprocess, "run", unexpected_call)
+    with pytest.raises(SystemExit) as exc:
+        runner.main([command, "--bucket", BUCKET])
+    assert exc.value.code == 2
+    assert "--out" in capsys.readouterr().err
 
 
 def test_cleanup_attempts_all_drops_and_only_deletes_spike(tmp_path, monkeypatch):
@@ -391,6 +504,26 @@ def test_cli_error_redacts_locations_and_account_numbers(tmp_path, monkeypatch):
     assert account not in text and BUCKET not in text and "s3://" not in text
     assert "[account omitted]" in text
     assert "[S3 location omitted]" in text
+
+
+def test_save_preserves_numeric_uuid_tail_and_hash_but_redacts_account_context(tmp_path):
+    account = "123456" + "789012"
+    query_id = f"abcdefab-abcd-abcd-abcd-{account}"
+    digest = "a" * 26 + account + "b" * 26
+    source = f"activity/{digest}.parquet"
+    output = tmp_path / "result.json"
+    harness = runner.Harness(BUCKET, output)
+    step = harness.new_step("redaction")
+    step.update(query_id=query_id, rows=[[source]], error=f"arn:aws:iam::{account}:role/test")
+    harness.report["AccountId"] = account
+    harness.report["nested"] = {"aws_account_id": account, "account-number": int(account)}
+    harness.save()
+    saved = json.loads(output.read_text())
+    assert saved["steps"][0]["query_id"] == query_id
+    assert saved["steps"][0]["rows"] == [[source]]
+    assert saved["steps"][0]["error"] == "arn:aws:iam::[account omitted]:role/test"
+    assert saved["AccountId"] == "[account omitted]"
+    assert set(saved["nested"].values()) == {"[account omitted]"}
 
 
 def test_result_pagination_and_null_cells(tmp_path, monkeypatch):

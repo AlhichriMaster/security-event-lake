@@ -25,9 +25,12 @@ never changes infrastructure or overrides the result location. Result reuse is
 explicitly disabled so the scan comparison measures fresh queries.
 
 The database and S3 prefix are reserved for this experiment. Do not run concurrent
-instances. `CREATE DATABASE` deliberately fails if `sec_live_spike` already
-exists, before any upload. Clean up a previous run before starting again. The
-harness does not adopt existing tables or promise recovery of a run in place.
+instances. Before any DDL or upload, a read-only preflight checks the spike
+prefix with `s3api list-objects-v2 --max-items 1` and checks for `sec_live_spike`
+with `athena list-databases` (CLI pagination enabled). Either existing objects
+or an existing database aborts with `prefix not empty; run cleanup`; lookup
+errors also abort. Clean up a previous run before starting again. This is not
+a concurrency lock; the harness does not adopt existing tables or recover in place.
 
 ## Resources and execution
 
@@ -41,16 +44,18 @@ s3://<platform-bucket>/spike/athena-merge/warehouse/activity/
 ```
 
 Uploads rely on the bucket's default SSE-KMS configuration; there are no SSE CLI
-flags. Permissions must cover Athena queries/results, Glue DDL, this S3 prefix,
-the enforced query-result location, and the lake KMS key. No policies are changed.
+flags. Permissions must cover the preflight catalog listing and S3 ListBucket,
+Athena queries/results, Glue DDL, this S3 prefix, the enforced query-result
+location, and the lake KMS key. No policies are changed.
 
 1. Generate deterministic Parquet plus `expected.json` in a temporary directory.
-   Upload four initial files spanning `2026-01-01/23`, `2026-01-02/00`, and
-   `2026-01-02/01`. These contain duplicates within a file, across files in one
-   hour, and across hours. The excluded hour contains 512 extra keys to make the
-   scan difference measurable. Temporary files are removed on exit; the report
-   retains the full expectations.
-2. Merge the half-open arrival window `[2026-01-02 00, 2026-01-02 02)`. The inner
+   Upload seven initial files spanning `2026-01-01/22–23` and
+   `2026-01-02/00–01`, plus excluded hours `2026-01-01/00` and `2026-01-02/23`.
+   These contain duplicates within a file, across files in one hour, and across
+   midnight. Each excluded hour contains 512 extra keys to make the scan difference
+   measurable and test date/hour correlation. Temporary files are removed on
+   exit; the report retains the full expectations.
+2. Merge the half-open arrival window `[2026-01-01 22, 2026-01-02 02)`. The inner
    `row_number()` chooses the lexically first `_source_file` per `event_uid`;
    duplicate payloads within each file are identical. Check all columns and the
    count of 10 target rows, then replay byte-identical MERGE SQL and repeat both
@@ -59,10 +64,13 @@ the enforced query-result location, and the lake KMS key. No policies are change
    Reading a data column avoids a metadata-only count. Both scalar results are
    checked independently. Record both byte counts and the window's
    `EXPLAIN (TYPE IO, FORMAT JSON)`. Pruning passes only if the window scans fewer
-   bytes **and** the landing table's structured column domains allow exactly the
-   intended projected date and hours. Unknown EXPLAIN formats fail the check and
+   bytes **and** the landing table's structured column domains allow the two
+   fixture dates and exactly hours `00,01,22,23`. EXPLAIN IO describes separate
+   column domains, so it cannot prove their correlation. The independent scan
+   sum and MERGE snapshot checks additionally test exclusion of the incorrect
+   date/hour pairings. Unknown EXPLAIN formats fail the check and
    retain the raw rows for review; text merely mentioning a predicate is not proof.
-4. Upload the withheld fifth file into new arrival hour `2026-01-02/02`, containing
+4. Upload the withheld eighth file into new arrival hour `2026-01-02/02`, containing
    repeated old keys and duplicate copies of new key `k`. Merge `[02,03)` and
    compare the full 11-row snapshot: all previous values stay unchanged and only
    `k` receives the late `_staged_at` of `2026-01-02 03:00:00`.
@@ -79,9 +87,19 @@ the enforced query-result location, and the lake KMS key. No policies are change
    run the `cardinality(array_distinct(array_agg(...)))` workaround afterwards and
    compare every count, including a ten-minute boundary and repeated operations.
 
-The fixed SQL windows each fall on one date. Initial data spans two dates to
-prove exclusion of the previous date; this harness does not claim to implement
-a general-purpose cross-midnight window scheduler.
+The initial merge, replay, window scan and EXPLAIN all use the same cross-date
+predicate, recorded verbatim in the results under `window_predicates.initial`:
+
+```sql
+(arrival_date = '2026-01-01' AND arrival_hour >= '22') OR
+(arrival_date = '2026-01-02' AND arrival_hour < '02')
+```
+
+Python selects expected source rows using explicit half-open datetime bounds.
+The late merge retains a single-date `arrival_hour >= '02' AND arrival_hour < '03'`
+case to test new inserts and preservation of existing rows. The predicate renderer
+supports these fixed same-date or adjacent-date windows, not a general scheduler.
+The report also records the EXPLAIN evidence limit in `partition_constraint_scope`.
 
 ## Type mapping and projection
 
@@ -121,9 +139,10 @@ fixture expectations. Nonquery steps have null query metrics. The pruning check
 combines the preceding scan and EXPLAIN steps.
 
 Reports are atomically checkpointed after query submission, polling, and each
-step, and redact S3 URIs, the supplied bucket name, and 12-digit account numbers
-from strings, including errors and EXPLAIN output. Raw AWS configuration, profile,
-SQL text with resolved locations, and credentials are not stored. Query costs use
+step, and redact S3 URIs, the supplied bucket name, ARN account components,
+and explicit account fields. Numeric runs in query UUIDs and source hashes are
+preserved, including when they contain twelve consecutive digits. Raw AWS
+configuration, profile, SQL text with resolved locations, and credentials are not stored. Query costs use
 $5 per decimal TB, round scans up to MB, and apply the 10 MB minimum per submitted
 query. This intentionally conservative estimate also applies the minimum to DDL
 and failed statements; it is not an invoice and excludes S3, Glue, and KMS costs.
@@ -145,9 +164,9 @@ uv run --no-sync python tools/spikes/athena_merge/run.py cleanup \
   --bucket '<platform-bucket>' --out /tmp/athena-merge-cleanup-results.json
 ```
 
-The output path is optional for cleanup; the default is
-`athena-merge-cleanup-results.json` in the current directory. No fixtures or prior
-report are required. Cleanup attempts all three `DROP ... IF EXISTS` statements
+`--out` is required for both `run` and `cleanup`; neither command defaults to
+writing a report in the checkout. No fixtures or prior report are required.
+Cleanup attempts all three `DROP ... IF EXISTS` statements
 (target, landing, then database), tolerates a missing database, then recursively
 deletes **only** `spike/athena-merge/` including abandoned Iceberg objects.
 The trailing slash keeps the deletion scoped to that prefix. It is repeatable

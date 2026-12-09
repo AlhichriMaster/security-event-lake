@@ -20,6 +20,8 @@ PROJECTION_TOKENS = {"${arrival_date}", "${arrival_hour}"}
 
 
 def render_sql(filename, values):
+    if "window_date_start" in values:
+        values = values | {"window_predicate": window_predicate(values)}
     rendered = string.Template((HERE / "sql" / filename).read_text()).substitute(values)
     remaining = set(re.findall(r"\$\{[^}]*\}", rendered))
     allowed = PROJECTION_TOKENS if filename == "02_landing.sql" else set()
@@ -28,15 +30,31 @@ def render_sql(filename, values):
     return rendered
 
 
+def window_predicate(window):
+    start, end = window["window_date_start"], window["window_date_end"]
+    low, high = window["window_hour_start"], window["window_hour_end"]
+    if start == end:
+        return f"arrival_date = '{start}' AND arrival_hour >= '{low}' AND arrival_hour < '{high}'"
+    return (
+        f"(arrival_date = '{start}' AND arrival_hour >= '{low}') OR "
+        f"(arrival_date = '{end}' AND arrival_hour < '{high}')"
+    )
+
+
 def redact(value, bucket):
     if isinstance(value, dict):
-        return {key: redact(item, bucket) for key, item in value.items()}
+        return {
+            key: "[account omitted]"
+            if re.fullmatch(r"(?:aws)?account(?:id|number)?", re.sub(r"[_-]", "", key), re.I)
+            else redact(item, bucket)
+            for key, item in value.items()
+        }
     if isinstance(value, list):
         return [redact(item, bucket) for item in value]
     if isinstance(value, str):
         value = re.sub(r"s3://[^\s\"'<>]+", "[S3 location omitted]", value)
         value = value.replace(bucket, "[bucket omitted]")
-        return re.sub(r"(?<!\d)\d{12}(?!\d)", "[account omitted]", value)
+        return re.sub(r"(arn:aws[^:]*:[^:]*:[^:]*:)\d{12}:", r"\1[account omitted]:", value)
     return value
 
 
@@ -71,7 +89,8 @@ def partition_constraint(rows, database=DATABASE):
     """Inspect EXPLAIN IO domains, not merely echoed predicate text.
 
     Fail closed on unknown EXPLAIN formats. Evaluate all projected partition values
-    against the domains to establish that only the intended date/hours are allowed.
+    against the domains to establish the date/hour bounds. IO domains cannot
+    express the correlation between dates and hours in the cross-midnight OR.
     """
     try:
         plan = json.loads("\n".join(row[0] for row in rows))
@@ -100,10 +119,10 @@ def partition_constraint(rows, database=DATABASE):
                     "BELOW",
                 }:
                     raise ValueError("Unknown bound")
-                lower_ok = (lv is None and lb == "BELOW") or (
+                lower_ok = (lv is None and lb == "ABOVE") or (
                     lv is not None and (value >= lv if lb == "EXACTLY" else value > lv)
                 )
-                upper_ok = (hv is None and hb == "ABOVE") or (
+                upper_ok = (hv is None and hb == "BELOW") or (
                     hv is not None and (value <= hv if hb == "EXACTLY" else value < hv)
                 )
                 if lower_ok and upper_ok:
@@ -120,7 +139,7 @@ def partition_constraint(rows, database=DATABASE):
             for hour in range(24)
             if includes(constraints["arrival_hour"], f"{hour:02}")
         ]
-        return dates == ["2026-01-02"] and hours == ["00", "01"]
+        return dates == ["2026-01-01", "2026-01-02"] and hours == ["00", "01", "22", "23"]
     except (KeyError, TypeError, ValueError, IndexError):
         return False
 
@@ -293,8 +312,34 @@ class Harness:
         self.save()
         return step
 
+    def preflight(self):
+        step = self.new_step("preflight", expected="Empty spike prefix and absent database")
+        try:
+            objects = self.cli(
+                "s3api",
+                "list-objects-v2",
+                "--bucket",
+                self.bucket,
+                "--prefix",
+                f"{PREFIX}/",
+                "--max-items",
+                "1",
+            )
+            if objects.get("Contents"):
+                raise RuntimeError("prefix not empty; run cleanup")
+            databases = self.cli("athena", "list-databases", "--catalog-name", "AwsDataCatalog")
+            if any(database["Name"] == DATABASE for database in databases["DatabaseList"]):
+                raise RuntimeError("prefix not empty; run cleanup (database already exists)")
+            step.update(state="SUCCEEDED", passed=True)
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            step.update(state="FAILED", error=str(exc))
+        self.save()
+        return step["passed"]
+
     def run(self):
         self.report["command"] = "run"
+        if not self.preflight():
+            return
         with tempfile.TemporaryDirectory(prefix="athena-merge-") as directory:
             step = self.new_step(
                 "generate_fixtures", expected="Generator exits 0 and writes expected.json"
@@ -309,6 +354,14 @@ class Harness:
                 expected = json.loads((Path(directory) / "expected.json").read_text())
                 self.report["fixture_expected"] = expected
                 self.report["ties"] = expected["ties"]
+                self.report["window_predicates"] = {
+                    phase: window_predicate(expected[f"{phase}_window"])
+                    for phase in ("initial", "late")
+                }
+                self.report["partition_constraint_scope"] = (
+                    "EXPLAIN IO verifies separate date/hour domains, not their correlation; "
+                    "scan sums and MERGE snapshots also test excluded date/hour pairings."
+                )
                 step.update(state="SUCCEEDED", passed=True)
             except (OSError, ValueError, subprocess.CalledProcessError) as exc:
                 detail = exc.stderr if isinstance(exc, subprocess.CalledProcessError) else None
@@ -431,18 +484,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("run", "cleanup"))
     parser.add_argument("--bucket", required=True)
-    parser.add_argument("--out", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--workgroup", default=WORKGROUP)
     parser.add_argument("--timeout-seconds", type=float, default=600)
     args = parser.parse_args(argv)
-    if args.command == "run" and args.out is None:
-        parser.error("run requires --out")
     if args.timeout_seconds <= 0:
         parser.error("--timeout-seconds must be positive")
     try:
         harness = Harness(
             args.bucket,
-            args.out or Path("athena-merge-cleanup-results.json"),
+            args.out,
             args.workgroup,
             args.timeout_seconds,
         )

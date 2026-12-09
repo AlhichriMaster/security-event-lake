@@ -4,8 +4,7 @@ USING (
   FROM (
     SELECT *, row_number() OVER (PARTITION BY event_uid ORDER BY "_source_file") AS rn
     FROM ${database}.landing
-    WHERE arrival_date = '${window_date}'
-      AND arrival_hour >= '${window_hour_start}' AND arrival_hour < '${window_hour_end}'
+    WHERE ${window_predicate}
   ) deduplicated
   WHERE rn = 1
 ) AS source
