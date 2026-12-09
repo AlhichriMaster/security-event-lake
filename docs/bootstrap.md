@@ -116,12 +116,15 @@ and on manual dispatch from `main` only. Fork PRs are skipped. Each account has
 its own GitHub OIDC role: `sec-ci-plan-management` (already deployed), `sec-ci-plan-security` and
 `sec-ci-plan-sandbox`. Only the security role reads the shared state bucket;
 Terraform uses separate `ci-state` and `ci-target` credential profiles.
+This repo uses GitHub's immutable OIDC subject, with owner and repository IDs
+from `gh api repos/<repo>/actions/oidc/customization/sub`.
 
 Host setup, in order:
 
 1. Add `state_bucket_name` to the local, git-ignored security-live tfvars, using
    the existing state bucket. Apply `security-live` and `sandbox` locally to
-   create their OIDC providers and plan roles. Leave management unchanged.
+   create their OIDC providers and plan roles; also apply `management` locally
+   so all three trust policies use the immutable OIDC subject.
 2. Set these repository Actions secrets (names only):
    `AWS_MANAGEMENT_ACCOUNT_ID`, `AWS_SECURITY_ACCOUNT_ID`, `AWS_SANDBOX_ACCOUNT_ID`,
    `TF_STATE_BUCKET`, `TFVARS_MANAGEMENT`, `TFVARS_SECURITY_LIVE`, `TFVARS_SANDBOX`.

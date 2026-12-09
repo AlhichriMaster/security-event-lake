@@ -61,3 +61,25 @@ variable "ci_plan_role_name" {
     error_message = "ci_plan_role_name must be 1-64 characters using letters, digits, or _+=,.@-."
   }
 }
+
+variable "github_owner_id" {
+  description = "Immutable GitHub owner ID used in the OIDC subject."
+  type        = string
+  default     = "74574079"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_owner_id))
+    error_message = "github_owner_id must contain only digits."
+  }
+}
+
+variable "github_repository_id" {
+  description = "Immutable GitHub repository ID used in the OIDC subject."
+  type        = string
+  default     = "1486410767"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_repository_id))
+    error_message = "github_repository_id must contain only digits."
+  }
+}

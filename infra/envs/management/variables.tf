@@ -109,3 +109,25 @@ variable "budget_alert_emails" {
     error_message = "At least one budget alert email is required."
   }
 }
+
+variable "github_owner_id" {
+  description = "Immutable GitHub owner ID used in the OIDC subject."
+  type        = string
+  default     = "74574079"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_owner_id))
+    error_message = "github_owner_id must contain only digits."
+  }
+}
+
+variable "github_repository_id" {
+  description = "Immutable GitHub repository ID used in the OIDC subject."
+  type        = string
+  default     = "1486410767"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_repository_id))
+    error_message = "github_repository_id must contain only digits."
+  }
+}

@@ -50,7 +50,8 @@ def console(tmp_path, stack, expression, overrides=None):
 
 @pytest.mark.parametrize("stack", STACKS)
 @pytest.mark.parametrize("repository", ["AlhichriMaster/security-event-lake", "example/other.repo"])
-def test_exact_rendered_policies(tmp_path, stack, repository):
+@pytest.mark.parametrize("ids", [{}, {"github_owner_id": "123", "github_repository_id": "456"}])
+def test_exact_rendered_policies(tmp_path, stack, repository, ids):
     hcl = (module(stack) / "ci.tf").read_text()
     expressions = {}
     for kind, name, attribute in [
@@ -66,10 +67,14 @@ def test_exact_rendered_policies(tmp_path, stack, repository):
         )
         expressions[name] = f"jsondecode({expression})"
     expression = "jsonencode({" + ",".join(f"{k}={v}" for k, v in expressions.items()) + "})"
-    result = console(tmp_path, stack, expression, {"github_repository": repository})
+    result = console(tmp_path, stack, expression, {"github_repository": repository, **ids})
     assert result.returncode == 0, result.stderr
     assert not result.stderr
     policies = json.loads(json.loads(result.stdout))
+    owner, name = repository.split("/")
+    owner_id = ids.get("github_owner_id", "74574079")
+    repository_id = ids.get("github_repository_id", "1486410767")
+    subject = f"repo:{owner}@{owner_id}/{name}@{repository_id}"
     assert policies["ci_plan"] == {
         "Version": "2012-10-17",
         "Statement": [
@@ -82,8 +87,8 @@ def test_exact_rendered_policies(tmp_path, stack, repository):
                     "StringEquals": {
                         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
                         "token.actions.githubusercontent.com:sub": [
-                            f"repo:{repository}:pull_request",
-                            f"repo:{repository}:ref:refs/heads/main",
+                            f"{subject}:pull_request",
+                            f"{subject}:ref:refs/heads/main",
                         ],
                     }
                 },
@@ -214,3 +219,12 @@ def test_valid_bucket_accepted(tmp_path, bucket):
     assert result.returncode == 0, result.stderr
     assert not result.stderr
     assert json.loads(result.stdout) == bucket
+
+
+@pytest.mark.parametrize("stack", STACKS)
+@pytest.mark.parametrize("variable", ["github_owner_id", "github_repository_id"])
+@pytest.mark.parametrize("value", ["not-numeric", "", "123*", "-123", "12.3", "123\n"])
+def test_bad_github_id_rejected(tmp_path, stack, variable, value):
+    result = console(tmp_path, stack, f"var.{variable}", {variable: value})
+    assert "Invalid value for variable" in result.stderr
+    assert f"{variable} must contain only digits." in result.stderr
