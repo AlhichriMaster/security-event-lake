@@ -1,7 +1,10 @@
 """Print only resource actions and counts from Terraform's JSON plan on stdin."""
 
 import json
+import re
 import sys
+
+STRING_INSTANCE_KEY = re.compile(r'\["(?:[^"\\]|\\.)*"\]')
 
 ACTION_KINDS = {
     ("create",): "create",
@@ -20,11 +23,12 @@ def summarize(plan):
         if actions in (("no-op",), ("read",)):
             continue
         counts[ACTION_KINDS[actions]] += 1
-        # Escape control characters in instance keys so each address stays on one
-        # line. Read no attribute values, outputs, drift or provider configuration.
-        address = "".join(
-            char if char.isprintable() else ascii(char)[1:-1] for char in resource["address"]
-        )
+        # String instance keys can contain private values, including email
+        # addresses. Keep numeric indexes and every resource's separate line.
+        address = STRING_INSTANCE_KEY.sub('["<redacted>"]', resource["address"])
+        # Keep each address on one line. Read no attribute values, outputs,
+        # drift or provider configuration.
+        address = "".join(char if char.isprintable() else ascii(char)[1:-1] for char in address)
         changes.append(f"- {address}: {', '.join(actions)}")
     return "\n".join([", ".join(f"{kind}: {count}" for kind, count in counts.items()), *changes])
 

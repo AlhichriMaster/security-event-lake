@@ -67,8 +67,26 @@ def test_stdin_entrypoint(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert captured.err == ""
     assert captured.out == (
-        'create: 1, update: 0, replace: 0, delete: 0\n- aws_test.item["key"]: create\n'
+        'create: 1, update: 0, replace: 0, delete: 0\n- aws_test.item["<redacted>"]: create\n'
     )
+
+
+def test_string_keys_redacted_without_merging_resources():
+    addresses = [
+        'module.sec_lake.aws_sns_topic_subscription.ops_email["person@example.com"]',
+        'module.sec_lake.aws_sns_topic_subscription.ops_email["other@example.com"]',
+        'module.group["private"].aws_test.item[3]',
+        r'aws_test.item["escaped\"quote\\and[email@example.com]"]',
+    ]
+    summary = summarize({"resource_changes": [change(a, ["create"]) for a in addresses]})
+    assert summary == (
+        "create: 4, update: 0, replace: 0, delete: 0\n"
+        '- module.sec_lake.aws_sns_topic_subscription.ops_email["<redacted>"]: create\n'
+        '- module.sec_lake.aws_sns_topic_subscription.ops_email["<redacted>"]: create\n'
+        '- module.group["<redacted>"].aws_test.item[3]: create\n'
+        '- aws_test.item["<redacted>"]: create'
+    )
+    assert "@" not in summary
 
 
 def test_address_control_characters_cannot_inject_log_commands():

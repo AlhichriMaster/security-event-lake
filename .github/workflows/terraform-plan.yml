@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   plan:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -82,6 +82,8 @@ jobs:
           TFVARS: ${{ matrix.stack == 'management' && secrets.TFVARS_MANAGEMENT || matrix.stack == 'security-live' && secrets.TFVARS_SECURITY_LIVE || secrets.TFVARS_SANDBOX }}
         shell: bash
         run: |
+          set -euo pipefail
+          printf '%s' "$TFVARS" | python3 "$GITHUB_WORKSPACE/tools/mask_tfvars_emails.py"
           umask 077
           mkdir -p "$HOME/.aws"
           {
@@ -114,7 +116,7 @@ jobs:
           if [[ "$STACK" == security-live ]]; then
             extra_vars+=(-var "state_bucket_name=$TF_STATE_BUCKET")
           fi
-          if terraform plan -lock=false -input=false -no-color -out="$work/plan.tfplan" \
+          if terraform plan -lock=false -input=false -compact-warnings -no-color -out="$work/plan.tfplan" \
             -var aws_profile=ci-target "${extra_vars[@]}" > "$work/plan.stdout" 2> "$work/plan.stderr"; then
             terraform show -json "$work/plan.tfplan" | \
               python3 "$GITHUB_WORKSPACE/tools/plan_summary.py" | tee -a "$GITHUB_STEP_SUMMARY"

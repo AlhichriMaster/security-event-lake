@@ -112,8 +112,8 @@ The bootstrap state file stays local (`infra/envs/bootstrap-state/terraform.tfst
 
 The `terraform-plan` workflow plans `management`, `security-live` and `sandbox`
 for same-repository PRs touching `infra/**`, `ingestion/**` or `.github/workflows/**`,
-and on manual dispatch. Fork PRs are skipped. Each account has its own GitHub OIDC
-role: `sec-ci-plan-management` (already deployed), `sec-ci-plan-security` and
+and on manual dispatch from `main` only. Fork PRs are skipped. Each account has
+its own GitHub OIDC role: `sec-ci-plan-management` (already deployed), `sec-ci-plan-security` and
 `sec-ci-plan-sandbox`. Only the security role reads the shared state bucket;
 Terraform uses separate `ci-state` and `ci-target` credential profiles.
 
@@ -143,9 +143,12 @@ gh secret set TFVARS_SANDBOX < infra/envs/sandbox/terraform.tfvars
 CI plans run with `-lock=false`: these roles cannot write the state lock. Local
 `make plan` and `make apply` still lock. Changes do not fail CI; plan errors do.
 Public logs and job summaries contain only create/update/replace/delete counts
-and changed resource addresses with actions. Full plan stdout is kept in a
-private runner file, errors are printed only on failure, and no plan or state
-artifacts are uploaded. Temporary credentials, tfvars and plans are removed at
+and changed resource addresses with actions, with every string instance key
+replaced by `["<redacted>"]` and numeric indexes preserved. Each resource keeps
+its own line even when redacted addresses match. Email-like values in tfvars
+are registered as log masks before Terraform runs. Full plan stdout is kept in a
+private runner file, errors are printed only on failure with compact warnings,
+and no plan or state artifacts are uploaded. Temporary credentials, tfvars and plans are removed at
 job completion. Athena rule tests and `dbt build` arrive later.
 
 ## Running Stratus Red Team

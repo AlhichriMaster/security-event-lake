@@ -42,8 +42,11 @@ def test_triggers_matrix_and_job_permissions():
     assert re.search(r"permissions:\n      contents: read\n      id-token: write", jobs)
     assert "fail-fast: false" in jobs
     assert "stack: [management, security-live, sandbox]" in jobs
-    assert "if: github.event_name == 'workflow_dispatch' || " in jobs
-    assert "github.event.pull_request.head.repo.full_name == github.repository" in jobs
+    assert (
+        "if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || "
+        "(github.event_name == 'pull_request' && "
+        "github.event.pull_request.head.repo.full_name == github.repository)\n" in jobs
+    )
     for path in (ROOT / ".github/workflows").glob("*.yml"):
         if path.name != "terraform-plan.yml":
             assert "id-token:" not in path.read_text()
@@ -76,11 +79,60 @@ def test_credentials_configuration_and_no_public_plan():
         assert "${{ secrets." not in script(step)
     plan = next(script(s) for s in steps() if s.startswith("name: Plan and publish summary"))
     assert "terraform plan -lock=false -input=false" in plan
+    assert "-compact-warnings" in plan
     assert '> "$work/plan.stdout" 2> "$work/plan.stderr"' in plan
     assert 'cat "$work/plan.stderr" >&2' in plan
     assert plan.count("plan.stdout") == 1
     assert 'tee -a "$GITHUB_STEP_SUMMARY"' in plan
     assert "-detailed-exitcode" not in plan
+
+
+def test_tfvars_masks_registered_before_terraform(tmp_path):
+    workflow_steps = steps()
+    write = next(s for s in workflow_steps if s.startswith("name: Write named credential profiles"))
+    assert workflow_steps.index(write) < next(
+        i for i, s in enumerate(workflow_steps) if "terraform init" in script(s)
+    )
+    assert (
+        'printf \'%s\' "$TFVARS" | python3 "$GITHUB_WORKSPACE/tools/mask_tfvars_emails.py"'
+        in script(write)
+    )
+    assert "set -euo pipefail" in script(write)
+    (tmp_path / "infra/envs/sandbox").mkdir(parents=True)
+    tfvars = 'ops = ["person@example.com", "other@example.com"]\nprivate = "HIDDEN"'
+    env = os.environ | {
+        "TEST_HOME": str(tmp_path),
+        "STACK": "sandbox",
+        "GITHUB_WORKSPACE": str(ROOT),
+        "TFVARS": tfvars,
+        **dict.fromkeys(
+            (
+                "STATE_ACCESS_KEY",
+                "STATE_SECRET_KEY",
+                "STATE_SESSION_TOKEN",
+                "TARGET_ACCESS_KEY",
+                "TARGET_SECRET_KEY",
+                "TARGET_SESSION_TOKEN",
+            ),
+            "offline-placeholder",
+        ),
+    }
+    bash = shutil.which("bash")
+    assert bash
+    # Redirect only the credential paths into the fixture, preserving HOME.
+    write_script = script(write).replace('"$HOME/.aws', '"$TEST_HOME/.aws')
+    result = subprocess.run(  # noqa: S603 -- isolated runner files and offline helper
+        [bash, "-c", write_script],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert result.stdout == ("::add-mask::person@example.com\n::add-mask::other@example.com\n")
+    assert (tmp_path / "infra/envs/sandbox/terraform.tfvars").read_text() == tfvars + "\n"
 
 
 @pytest.mark.parametrize("stack", ["management", "security-live", "sandbox"])
@@ -155,6 +207,7 @@ def test_plan_shell_keeps_profiles_and_plan_private(tmp_path, stack, fail):
         "plan",
         "-lock=false",
         "-input=false",
+        "-compact-warnings",
         "-no-color",
         f"-out={tmp_path}/terraform-plan-{stack}/plan.tfplan",
         "-var",
