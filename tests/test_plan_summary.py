@@ -37,7 +37,7 @@ def test_counts_addresses_and_nothing_else():
         "configuration": {"PRIVATE_CONFIG": "hidden"},
     }
     assert summarize(plan) == (
-        "create: 1, update: 1, replace: 2, delete: 1\n"
+        "create: 1, update: 1, replace: 2, delete: 1, forget: 0\n"
         "- aws_test.new: create\n"
         "- aws_test.edit: update\n"
         "- aws_test.old: delete\n"
@@ -55,7 +55,7 @@ def test_counts_addresses_and_nothing_else():
     ],
 )
 def test_empty_summary(plan):
-    assert summarize(plan) == "create: 0, update: 0, replace: 0, delete: 0"
+    assert summarize(plan) == "create: 0, update: 0, replace: 0, delete: 0, forget: 0"
 
 
 def test_stdin_entrypoint(monkeypatch, capsys):
@@ -67,8 +67,25 @@ def test_stdin_entrypoint(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert captured.err == ""
     assert captured.out == (
-        'create: 1, update: 0, replace: 0, delete: 0\n- aws_test.item["<redacted>"]: create\n'
+        "create: 1, update: 0, replace: 0, delete: 0, forget: 0\n"
+        '- aws_test.item["<redacted>"]: create\n'
     )
+
+
+@pytest.mark.parametrize(
+    ("actions", "counts"),
+    [
+        (["forget"], "create: 0, update: 0, replace: 0, delete: 0, forget: 1"),
+        (["create", "forget"], "create: 0, update: 0, replace: 1, delete: 0, forget: 0"),
+    ],
+)
+def test_forget_actions_succeed_without_exposing_values(monkeypatch, capsys, actions, counts):
+    plan = {"resource_changes": [change("aws_test.removed", actions)]}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(plan)))
+    assert main() == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == f"{counts}\n- aws_test.removed: {', '.join(actions)}\n"
 
 
 def test_string_keys_redacted_without_merging_resources():
@@ -80,7 +97,7 @@ def test_string_keys_redacted_without_merging_resources():
     ]
     summary = summarize({"resource_changes": [change(a, ["create"]) for a in addresses]})
     assert summary == (
-        "create: 4, update: 0, replace: 0, delete: 0\n"
+        "create: 4, update: 0, replace: 0, delete: 0, forget: 0\n"
         '- module.sec_lake.aws_sns_topic_subscription.ops_email["<redacted>"]: create\n'
         '- module.sec_lake.aws_sns_topic_subscription.ops_email["<redacted>"]: create\n'
         '- module.group["<redacted>"].aws_test.item[3]: create\n'

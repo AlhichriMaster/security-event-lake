@@ -79,10 +79,18 @@ jobs:
           TARGET_ACCESS_KEY: ${{ steps.target.outputs.aws-access-key-id }}
           TARGET_SECRET_KEY: ${{ steps.target.outputs.aws-secret-access-key }}
           TARGET_SESSION_TOKEN: ${{ steps.target.outputs.aws-session-token }}
-          TFVARS: ${{ matrix.stack == 'management' && secrets.TFVARS_MANAGEMENT || matrix.stack == 'security-live' && secrets.TFVARS_SECURITY_LIVE || secrets.TFVARS_SANDBOX }}
+          TFVARS_MANAGEMENT: ${{ secrets.TFVARS_MANAGEMENT }}
+          TFVARS_SECURITY_LIVE: ${{ secrets.TFVARS_SECURITY_LIVE }}
+          TFVARS_SANDBOX: ${{ secrets.TFVARS_SANDBOX }}
         shell: bash
         run: |
           set -euo pipefail
+          case "$STACK" in
+            management) TFVARS="${TFVARS_MANAGEMENT:?TFVARS_MANAGEMENT must not be empty}" ;;
+            security-live) TFVARS="${TFVARS_SECURITY_LIVE:?TFVARS_SECURITY_LIVE must not be empty}" ;;
+            sandbox) TFVARS="${TFVARS_SANDBOX:?TFVARS_SANDBOX must not be empty}" ;;
+            *) printf 'Unsupported stack\n' >&2; exit 1 ;;
+          esac
           printf '%s' "$TFVARS" | python3 "$GITHUB_WORKSPACE/tools/mask_tfvars_emails.py"
           umask 077
           mkdir -p "$HOME/.aws"

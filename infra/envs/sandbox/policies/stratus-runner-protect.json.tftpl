@@ -7,7 +7,9 @@
       "Resource": [
         "${runner_role_arn}",
         "arn:aws:iam::${sandbox_account_id}:role/aws-reserved/sso.amazonaws.com/*",
-        "arn:aws:iam::${sandbox_account_id}:saml-provider/AWSSSO_*"
+        "arn:aws:iam::${sandbox_account_id}:saml-provider/AWSSSO_*",
+        "arn:aws:iam::${sandbox_account_id}:role/${ci_plan_role_name}",
+        "arn:aws:iam::${sandbox_account_id}:oidc-provider/token.actions.githubusercontent.com"
       ]
     }
   ]

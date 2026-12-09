@@ -142,7 +142,7 @@ gh secret set TFVARS_SANDBOX < infra/envs/sandbox/terraform.tfvars
 
 CI plans run with `-lock=false`: these roles cannot write the state lock. Local
 `make plan` and `make apply` still lock. Changes do not fail CI; plan errors do.
-Public logs and job summaries contain only create/update/replace/delete counts
+Public logs and job summaries contain only create/update/replace/delete/forget counts
 and changed resource addresses with actions, with every string instance key
 replaced by `["<redacted>"]` and numeric indexes preserved. Each resource keeps
 its own line even when redacted addresses match. Email-like values in tfvars
@@ -177,4 +177,4 @@ AWS_PROFILE=sec-stratus-runner stratus cleanup <technique>
 AWS_PROFILE=sec-stratus-runner stratus status
 ```
 
-Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner, IAM Identity Center roles and SAML provider from direct IAM changes.
+Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner, IAM Identity Center roles and SAML provider, and the sandbox CI plan role and GitHub OIDC provider from direct IAM changes.

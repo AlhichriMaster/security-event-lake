@@ -12,11 +12,13 @@ ACTION_KINDS = {
     ("delete",): "delete",
     ("delete", "create"): "replace",
     ("create", "delete"): "replace",
+    ("forget",): "forget",
+    ("create", "forget"): "replace",
 }
 
 
 def summarize(plan):
-    counts = dict.fromkeys(("create", "update", "replace", "delete"), 0)
+    counts = dict.fromkeys(("create", "update", "replace", "delete", "forget"), 0)
     changes = []
     for resource in plan.get("resource_changes", []):
         actions = tuple(resource["change"]["actions"])

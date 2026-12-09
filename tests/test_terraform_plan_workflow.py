@@ -87,7 +87,20 @@ def test_credentials_configuration_and_no_public_plan():
     assert "-detailed-exitcode" not in plan
 
 
-def test_tfvars_masks_registered_before_terraform(tmp_path):
+def test_tfvars_secret_selection_contract():
+    for expression in re.findall(r"\$\{\{(.*?)\}\}", WORKFLOW, re.S):
+        if "secrets." in expression:
+            assert "&&" not in expression and "||" not in expression
+    write = next(s for s in steps() if s.startswith("name: Write named credential profiles"))
+    for secret in ("TFVARS_MANAGEMENT", "TFVARS_SECURITY_LIVE", "TFVARS_SANDBOX"):
+        assert f"{secret}: ${{{{ secrets.{secret} }}}}" in write
+    assert 'case "$STACK" in' in script(write)
+    assert script(write).index("mask_tfvars_emails.py") < script(write).index("umask 077")
+
+
+@pytest.mark.parametrize("stack", ["management", "security-live", "sandbox"])
+@pytest.mark.parametrize("tfvars_state", ["present", "empty", "unset"])
+def test_tfvars_masks_registered_before_terraform(tmp_path, stack, tfvars_state):
     workflow_steps = steps()
     write = next(s for s in workflow_steps if s.startswith("name: Write named credential profiles"))
     assert workflow_steps.index(write) < next(
@@ -98,13 +111,16 @@ def test_tfvars_masks_registered_before_terraform(tmp_path):
         in script(write)
     )
     assert "set -euo pipefail" in script(write)
-    (tmp_path / "infra/envs/sandbox").mkdir(parents=True)
+    stack_dir = tmp_path / "infra/envs" / stack
+    stack_dir.mkdir(parents=True)
     tfvars = 'ops = ["person@example.com", "other@example.com"]\nprivate = "HIDDEN"'
     env = os.environ | {
         "TEST_HOME": str(tmp_path),
-        "STACK": "sandbox",
+        "STACK": stack,
         "GITHUB_WORKSPACE": str(ROOT),
-        "TFVARS": tfvars,
+        "TFVARS_MANAGEMENT": "UNSELECTED_MANAGEMENT",
+        "TFVARS_SECURITY_LIVE": "UNSELECTED_SECURITY_LIVE",
+        "TFVARS_SANDBOX": "UNSELECTED_SANDBOX",
         **dict.fromkeys(
             (
                 "STATE_ACCESS_KEY",
@@ -117,6 +133,11 @@ def test_tfvars_masks_registered_before_terraform(tmp_path):
             "offline-placeholder",
         ),
     }
+    selected_secret = "TFVARS_" + stack.upper().replace("-", "_")
+    if tfvars_state == "unset":
+        del env[selected_secret]
+    else:
+        env[selected_secret] = tfvars if tfvars_state == "present" else ""
     bash = shutil.which("bash")
     assert bash
     # Redirect only the credential paths into the fixture, preserving HOME.
@@ -129,10 +150,18 @@ def test_tfvars_masks_registered_before_terraform(tmp_path):
         text=True,
         timeout=30,
     )
+    if tfvars_state != "present":
+        assert result.returncode != 0
+        assert result.stdout == ""
+        assert f"{selected_secret} must not be empty" in result.stderr
+        assert "UNSELECTED" not in result.stderr
+        assert not (stack_dir / "terraform.tfvars").exists()
+        assert not (tmp_path / ".aws").exists()
+        return
     assert result.returncode == 0, result.stderr
     assert result.stderr == ""
     assert result.stdout == ("::add-mask::person@example.com\n::add-mask::other@example.com\n")
-    assert (tmp_path / "infra/envs/sandbox/terraform.tfvars").read_text() == tfvars + "\n"
+    assert (stack_dir / "terraform.tfvars").read_text() == tfvars + "\n"
 
 
 @pytest.mark.parametrize("stack", ["management", "security-live", "sandbox"])
@@ -229,5 +258,8 @@ def test_plan_shell_keeps_profiles_and_plan_private(tmp_path, stack, fail):
         assert (
             result.stdout
             == summary.read_text()
-            == ("create: 0, update: 1, replace: 0, delete: 0\n- aws_test.example: update\n")
+            == (
+                "create: 0, update: 1, replace: 0, delete: 0, forget: 0\n"
+                "- aws_test.example: update\n"
+            )
         )
