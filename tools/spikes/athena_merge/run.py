@@ -1,0 +1,469 @@
+"""Host-run Athena spike. All AWS access goes through the caller's AWS CLI."""
+
+import argparse
+import json
+import math
+import re
+import string
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+DATABASE = "sec_live_spike"
+PREFIX = "spike/athena-merge"
+REGION = "us-east-1"
+WORKGROUP = "sec-live-writer"
+PROJECTION_TOKENS = {"${arrival_date}", "${arrival_hour}"}
+
+
+def render_sql(filename, values):
+    rendered = string.Template((HERE / "sql" / filename).read_text()).substitute(values)
+    remaining = set(re.findall(r"\$\{[^}]*\}", rendered))
+    allowed = PROJECTION_TOKENS if filename == "02_landing.sql" else set()
+    if remaining - allowed or "${" in re.sub(r"\$\{(?:arrival_date|arrival_hour)\}", "", rendered):
+        raise ValueError("Unresolved SQL placeholder")
+    return rendered
+
+
+def redact(value, bucket):
+    if isinstance(value, dict):
+        return {key: redact(item, bucket) for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact(item, bucket) for item in value]
+    if isinstance(value, str):
+        value = re.sub(r"s3://[^\s\"'<>]+", "[S3 location omitted]", value)
+        value = value.replace(bucket, "[bucket omitted]")
+        return re.sub(r"(?<!\d)\d{12}(?!\d)", "[account omitted]", value)
+    return value
+
+
+def cost_estimate(scanned):
+    # Decimal MB/TB, round up to 1 MB, floor at 10 MB: a conservative per-query estimate.
+    return round(max(10, math.ceil(scanned / 1_000_000)) * 1_000_000 * 5 / 1_000_000_000_000, 9)
+
+
+def unsupported_distinct(step):
+    message = (step.get("error") or "").lower()
+    return (
+        step["state"] == "FAILED"
+        and "distinct" in message
+        and "window" in message
+        and any(term in message for term in ("not supported", "not yet supported", "unsupported"))
+    )
+
+
+def missing_database(step):
+    message = step.get("error") or ""
+    return step["state"] == "FAILED" and bool(
+        re.search(
+            r"(?:schema|database)\s+['\"`]?sec_live_spike['\"`]?\s+does not exist"
+            r"|(?:schema|database)\s+does not exist:\s*['\"`]?sec_live_spike\b",
+            message,
+            re.IGNORECASE,
+        )
+    )
+
+
+def partition_constraint(rows, database=DATABASE):
+    """Inspect EXPLAIN IO domains, not merely echoed predicate text.
+
+    Fail closed on unknown EXPLAIN formats. Evaluate all projected partition values
+    against the domains to establish that only the intended date/hours are allowed.
+    """
+    try:
+        plan = json.loads("\n".join(row[0] for row in rows))
+        tables = plan["inputTableColumnInfos"]
+        landing = [
+            item
+            for item in tables
+            if item["table"]["schema"] == database and item["table"]["table"] == "landing"
+        ]
+        if len(landing) != 1:
+            return False
+        constraints = {
+            item["columnName"]: item["domain"] for item in landing[0]["columnConstraints"]
+        }
+
+        def includes(domain, value):
+            if domain["nullsAllowed"]:
+                raise ValueError("Nullable partition constraint")
+            for interval in domain["ranges"]:
+                low, high = interval["low"], interval["high"]
+                lb, hb = low["bound"], high["bound"]
+                lv, hv = low.get("value"), high.get("value")
+                if lb not in {"EXACTLY", "ABOVE", "BELOW"} or hb not in {
+                    "EXACTLY",
+                    "ABOVE",
+                    "BELOW",
+                }:
+                    raise ValueError("Unknown bound")
+                lower_ok = (lv is None and lb == "BELOW") or (
+                    lv is not None and (value >= lv if lb == "EXACTLY" else value > lv)
+                )
+                upper_ok = (hv is None and hb == "ABOVE") or (
+                    hv is not None and (value <= hv if hb == "EXACTLY" else value < hv)
+                )
+                if lower_ok and upper_ok:
+                    return True
+            return False
+
+        dates = [
+            date
+            for date in ("2026-01-01", "2026-01-02")
+            if includes(constraints["arrival_date"], date)
+        ]
+        hours = [
+            f"{hour:02}"
+            for hour in range(24)
+            if includes(constraints["arrival_hour"], f"{hour:02}")
+        ]
+        return dates == ["2026-01-02"] and hours == ["00", "01"]
+    except (KeyError, TypeError, ValueError, IndexError):
+        return False
+
+
+class Harness:
+    def __init__(self, bucket, out, workgroup=WORKGROUP, timeout=600, poll_interval=1):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket):
+            raise ValueError("Expected an S3 bucket name, without a path or URI")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", workgroup):
+            raise ValueError("Invalid workgroup name")
+        self.bucket, self.out = bucket, Path(out)
+        self.workgroup, self.timeout, self.poll_interval = workgroup, timeout, poll_interval
+        self.values = {"bucket": bucket, "prefix": PREFIX, "database": DATABASE}
+        self.report = {
+            "database": DATABASE,
+            "prefix": PREFIX,
+            "region": REGION,
+            "workgroup": workgroup,
+            "mapping": {
+                "parquet_event_time": "timestamp[us], naive UTC",
+                "landing_ddl": "timestamp",
+                "target_ddl": "timestamp (Iceberg microseconds); INSERT casts timestamp(6)",
+                "precision_scope": "Whole-second fixtures; submillisecond preservation untested",
+                "projection": {
+                    "arrival_date": "date yyyy-MM-dd",
+                    "arrival_hour": "integer 0-23 digits=2",
+                },
+            },
+            "cost_basis": "$5/decimal TB; round up to MB, minimum 10 MB per submitted query. "
+            "Conservative estimate including the minimum for DDL/failed queries; not an invoice. "
+            "Excludes S3, Glue and KMS costs.",
+            "result_location": "Enforced location omitted; cleanup preserves query results",
+            "steps": [],
+        }
+
+    def save(self):
+        self.report["passed"] = bool(self.report["steps"]) and all(
+            step["passed"] for step in self.report["steps"]
+        )
+        self.report["estimated_query_cost_usd"] = round(
+            sum(step.get("estimated_cost_usd") or 0 for step in self.report["steps"]), 9
+        )
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.out.with_name(self.out.name + ".tmp")
+        temporary.write_text(json.dumps(redact(self.report, self.bucket), indent=2) + "\n")
+        temporary.replace(self.out)
+
+    def cli(self, *args, json_output=True):
+        command = ["aws", "--region", REGION, "--no-cli-pager", *args]
+        if json_output:
+            command += ["--output", "json"]
+        # Argument vectors, no shell; intentionally inherit AWS_PROFILE and credentials.
+        completed = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+        if completed.returncode:
+            raise RuntimeError(
+                completed.stderr.strip() or "AWS CLI failed without an error message"
+            )
+        return json.loads(completed.stdout) if json_output else completed.stdout
+
+    def new_step(self, name, sql_file=None, expected=None):
+        step = {
+            "name": name,
+            "sql_file": sql_file,
+            "query_id": None,
+            "state": "PENDING",
+            "error": None,
+            "bytes_scanned": None,
+            "engine_execution_ms": None,
+            "total_execution_ms": None,
+            "estimated_cost_usd": None,
+            "rows": [],
+            "expected": expected,
+            "passed": False,
+        }
+        self.report["steps"].append(step)
+        return step
+
+    def query(self, name, filename, values=None, expected=None, distinct_probe=False):
+        step = self.new_step(name, filename, expected if expected is not None else "SUCCEEDED")
+        try:
+            sql = render_sql(filename, self.values | (values or {}))
+            response = self.cli(
+                "athena",
+                "start-query-execution",
+                "--work-group",
+                self.workgroup,
+                "--query-string",
+                sql,
+                "--result-reuse-configuration",
+                json.dumps({"ResultReuseByAgeConfiguration": {"Enabled": False}}),
+            )
+            step["query_id"] = response["QueryExecutionId"]
+            self.save()
+            deadline = time.monotonic() + self.timeout
+            while True:
+                execution = self.cli(
+                    "athena", "get-query-execution", "--query-execution-id", step["query_id"]
+                )["QueryExecution"]
+                status, stats = execution["Status"], execution.get("Statistics", {})
+                step.update(
+                    state=status["State"],
+                    error=status.get("StateChangeReason"),
+                    bytes_scanned=stats.get("DataScannedInBytes", 0),
+                    engine_execution_ms=stats.get("EngineExecutionTimeInMillis", 0),
+                    total_execution_ms=stats.get("TotalExecutionTimeInMillis", 0),
+                    estimated_cost_usd=cost_estimate(stats.get("DataScannedInBytes", 0)),
+                )
+                self.save()
+                if step["state"] in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+                    break
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        "Polling deadline exceeded; query may still run. "
+                        "Wait for terminal state before cleanup."
+                    )
+                time.sleep(self.poll_interval)
+            if step["state"] == "SUCCEEDED":
+                token = None
+                first_page = True
+                while True:
+                    args = [
+                        "athena",
+                        "get-query-results",
+                        "--query-execution-id",
+                        step["query_id"],
+                        "--no-paginate",
+                    ]
+                    if token:
+                        args += ["--next-token", token]
+                    result = self.cli(*args)
+                    result_set = result["ResultSet"]
+                    rows = [
+                        [cell.get("VarCharValue") for cell in row["Data"]]
+                        for row in result_set.get("Rows", [])
+                    ]
+                    columns = [
+                        column["Name"]
+                        for column in result_set.get("ResultSetMetadata", {}).get("ColumnInfo", [])
+                    ]
+                    if first_page and rows and rows[0] == columns:
+                        rows = rows[1:]
+                    step["rows"].extend(rows)
+                    first_page = False
+                    token = result.get("NextToken")
+                    if not token:
+                        break
+                step["passed"] = expected is None or step["rows"] == expected
+                if not step["passed"]:
+                    step["error"] = "Result rows differ from the independent Python expectation"
+            if distinct_probe:
+                step["accepted"] = step["state"] == "SUCCEEDED"
+                step["expected_failure"] = unsupported_distinct(step)
+                step["passed"] = step["passed"] or step["expected_failure"]
+                step["expected"] = {
+                    "if_supported": expected,
+                    "otherwise": "Explicit unsupported DISTINCT window error only",
+                }
+        except (OSError, ValueError, KeyError, RuntimeError, TimeoutError) as exc:
+            step["error"] = str(exc)
+        self.save()
+        return step
+
+    def transfer(self, name, *args):
+        step = self.new_step(name, expected="AWS CLI exit 0")
+        try:
+            self.cli(*args, json_output=False)
+            step.update(state="SUCCEEDED", passed=True)
+        except (OSError, RuntimeError) as exc:
+            step.update(state="FAILED", error=str(exc))
+        self.save()
+        return step
+
+    def run(self):
+        self.report["command"] = "run"
+        with tempfile.TemporaryDirectory(prefix="athena-merge-") as directory:
+            step = self.new_step(
+                "generate_fixtures", expected="Generator exits 0 and writes expected.json"
+            )
+            try:
+                subprocess.run(  # noqa: S603
+                    [sys.executable, str(HERE / "fixtures.py"), directory],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                expected = json.loads((Path(directory) / "expected.json").read_text())
+                self.report["fixture_expected"] = expected
+                self.report["ties"] = expected["ties"]
+                step.update(state="SUCCEEDED", passed=True)
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                detail = exc.stderr if isinstance(exc, subprocess.CalledProcessError) else None
+                step.update(state="FAILED", error=detail or str(exc))
+                self.save()
+                return
+            self.save()
+            for name, filename in [
+                ("create_database", "01_database.sql"),
+                ("create_landing", "02_landing.sql"),
+                ("create_target", "03_target.sql"),
+            ]:
+                if not self.query(name, filename)["passed"]:
+                    return
+            if not self.transfer(
+                "upload_initial",
+                "s3",
+                "sync",
+                str(Path(directory) / "initial"),
+                f"s3://{self.bucket}/{PREFIX}/landing/",
+                "--only-show-errors",
+            )["passed"]:
+                return
+            initial = expected["initial_window"] | {"staged_at": expected["initial_stage"]}
+            # Byte-identical SQL for the replay; snapshot includes _staged_at and _source_file.
+            for phase in ("initial", "replay"):
+                if not self.query(f"merge_{phase}", "04_merge.sql", initial)["passed"]:
+                    return
+                self.query(
+                    f"snapshot_{phase}", "05_snapshot.sql", expected=expected["initial_snapshot"]
+                )
+                self.query(
+                    f"count_{phase}", "06_count.sql", expected=[[str(expected["initial_count"])]]
+                )
+            window = self.query(
+                "scan_window", "07_scan_window.sql", initial, expected["scan_window"]
+            )
+            all_hours = self.query("scan_all", "08_scan_all.sql", expected=expected["scan_all"])
+            explain = self.query("explain_window", "09_explain.sql", initial)
+            pruning = self.new_step(
+                "partition_pruning", "09_explain.sql", expected["partition_pruning"]
+            )
+            pruning["actual"] = {
+                "window_bytes_less_than_all": bool(
+                    window["passed"]
+                    and all_hours["passed"]
+                    and window["bytes_scanned"] < all_hours["bytes_scanned"]
+                ),
+                "partition_constraint": explain["passed"] and partition_constraint(explain["rows"]),
+            }
+            pruning["state"] = "CHECKED"
+            pruning["passed"] = pruning["actual"] == pruning["expected"]
+            if not pruning["passed"]:
+                pruning["error"] = (
+                    "Scan reduction or bounded EXPLAIN IO partition domains not proven"
+                )
+            self.save()
+            if not self.transfer(
+                "upload_late",
+                "s3",
+                "sync",
+                str(Path(directory) / "late"),
+                f"s3://{self.bucket}/{PREFIX}/landing/",
+                "--only-show-errors",
+            )["passed"]:
+                return
+            late = expected["late_window"] | {"staged_at": expected["late_stage"]}
+            if not self.query("merge_late", "04_merge.sql", late)["passed"]:
+                return
+            self.query("snapshot_late", "05_snapshot.sql", expected=expected["final_snapshot"])
+            self.query("count_late", "06_count.sql", expected=[[str(expected["final_count"])]])
+            self.query("range_counts", "10_range.sql", expected=expected["range_counts"])
+            self.query(
+                "threshold_crossings",
+                "11_threshold.sql",
+                {"threshold": expected["threshold"]},
+                expected["threshold_crossings"],
+            )
+            self.query(
+                "distinct_native",
+                "12_distinct.sql",
+                expected=expected["distinct_counts"],
+                distinct_probe=True,
+            )
+            self.query(
+                "distinct_array", "13_distinct_array.sql", expected=expected["distinct_counts"]
+            )
+
+    def cleanup(self):
+        self.report["command"] = "cleanup"
+        drops = []
+        for name, filename in [
+            ("drop_target", "90_drop_target.sql"),
+            ("drop_landing", "91_drop_landing.sql"),
+            ("drop_database", "92_drop_database.sql"),
+        ]:
+            step = self.query(name, filename)
+            # Some engine versions reject DROP TABLE IF EXISTS when its database is absent.
+            if missing_database(step):
+                step.update(passed=True, expected_failure=True)
+            drops.append(step)
+        if all(step["passed"] for step in drops):
+            self.transfer(
+                "delete_spike_prefix",
+                "s3",
+                "rm",
+                f"s3://{self.bucket}/{PREFIX}/",
+                "--recursive",
+                "--only-show-errors",
+            )
+        else:
+            step = self.new_step(
+                "delete_spike_prefix", expected="Successful metadata cleanup first"
+            )
+            step.update(state="BLOCKED", error="A DROP failed; preserve Iceberg metadata for retry")
+        self.save()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("run", "cleanup"))
+    parser.add_argument("--bucket", required=True)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--workgroup", default=WORKGROUP)
+    parser.add_argument("--timeout-seconds", type=float, default=600)
+    args = parser.parse_args(argv)
+    if args.command == "run" and args.out is None:
+        parser.error("run requires --out")
+    if args.timeout_seconds <= 0:
+        parser.error("--timeout-seconds must be positive")
+    try:
+        harness = Harness(
+            args.bucket,
+            args.out or Path("athena-merge-cleanup-results.json"),
+            args.workgroup,
+            args.timeout_seconds,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
+    try:
+        getattr(harness, args.command)()
+    except KeyboardInterrupt:
+        step = harness.new_step("interrupted")
+        step.update(
+            state="INTERRUPTED", error="Query may still run; inspect recorded IDs before cleanup"
+        )
+    except Exception as exc:  # Preserve diagnostic results even for an unexpected local failure.
+        step = harness.new_step("harness_error")
+        step.update(state="FAILED", error=str(exc))
+    harness.save()
+    print(
+        f"{args.command}: {'PASS' if harness.report['passed'] else 'FAIL'}; results: {harness.out}"
+    )
+    return 0 if harness.report["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

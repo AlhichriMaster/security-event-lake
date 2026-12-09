@@ -1,0 +1,460 @@
+"""Offline proof for the host-run spike; no AWS process is ever launched here."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from tools.spikes.athena_merge import fixtures
+from tools.spikes.athena_merge import run as runner
+
+BUCKET = "example-platform-bucket"
+
+
+def io_plan():
+    def interval(low, high, bound="EXACTLY"):
+        return {"low": {"value": low, "bound": "EXACTLY"}, "high": {"value": high, "bound": bound}}
+
+    return {
+        "inputTableColumnInfos": [
+            {
+                "table": {
+                    "catalog": "awsdatacatalog",
+                    "schema": runner.DATABASE,
+                    "table": "landing",
+                },
+                "columnConstraints": [
+                    {
+                        "columnName": "arrival_date",
+                        "domain": {
+                            "nullsAllowed": False,
+                            "ranges": [interval("2026-01-02", "2026-01-02")],
+                        },
+                    },
+                    {
+                        "columnName": "arrival_hour",
+                        "domain": {
+                            "nullsAllowed": False,
+                            "ranges": [interval("00", "02", "BELOW")],
+                        },
+                    },
+                ],
+            }
+        ],
+    }
+
+
+def test_deterministic_parquet_and_expectations(tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    expected = fixtures.generate(first)
+    assert fixtures.generate(second) == expected
+    first_files = {
+        path.relative_to(first): path.read_bytes() for path in first.rglob("*") if path.is_file()
+    }
+    second_files = {
+        path.relative_to(second): path.read_bytes() for path in second.rglob("*") if path.is_file()
+    }
+    assert first_files == second_files
+    files = list(first.rglob("*.parquet"))
+    assert len(files) == 5
+    assert len({path.parent.name for path in files}) == 4
+    assert len({path.parent.parent.name for path in files}) == 2
+    for path in files:
+        table = pq.ParquetFile(path).read()
+        assert table.schema.field("event_time").type == pa.timestamp("us")
+        assert table.column_names == [*fixtures.COLUMNS, "_source_file"]
+    assert expected["initial_count"] == 10
+    assert expected["final_count"] == 11
+    assert expected["new_keys"] == ["k"]
+    assert expected["threshold_crossings"] == [["c"], ["f"]]
+    assert not any(row[0].startswith("outside-") for row in expected["final_snapshot"])
+    # Old rows, including provenance and staging time, stay byte-for-byte equivalent.
+    assert expected["final_snapshot"][:-1] == expected["initial_snapshot"]
+
+
+def test_hand_checked_windows_with_peers_boundary_and_gap():
+    rows = [
+        fixtures.event("a", 0),
+        fixtures.event("b", 0, operation="ListRoles"),
+        fixtures.event("c", 5, operation="GetUser"),
+        fixtures.event("d", 11),
+        fixtures.event("other", 5, principal="bob"),
+    ]
+    assert fixtures.window_counts(rows, 5) == {"a": 2, "b": 2, "c": 3, "d": 1, "other": 1}
+    # One microsecond outside the boundary must exclude both peers at minute zero.
+    rows[2]["event_time"] = rows[2]["event_time"].replace(microsecond=1)
+    assert fixtures.window_counts(rows, 5)["c"] == 1
+
+
+def test_hand_checked_distinct_ten_minute_boundary():
+    rows = [
+        fixtures.event("a", 0),
+        fixtures.event("b", 0, operation="ListRoles"),
+        fixtures.event("c", 10, operation="GetUser"),
+        fixtures.event("d", 10, second=1),
+    ]
+    assert fixtures.window_counts(rows, 10, "principal_key", True) == {
+        "a": 2,
+        "b": 2,
+        "c": 3,
+        "d": 2,
+    }
+
+
+def test_hand_checked_crossings_tie_order_and_reset():
+    rows = [
+        fixtures.event("z", 0),
+        fixtures.event("a", 0),
+        fixtures.event("b", 5),
+        fixtures.event("c", 11),
+        fixtures.event("e", 12),
+        fixtures.event("d", 12),
+    ]
+    counts = fixtures.window_counts(rows, 5)
+    assert fixtures.threshold_crossings(rows, counts, 3) == ["b", "d"]
+    assert fixtures.threshold_crossings(rows, counts, 2) == ["a", "d"]
+
+
+def test_sql_substitution_and_required_projection_literals():
+    values = {
+        "bucket": BUCKET,
+        "prefix": runner.PREFIX,
+        "database": runner.DATABASE,
+        **fixtures.INITIAL_WINDOW,
+        "staged_at": fixtures.INITIAL_STAGE,
+        "threshold": 3,
+    }
+    for path in (runner.HERE / "sql").glob("*.sql"):
+        sql = runner.render_sql(path.name, values)
+        if path.name == "02_landing.sql":
+            for token in runner.PROJECTION_TOKENS:
+                assert token in sql
+                sql = sql.replace(token, "")
+        assert "${" not in sql
+        assert "$${" not in sql
+    with pytest.raises(KeyError):
+        runner.render_sql("04_merge.sql", {})
+    with pytest.raises(ValueError, match="placeholder"):
+        runner.render_sql("01_database.sql", {"database": "${unexpected}"})
+
+
+def test_explain_requires_actual_bounded_partition_domains():
+    plan = io_plan()
+    assert runner.partition_constraint([[json.dumps(plan)]])
+    assert not runner.partition_constraint(
+        [["arrival_date = '2026-01-02' AND arrival_hour < '02'"]]
+    )
+    constraints = plan["inputTableColumnInfos"][0]["columnConstraints"]
+    constraints[1]["domain"]["ranges"][0]["high"]["value"] = "03"
+    assert not runner.partition_constraint([[json.dumps(plan)]])
+    constraints.pop()
+    assert not runner.partition_constraint([[json.dumps(plan)]])
+
+
+class FakeAWS:
+    """Scripted service responses for transport/orchestration tests, not a SQL evaluator."""
+
+    def __init__(self, expected=None, distinct_error=None):
+        self.expected = expected
+        self.distinct_error = distinct_error
+        self.calls = []
+        self.queries = {}
+        self.merges = 0
+        self.fail_sql = None
+        self.bad_snapshot = False
+        self.command_error = None
+        self.drop_error = None
+
+    def __call__(self, command, **kwargs):
+        assert kwargs.get("capture_output") and kwargs.get("text")
+        self.calls.append(command)
+        if command[0] == sys.executable:
+            assert command[1] == str(runner.HERE / "fixtures.py")
+            fixtures.generate(Path(command[2]))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        assert command[:4] == ["aws", "--region", "us-east-1", "--no-cli-pager"]
+        assert "env" not in kwargs  # Inherit AWS_PROFILE.
+        assert not kwargs.get("shell")
+        if self.command_error:
+            return SimpleNamespace(returncode=1, stdout="", stderr=self.command_error)
+        args = command[4:]
+        result = {}
+        if args[:2] == ["athena", "start-query-execution"]:
+            sql = args[args.index("--query-string") + 1]
+            query_id = f"query-{len(self.queries)}"
+            self.queries[query_id] = sql
+            if sql.startswith("MERGE"):
+                self.merges += 1
+            result = {"QueryExecutionId": query_id}
+        elif args[:2] == ["athena", "get-query-execution"]:
+            sql = self.queries[args[args.index("--query-execution-id") + 1]]
+            error = self.distinct_error if "count(DISTINCT" in sql else None
+            if sql.startswith("DROP"):
+                error = self.drop_error
+            error = "Access denied" if self.fail_sql and self.fail_sql in sql else error
+            result = {
+                "QueryExecution": {
+                    "Status": {
+                        "State": "FAILED" if error else "SUCCEEDED",
+                        "StateChangeReason": error,
+                    },
+                    "Statistics": {
+                        "DataScannedInBytes": 100 if "WHERE arrival_date" in sql else 1000,
+                        "EngineExecutionTimeInMillis": 12,
+                        "TotalExecutionTimeInMillis": 34,
+                    },
+                    "ResultConfiguration": {"OutputLocation": f"s3://{BUCKET}/athena-results/"},
+                }
+            }
+        elif args[:2] == ["athena", "get-query-results"]:
+            sql = self.queries[args[args.index("--query-execution-id") + 1]]
+            rows = self.rows(sql)
+            columns = [f"col{index}" for index in range(len(rows[0]) if rows else 1)]
+            result = {
+                "ResultSet": {
+                    "ResultSetMetadata": {"ColumnInfo": [{"Name": col} for col in columns]},
+                    "Rows": [
+                        {"Data": [{"VarCharValue": cell} for cell in row]}
+                        for row in [columns, *rows]
+                    ],
+                }
+            }
+        else:
+            assert args[:2] in (["s3", "sync"], ["s3", "rm"])
+        return SimpleNamespace(returncode=0, stdout=json.dumps(result), stderr="")
+
+    def rows(self, sql):
+        if sql.startswith("EXPLAIN"):
+            return [[json.dumps(io_plan())]]
+        if self.expected is None:
+            return []
+        expected = self.expected
+        phase = "final" if self.merges == 3 else "initial"
+        if sql.startswith("SELECT count(*)"):
+            return [[str(expected[f"{phase}_count"])]]
+        if sql.startswith("SELECT event_uid, date_format"):
+            return [] if self.bad_snapshot else expected[f"{phase}_snapshot"]
+        if sql.startswith("SELECT sum"):
+            return expected["scan_window" if "WHERE" in sql else "scan_all"]
+        if sql.startswith("WITH counts"):
+            return expected["threshold_crossings"]
+        if "count(DISTINCT" in sql or "array_distinct" in sql:
+            return expected["distinct_counts"]
+        if "AS window_count" in sql:
+            return expected["range_counts"]
+        return []
+
+
+@pytest.mark.parametrize(
+    "distinct_error",
+    [None, "NOT_SUPPORTED: DISTINCT in window function parameters not yet supported"],
+)
+def test_mocked_full_run_and_command_contract(tmp_path, monkeypatch, distinct_error):
+    expected = fixtures.generate(tmp_path / "fixtures")
+    fake = FakeAWS(expected, distinct_error)
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "results.json"
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 0
+    report = json.loads(output.read_text())
+    assert report["passed"]
+    steps = {step["name"]: step for step in report["steps"]}
+    assert steps["partition_pruning"]["passed"]
+    assert steps["distinct_native"]["accepted"] == (distinct_error is None)
+    assert steps["distinct_array"]["passed"]
+    merges = [sql for sql in fake.queries.values() if sql.startswith("MERGE")]
+    assert len(merges) == 3
+    assert merges[0] == merges[1]
+    assert "arrival_hour >= '02'" in merges[2]
+    assert steps["snapshot_initial"]["rows"] == steps["snapshot_replay"]["rows"]
+    starts = [call for call in fake.calls if "start-query-execution" in call]
+    for call in starts:
+        assert call[call.index("--work-group") + 1] == "sec-live-writer"
+        assert "--result-configuration" not in call
+        assert json.loads(call[call.index("--result-reuse-configuration") + 1]) == {
+            "ResultReuseByAgeConfiguration": {"Enabled": False}
+        }
+    uploads = [call for call in fake.calls if "sync" in call]
+    assert len(uploads) == 2
+    assert all(f"s3://{BUCKET}/spike/athena-merge/landing/" in call for call in uploads)
+    assert Path(uploads[0][6]).name == "initial"
+    assert Path(uploads[1][6]).name == "late"
+    assert BUCKET not in output.read_text()
+    for step in report["steps"]:
+        if step["query_id"]:
+            assert step["engine_execution_ms"] == 12
+            assert step["total_execution_ms"] == 34
+            assert step["estimated_cost_usd"] == 0.00005
+
+
+@pytest.mark.parametrize("error", ["Access denied", "Syntax error", "Query exhausted resources"])
+def test_native_distinct_unrelated_failure_is_not_expected(tmp_path, monkeypatch, error):
+    fake = FakeAWS(distinct_error=error)
+    monkeypatch.setattr(subprocess, "run", fake)
+    harness = runner.Harness(BUCKET, tmp_path / "result.json")
+    step = harness.query("distinct_native", "12_distinct.sql", expected=[], distinct_probe=True)
+    assert not step["passed"]
+    assert not step["expected_failure"]
+
+
+def test_mismatched_contents_cause_nonzero_exit(tmp_path, monkeypatch):
+    fake = FakeAWS(fixtures.generate(tmp_path / "fixtures"))
+    fake.bad_snapshot = True
+    monkeypatch.setattr(subprocess, "run", fake)
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(tmp_path / "result.json")]) == 1
+
+
+def test_setup_failure_stops_uploads_and_preserves_diagnostics(tmp_path, monkeypatch):
+    fake = FakeAWS()
+    fake.fail_sql = "CREATE DATABASE"
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "result.json"
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 1
+    assert not any("sync" in call for call in fake.calls)
+    report = json.loads(output.read_text())
+    assert report["steps"][-1]["query_id"]
+    assert report["steps"][-1]["error"] == "Access denied"
+
+
+def test_cleanup_attempts_all_drops_and_only_deletes_spike(tmp_path, monkeypatch):
+    fake = FakeAWS()
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "cleanup.json"
+    assert (
+        runner.main(
+            ["cleanup", "--bucket", BUCKET, "--out", str(output), "--workgroup", "example-writer"]
+        )
+        == 0
+    )
+    assert len(fake.queries) == 3
+    assert all("IF EXISTS" in sql for sql in fake.queries.values())
+    assert fake.calls[-1] == [
+        "aws",
+        "--region",
+        "us-east-1",
+        "--no-cli-pager",
+        "s3",
+        "rm",
+        f"s3://{BUCKET}/spike/athena-merge/",
+        "--recursive",
+        "--only-show-errors",
+    ]
+    for call in fake.calls:
+        if "start-query-execution" in call:
+            assert call[call.index("--work-group") + 1] == "example-writer"
+
+
+def test_failed_cleanup_preserves_metadata_for_retry(tmp_path, monkeypatch):
+    fake = FakeAWS()
+    fake.fail_sql = "DROP TABLE"
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "cleanup.json"
+    assert runner.main(["cleanup", "--bucket", BUCKET, "--out", str(output)]) == 1
+    assert len(fake.queries) == 3
+    assert not any("rm" in call for call in fake.calls)
+    assert json.loads(output.read_text())["steps"][-1]["state"] == "BLOCKED"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "SCHEMA_NOT_FOUND: Schema 'sec_live_spike' does not exist",
+        "FAILED: SemanticException [Error 10072]: Database does not exist: sec_live_spike",
+    ],
+)
+def test_cleanup_with_absent_database_still_deletes_orphans(tmp_path, monkeypatch, message):
+    fake = FakeAWS()
+    fake.drop_error = message
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "cleanup.json"
+    assert runner.main(["cleanup", "--bucket", BUCKET, "--out", str(output)]) == 0
+    assert "rm" in fake.calls[-1]
+    steps = json.loads(output.read_text())["steps"]
+    assert all(step["expected_failure"] for step in steps[:3])
+
+
+def test_cli_error_redacts_locations_and_account_numbers(tmp_path, monkeypatch):
+    fake = FakeAWS()
+    account = "123456" + "789012"
+    fake.command_error = (
+        f"Access denied for arn:aws:iam::{account}:role/test on s3://{BUCKET}/private"
+    )
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "error.json"
+    step = runner.Harness(BUCKET, output).query("database", "01_database.sql")
+    assert not step["passed"]
+    text = output.read_text()
+    assert account not in text and BUCKET not in text and "s3://" not in text
+    assert "[account omitted]" in text
+    assert "[S3 location omitted]" in text
+
+
+def test_result_pagination_and_null_cells(tmp_path, monkeypatch):
+    calls = []
+
+    def fake(command, **kwargs):
+        calls.append(command)
+        if "start-query-execution" in command:
+            result = {"QueryExecutionId": "query-test"}
+        elif "get-query-execution" in command:
+            result = {"QueryExecution": {"Status": {"State": "SUCCEEDED"}}}
+        else:
+            metadata = {"ColumnInfo": [{"Name": "value"}]}
+            if "--next-token" in command:
+                assert command[command.index("--next-token") + 1] == "page-two"
+                result = {"ResultSet": {"ResultSetMetadata": metadata, "Rows": [{"Data": [{}]}]}}
+            else:
+                result = {
+                    "ResultSet": {
+                        "ResultSetMetadata": metadata,
+                        "Rows": [
+                            {"Data": [{"VarCharValue": "value"}]},
+                            {"Data": [{"VarCharValue": "first"}]},
+                        ],
+                    },
+                    "NextToken": "page-two",
+                }
+        return SimpleNamespace(returncode=0, stdout=json.dumps(result), stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    step = runner.Harness(BUCKET, tmp_path / "result.json").query(
+        "rows", "06_count.sql", expected=[["first"], [None]]
+    )
+    assert step["passed"]
+    assert len(calls) == 4
+
+
+def test_polling_timeout_records_last_state_and_id(tmp_path, monkeypatch):
+    def fake(command, **kwargs):
+        result = (
+            {"QueryExecutionId": "query-running"}
+            if "start-query-execution" in command
+            else {"QueryExecution": {"Status": {"State": "RUNNING"}}}
+        )
+        return SimpleNamespace(returncode=0, stdout=json.dumps(result), stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    harness = runner.Harness(BUCKET, tmp_path / "timeout.json", timeout=-1)
+    step = harness.query("database", "01_database.sql")
+    assert not step["passed"]
+    assert step["state"] == "RUNNING"
+    assert step["query_id"] == "query-running"
+    assert "may still run" in step["error"]
+
+
+@pytest.mark.parametrize(
+    "bucket", ["s3://example-bucket", "example-bucket/path", "a'; DROP DATABASE x"]
+)
+def test_reject_bucket_paths_and_sql_injection(tmp_path, bucket):
+    with pytest.raises(ValueError):
+        runner.Harness(bucket, tmp_path / "output.json")
+
+
+def test_cost_rounding_and_minimum():
+    assert runner.cost_estimate(0) == 0.00005
+    assert runner.cost_estimate(10_000_001) == 0.000055
+    assert runner.cost_estimate(1_000_000_000_000) == 5
