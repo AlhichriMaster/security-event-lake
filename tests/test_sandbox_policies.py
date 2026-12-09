@@ -65,7 +65,10 @@ def policies(request, tmp_path_factory):
     ]
     for resource_type, attribute, name in bindings:
         found = resources(resource_type)
-        assert set(found) == {name}
+        assert set(found) == {
+            name,
+            "ci_plan" if resource_type == "aws_iam_role" else "ci_plan_deny_object_reads",
+        }
         match = re.search(
             rf"\b{attribute}\s*=\s*(templatefile\(.*?\n  }}\))",
             found[name],
@@ -130,7 +133,7 @@ def test_role_settings_attachments_and_output():
     assert re.search(r"^\s*max_session_duration\s*=\s*3600\s*$", role, re.MULTILINE)
     assert re.search(r'description\s*=\s*"[^"\n]*Stratus Red Team[^"\n]*stratus-', role)
     attachments = resources("aws_iam_role_policy_attachment")
-    assert set(attachments) == {"stratus_runner_admin"}
+    assert set(attachments) == {"stratus_runner_admin", "ci_plan_read_only"}
     assert attachments["stratus_runner_admin"].split() == [
         "role",
         "=",

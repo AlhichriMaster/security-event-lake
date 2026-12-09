@@ -14,6 +14,7 @@ A detection pipeline that turns AWS CloudTrail and GuardDuty data into deduplica
 - [x] Raw landing path S3 → EventBridge → SQS with DLQ and ops alarm: code done, not deployed
 - [x] Normaliser Lambda skeleton: code done, not deployed
 - [x] Sandbox stratus-runner role: code done, not deployed
+- [x] CI Terraform plan via per-account GitHub OIDC roles: code done; host deployment and PR acceptance pending
 - [ ] Week 1: accounts, management deployment, platform module, raw landing, spikes, fixture inventory
 
 ## Getting started

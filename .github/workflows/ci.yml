@@ -41,5 +41,4 @@ jobs:
             terraform -chdir="$d" validate
           done
       - run: tflint --init && tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl"
-      # AWS-backed jobs (terraform plan, Athena rule tests, dbt build) arrive with the
-      # GitHub OIDC role in week 1; no long-lived AWS keys are ever stored in GitHub.
+      # Terraform plans: terraform-plan.yml; Athena rule tests and dbt build arrive later.

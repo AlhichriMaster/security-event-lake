@@ -1,0 +1,47 @@
+"""Print only resource actions and counts from Terraform's JSON plan on stdin."""
+
+import json
+import sys
+
+ACTION_KINDS = {
+    ("create",): "create",
+    ("update",): "update",
+    ("delete",): "delete",
+    ("delete", "create"): "replace",
+    ("create", "delete"): "replace",
+}
+
+
+def summarize(plan):
+    counts = dict.fromkeys(("create", "update", "replace", "delete"), 0)
+    changes = []
+    for resource in plan.get("resource_changes", []):
+        actions = tuple(resource["change"]["actions"])
+        if actions in (("no-op",), ("read",)):
+            continue
+        counts[ACTION_KINDS[actions]] += 1
+        # Escape control characters in instance keys so each address stays on one
+        # line. Read no attribute values, outputs, drift or provider configuration.
+        address = "".join(
+            char if char.isprintable() else ascii(char)[1:-1] for char in resource["address"]
+        )
+        changes.append(f"- {address}: {', '.join(actions)}")
+    return "\n".join([", ".join(f"{kind}: {count}" for kind, count in counts.items()), *changes])
+
+
+def main():
+    try:
+        summary = summarize(json.load(sys.stdin))
+    except (ValueError, KeyError, TypeError):
+        # Parser exceptions can contain the input. Never echo plan contents.
+        print(
+            "Cannot summarize Terraform plan: invalid JSON or unsupported resource actions.",
+            file=sys.stderr,
+        )
+        return 1
+    print(summary)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
