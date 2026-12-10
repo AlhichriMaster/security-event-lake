@@ -933,6 +933,8 @@ def test_epoch_variant_runs_after_hive_rejection_and_reports_outcome(
     report = json.loads(output.read_text())
     mapping = report["mapping"]
     assert set(mapping["variants"]) == {"baseline", "hive_timestamp_6", "epoch_microseconds"}
+    assert mapping["mapping_used_for_q1_checks"] == "Baseline Hive timestamp -> CAST timestamp(6)"
+    assert "selected_mapping" not in mapping
     observation = mapping["variants"]["epoch_microseconds"]["observation"]
     if failed_sql:
         assert observation["state"] == "FAILED"

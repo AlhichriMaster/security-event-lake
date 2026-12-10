@@ -209,7 +209,7 @@ class Harness:
                     for table in ("landing", "target", "landing_us", "target_us", "target_epoch")
                 },
                 "precision_scope": "Not observed yet; no precision preservation assumed",
-                "selected_mapping": "Baseline Hive timestamp -> CAST timestamp(6)",
+                "mapping_used_for_q1_checks": "Baseline Hive timestamp -> CAST timestamp(6)",
                 "projection": {
                     "arrival_date": "date yyyy-MM-dd",
                     "arrival_hour": "integer 0-23 digits=2",
