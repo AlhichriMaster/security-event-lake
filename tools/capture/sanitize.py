@@ -1,0 +1,166 @@
+"""Deterministically sanitise JSON with a private, never-committed mapping file.
+
+Format: {"salt": "private fixed salt", "replace": {"real": "fake", ...}}.
+Supply exact mappings for accounts, organization, SSO role suffix/user, source
+IPs, and any other identifying names (including bucket names) present in input.
+Use a stable private salt to reproduce generic ID and session-token replacements.
+String keys and values undergo longest-first literal substring replacement,
+then generic ID/token replacement. Other JSON types and structure are retained.
+Error messages retain their text except for these sensitive substitutions.
+"""
+
+import argparse
+import base64
+import hashlib
+import hmac
+import ipaddress
+import json
+import re
+import sys
+from pathlib import Path
+
+FAKE_ACCOUNTS = frozenset({"111111111111", "222222222222", "333333333333"})
+FAKE_ORGANIZATION = "o-exampleorg1"
+ACCOUNT = re.compile(r"(?<!\d)\d{12}(?!\d)")
+ORGANIZATION = re.compile(r"(?<![a-zA-Z0-9])o-[a-z0-9]{10,32}(?![a-zA-Z0-9])")
+IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+DOCUMENTATION_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
+)
+# AWS unique IDs share a four-character A-prefixed resource-type identifier.
+AWS_ID = re.compile(
+    r"(?<![A-Za-z0-9])(?:(?:AKIA|ASIA)[A-Z0-9]{16}|A[A-Z0-9]{3}[A-Z0-9]{17,21})"
+    r"(?![A-Za-z0-9])"
+)
+
+
+def strings(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
+    elif isinstance(value, str):
+        yield value
+    elif isinstance(value, (int, float)):
+        yield str(value)
+
+
+def check_privacy(value, real_values=()):
+    """Shared output/fixture guard. Errors deliberately omit sensitive values."""
+    for text in strings(value):
+        if any(real in text for real in real_values):
+            raise ValueError("A private mapping source value survives sanitisation")
+        if any(account not in FAKE_ACCOUNTS for account in ACCOUNT.findall(text)):
+            raise ValueError("Undocumented 12-digit account number")
+        if any(org != FAKE_ORGANIZATION for org in ORGANIZATION.findall(text)):
+            raise ValueError("Undocumented organization ID")
+        for address in IPV4.findall(text):
+            try:
+                parsed = ipaddress.ip_address(address)
+            except ValueError:
+                raise ValueError("Invalid IPv4-like value") from None
+            if not any(parsed in network for network in DOCUMENTATION_NETWORKS):
+                raise ValueError("IPv4 address outside documentation ranges")
+
+
+def sanitise(value, mapping):
+    salt, replacements = mapping.get("salt"), mapping.get("replace")
+    if not isinstance(salt, str) or not salt or not isinstance(replacements, dict):
+        raise ValueError("Mapping requires a nonempty string salt and a replace object")
+    if any(
+        not isinstance(real, str) or not real or not isinstance(fake, str)
+        for real, fake in replacements.items()
+    ):
+        raise ValueError("Mapping replacements must be strings with nonempty source values")
+    ordered = sorted(replacements, key=lambda real: (-len(real), real))
+
+    def exact(text):
+        for real in ordered:
+            text = text.replace(real, replacements[real])
+        return text
+
+    def digest(text, length):
+        hashed = hmac.new(salt.encode(), text.encode(), hashlib.sha256).digest()
+        encoded = base64.b32encode(hashed).decode().rstrip("=")
+        return (encoded * (length // len(encoded) + 1))[:length]
+
+    tokens = {}
+
+    def find_tokens(item):
+        if isinstance(item, dict):
+            for key, child in item.items():
+                normalized = re.sub(r"[^a-z]", "", key.lower())
+                if "sessiontoken" in normalized or "securitytoken" in normalized:
+                    for token in strings(child):
+                        if token:
+                            token = exact(token)
+                            if token:
+                                tokens[token] = digest(token, max(32, len(token)))
+                find_tokens(child)
+        elif isinstance(item, list):
+            for child in item:
+                find_tokens(child)
+
+    find_tokens(value)
+    token_pattern = (
+        re.compile("|".join(map(re.escape, sorted(tokens, key=lambda t: (-len(t), t)))))
+        if tokens
+        else None
+    )
+
+    def transform(text):
+        text = exact(text)
+        if token_pattern:
+            text = token_pattern.sub(lambda m: tokens[m[0]], text)
+        return AWS_ID.sub(lambda m: m[0][:4] + digest(m[0], len(m[0]) - 4), text)
+
+    def walk(item):
+        if isinstance(item, dict):
+            result = {}
+            for key, child in item.items():
+                clean_key = transform(key)
+                if clean_key in result:
+                    raise ValueError("Sanitised keys collide; revise the mapping")
+                result[clean_key] = walk(child)
+            return result
+        if isinstance(item, list):
+            return [walk(child) for child in item]
+        return transform(item) if isinstance(item, str) else item
+
+    return walk(value)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mapping", required=True, type=Path)
+    parser.add_argument("--in", dest="source", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args(argv)
+    if args.out.resolve() in {args.source.resolve(), args.mapping.resolve()}:
+        print("Sanitisation refused: output must differ from input and mapping", file=sys.stderr)
+        return 1
+    written = False
+    try:
+        mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
+        value = json.loads(args.source.read_text(encoding="utf-8"))
+        result = sanitise(value, mapping)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        with args.out.open("w", encoding="utf-8") as output:
+            written = True
+            output.write(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+        check_privacy(json.loads(args.out.read_text(encoding="utf-8")), mapping["replace"])
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        if written:
+            args.out.unlink(missing_ok=True)
+        print(f"Sanitisation refused: {exc}", file=sys.stderr)
+        return 1
+    print("Sanitised JSON written; privacy checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
