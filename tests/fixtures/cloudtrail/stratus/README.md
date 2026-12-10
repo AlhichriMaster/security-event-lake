@@ -15,9 +15,10 @@ Reserved fake identities:
 The fixture guard allows only these three 12-digit account IDs and this
 organization ID. IPv4 addresses must be in the documentation ranges
 `192.0.2.0/24`, `198.51.100.0/24`, or `203.0.113.0/24`.
-Canonical UUIDs are excluded from the account-number check, including UUIDs
-whose final group contains only decimal digits. IPv6 addresses must be within
-`2001:db8::/32`. Email-like strings must use exactly `example.com`, `example.org`,
+Canonical UUIDs and hex hashes of at least 32 characters are excluded from the
+account-number check, including UUIDs whose final group contains only decimal
+digits. IPv6 addresses must be within `2001:db8::/32`. Email-like strings must use
+exactly `example.com`, `example.org`,
 or `example.net` as their domain (case-insensitive; subdomains are not allowed).
 
 Case directories will be added in a later round. Each will contain:
@@ -47,9 +48,10 @@ uv run --no-sync python tools/capture/sanitize.py \
 Collection inherits the security admin's `AWS_PROFILE`, uses `us-east-1`, and
 includes both window endpoints. It reads raw gzip logs, includes runner session
 records and matching STS AssumeRole calls, and skips digests. Run after delivery
-completes. It scans only the window's UTC date prefixes; widen the window if logs
-arrive in a later date prefix. It does not poll for completeness or use event
-history. `delivery.json` remains private alongside the unmodified `records.json`;
+completes. It scans UTC date prefixes from start minus 60 minutes to end plus
+60 minutes by default. Adjust `--listing-slack-minutes` for later deliveries;
+this does not widen the event-time filter. It does not poll for completeness or
+use event history. `delivery.json` remains private alongside the unmodified `records.json`;
 it contains object keys, LastModified, per-record delay seconds and min/median/max
 delay. Duplicate delivered records are retained with their delivery evidence.
 
@@ -61,7 +63,9 @@ Literal strings are replaced in a single pass through keys and values, choosing
 the longest match at each position. Inserted fakes are not replaced again.
 Access keys, AWS unique IDs (including principalId prefixes), and session tokens receive deterministic
 salted replacements. Event structure, names, error codes and timestamps remain;
-sensitive substrings inside error messages are replaced as elsewhere. Sanitiser
+sensitive substrings inside error messages are replaced as elsewhere. Changes to
+key paths or `eventName`, `eventSource`, `eventType`, or `errorCode` values are
+refused before writing; revise the mapping if it affects these fields. Sanitiser
 output and its serialised JSON are checked with the fixture guard and for surviving
 mapping source values before writing. Valid output is written to a temporary file
 in the destination directory and atomically replaces the fixture. Refused output

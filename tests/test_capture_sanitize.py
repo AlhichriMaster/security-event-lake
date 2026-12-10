@@ -100,6 +100,27 @@ def test_session_tokens_replaced_consistently_everywhere():
     assert result == sanitize.sanitise(record, mapping())
 
 
+@pytest.mark.parametrize(
+    "value",
+    [True, False, None, 42, "short", "x" * 15, "not a token!" * 3, ["short"], {"short": True}],
+)
+def test_non_token_values_do_not_rewrite_other_strings(value):
+    record = {
+        "sessionToken": value,
+        "securityToken": value,
+        "echo": json.dumps(value),
+        "True False None 42 short": "No substitutions: " + json.dumps(value),
+    }
+    assert sanitize.sanitise(record, mapping()) == record
+
+
+def test_token_exact_replacement_with_short_fake_does_not_rewrite_other_strings():
+    token = "syntheticTokenValue"  # noqa: S105 - invented regression-test input
+    private = {"salt": "test", "replace": {token: "short"}}
+    record = {"sessionToken": token, "short": "short text"}
+    assert sanitize.sanitise(record, private) == {"sessionToken": "short", "short": "short text"}
+
+
 def run_sanitizer(tmp_path, record, private):
     source, mapping_file, output = (
         tmp_path / name for name in ("input.json", "map.json", "out.json")
@@ -144,7 +165,12 @@ def test_cli_sorted_pretty_output(tmp_path):
         ({"value": int("9" * 12)}, {"salt": "test", "replace": {"9" * 12: "333333333333"}}),
         ({"value": "o-" + "z" * 10}, mapping()),
         ({"value": ".".join(["10", "0", "0", "1"])}, mapping()),
+        ({"value": "from " + ".".join(["10", "0", "0", "1"]) + "."}, mapping()),
+        ({".".join(["10", "0", "0", "1"]) + ".": None}, mapping()),
         ({"value": "2001:" + "db9::1"}, mapping()),
+        ({"value": "source:2001:" + "db9::1"}, mapping()),
+        ({"value": "IP:fe80" + "::1"}, mapping()),
+        ({"value": "b" + "123456789012"}, mapping()),
         ({"value": "synthetic@" + "invalid.test"}, mapping()),
     ],
 )
@@ -153,6 +179,59 @@ def test_cli_refuses_surviving_private_values_and_guard_failures(tmp_path, capsy
     assert code == 1
     assert not output.exists()
     assert "Sanitisation refused" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("field", ["eventName", "eventSource", "eventType", "errorCode"])
+def test_cli_refuses_protected_event_value_changes(tmp_path, capsys, field):
+    record = [{"nested": {field: "StopLogging"}}]
+    private = {"salt": "test", "replace": {"Logging": "Example"}}
+    code, output = run_sanitizer(tmp_path, record, private)
+    assert code == 1
+    assert not output.exists()
+    assert "protected event field" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "record,private",
+    [
+        ([{"nested": {"synthetic-user": "value"}}], mapping()),
+        ({"AROA" + "X" * 17: "value"}, mapping()),
+        (
+            {"sessionToken": "syntheticTokenValue", "syntheticTokenValue": "value"},
+            mapping(),
+        ),
+        (
+            {"first": {"leaf": 1}, "second": {}},
+            {"salt": "test", "replace": {"first": "second", "second": "first"}},
+        ),
+    ],
+)
+def test_cli_refuses_changed_key_paths(tmp_path, capsys, record, private):
+    code, output = run_sanitizer(tmp_path, record, private)
+    assert code == 1
+    assert not output.exists()
+    assert "changes key paths" in capsys.readouterr().err
+
+
+def test_cli_preserves_event_fields_with_sensitive_value_replacements(tmp_path):
+    record = [
+        {
+            "eventName": "StopLogging",
+            "eventSource": "cloudtrail.amazonaws.com",
+            "eventType": "AwsApiCall",
+            "errorCode": "AccessDenied",
+            "errorMessage": "User synthetic-user denied StopLogging",
+            "eventTime": "2026-01-01T00:00:00Z",
+            "nested": [{"user": "synthetic-user"}],
+        }
+    ]
+    code, output = run_sanitizer(tmp_path, record, mapping())
+    assert code == 0
+    expected = record[0] | {
+        "errorMessage": "User example-user denied StopLogging",
+        "nested": [{"user": "example-user"}],
+    }
+    assert json.loads(output.read_text()) == [expected]
 
 
 @pytest.mark.parametrize("existing", [False, True])

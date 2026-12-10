@@ -7,6 +7,8 @@ Use a stable private salt to reproduce generic ID and session-token replacements
 String keys and values undergo single-pass literal substring replacement (longest
 match at each position), then generic ID/token replacement. Other JSON types and
 structure are retained.
+Before writing, refuse changes to key paths or eventName, eventSource, eventType,
+and errorCode values.
 Error messages retain their text except for these sensitive substitutions.
 """
 
@@ -24,17 +26,17 @@ from pathlib import Path
 
 FAKE_ACCOUNTS = frozenset({"111111111111", "222222222222", "333333333333"})
 FAKE_ORGANIZATION = "o-exampleorg1"
-ACCOUNT = re.compile(r"(?<![0-9A-Fa-f])\d{12}(?![0-9A-Fa-f])")
+ACCOUNT = re.compile(r"(?<!\d)\d{12}(?!\d)")
+HEX_HASH = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
 ORGANIZATION = re.compile(r"(?<![a-zA-Z0-9])o-[a-z0-9]{10,32}(?![a-zA-Z0-9])")
-IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
 UUID = re.compile(
     r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}"
     r"(?![0-9A-Fa-f])"
 )
-IPV6 = re.compile(
-    r"(?<![\w:.])[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*"
-    r"(?:%[\w.~-]+)?(?![\w:.])"
-)
+IPV6 = re.compile(r"[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%[\w.~-]+)?")
+TOKEN = re.compile(r"[A-Za-z0-9+/=_-]{16,}")
+PROTECTED_FIELDS = frozenset({"eventName", "eventSource", "eventType", "errorCode"})
 DOCUMENTATION_IPV6 = ipaddress.ip_network("2001:db8::/32")
 EMAIL = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)")
 DOCUMENTATION_EMAIL_DOMAINS = frozenset({"example.com", "example.org", "example.net"})
@@ -68,8 +70,9 @@ def check_privacy(value, real_values=()):
     for text in strings(value):
         if any(real in text for real in real_values):
             raise ValueError("A private mapping source value survives sanitisation")
-        # UUID final groups can be twelve decimal digits following a hyphen.
-        if any(account not in FAKE_ACCOUNTS for account in ACCOUNT.findall(UUID.sub("", text))):
+        # UUID final groups and long hex hashes can contain twelve decimal digits.
+        account_text = HEX_HASH.sub("", UUID.sub("", text))
+        if any(account not in FAKE_ACCOUNTS for account in ACCOUNT.findall(account_text)):
             raise ValueError("Undocumented 12-digit account number")
         if any(org != FAKE_ORGANIZATION for org in ORGANIZATION.findall(text)):
             raise ValueError("Undocumented organization ID")
@@ -80,14 +83,23 @@ def check_privacy(value, real_values=()):
                 raise ValueError("Invalid IPv4-like value") from None
             if not any(parsed in network for network in DOCUMENTATION_NETWORKS):
                 raise ValueError("IPv4 address outside documentation ranges")
-        for address in IPV6.findall(text):
-            try:
-                parsed = ipaddress.IPv6Address(address.rstrip("."))
-            except ValueError:
-                # Colon-delimited timestamps and ARN fragments are not IP addresses.
-                continue
-            if parsed not in DOCUMENTATION_IPV6:
-                raise ValueError("IPv6 address outside documentation range")
+        for match in IPV6.finditer(text):
+            address = match[0].rstrip(".")
+            if match.start() and re.match(r"\w", text[match.start() - 1]):
+                # A label such as 'source:' can contribute trailing hex letters.
+                address = address.split(":", 1)[1]
+            candidates = [address] + [
+                address[index + 1 :] for index, char in enumerate(address) if char == ":"
+            ]
+            for candidate in candidates:
+                try:
+                    parsed = ipaddress.IPv6Address(candidate)
+                except ValueError:
+                    # Colon-delimited timestamps and ARN fragments are not IP addresses.
+                    continue
+                if parsed not in DOCUMENTATION_IPV6:
+                    raise ValueError("IPv6 address outside documentation range")
+                break
         if any(domain.lower() not in DOCUMENTATION_EMAIL_DOMAINS for domain in EMAIL.findall(text)):
             raise ValueError("Email address outside documentation domains")
 
@@ -120,12 +132,14 @@ def sanitise(value, mapping):
         if isinstance(item, dict):
             for key, child in item.items():
                 normalized = re.sub(r"[^a-z]", "", key.lower())
-                if "sessiontoken" in normalized or "securitytoken" in normalized:
-                    for token in strings(child):
-                        if token:
-                            token = exact(token)
-                            if token:
-                                tokens[token] = digest(token, max(32, len(token)))
+                if (
+                    ("sessiontoken" in normalized or "securitytoken" in normalized)
+                    and isinstance(child, str)
+                    and TOKEN.fullmatch(child)
+                ):
+                    token = exact(child)
+                    if TOKEN.fullmatch(token):
+                        tokens[token] = digest(token, max(32, len(token)))
                 find_tokens(child)
         elif isinstance(item, list):
             for child in item:
@@ -160,6 +174,26 @@ def sanitise(value, mapping):
     return walk(value)
 
 
+def check_preservation(original, result):
+    """Refuse structural or protected event-field changes before any output write."""
+
+    def key_paths(item, path=()):
+        if isinstance(item, dict):
+            for key, child in item.items():
+                child_path = (*path, key)
+                yield child_path, child
+                yield from key_paths(child, child_path)
+        elif isinstance(item, list):
+            for index, child in enumerate(item):
+                yield from key_paths(child, (*path, index))
+
+    before, after = dict(key_paths(original)), dict(key_paths(result))
+    if before.keys() != after.keys():
+        raise ValueError("Sanitisation changes key paths; revise the mapping")
+    if any(before[path] != after[path] for path in before if path[-1] in PROTECTED_FIELDS):
+        raise ValueError("Sanitisation changes a protected event field; revise the mapping")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mapping", required=True, type=Path)
@@ -174,6 +208,7 @@ def main(argv=None):
         mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
         value = json.loads(args.source.read_text(encoding="utf-8"))
         result = sanitise(value, mapping)
+        check_preservation(value, result)
         check_privacy(result, mapping["replace"])
         serialized = json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
         check_privacy(json.loads(serialized), mapping["replace"])

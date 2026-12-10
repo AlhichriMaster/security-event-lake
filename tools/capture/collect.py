@@ -1,8 +1,9 @@
 """Collect raw CloudTrail records using the host's AWS CLI and inherited AWS_PROFILE.
 
-The UTC window includes both endpoints. Only us-east-1 date prefixes within the
-window are scanned; run after delivery completes. Late files delivered under a
-later date prefix require a wider window. No CloudTrail event-history calls.
+The UTC event window includes both endpoints. Only us-east-1 date prefixes are
+scanned, with listing slack on either side (default 60 minutes). Run after delivery
+completes; increase listing slack for later files without widening the event
+window. No CloudTrail event-history calls.
 """
 
 import argparse
@@ -94,8 +95,13 @@ def collect(args):
     start, end = utc_time(args.start), utc_time(args.end)
     if start > end:
         raise ValueError("--start must not be after --end")
+    if args.listing_slack_minutes < 0:
+        raise ValueError("--listing-slack-minutes must be nonnegative")
+    slack = timedelta(minutes=args.listing_slack_minutes)
     pairs = []
-    for obj in objects(args.bucket, args.organization_id, args.account_id, start, end):
+    for obj in objects(
+        args.bucket, args.organization_id, args.account_id, start - slack, end + slack
+    ):
         payload = cli("s3", "cp", f"s3://{args.bucket}/{obj['Key']}", "-", binary=True)
         records = json.loads(gzip.decompress(payload))["Records"]
         for record in records:
@@ -133,6 +139,12 @@ def main(argv=None):
         parser.add_argument(f"--{name}", required=True)
     parser.add_argument("--role-name", default="sec-stratus-runner")
     parser.add_argument("--session-prefix", default="stratus-")
+    parser.add_argument(
+        "--listing-slack-minutes",
+        type=int,
+        default=60,
+        help="Extend listed UTC date prefixes on both sides, not event filtering (default: 60)",
+    )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args(argv)
     try:

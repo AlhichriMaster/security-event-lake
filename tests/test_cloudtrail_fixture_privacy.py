@@ -42,7 +42,8 @@ def test_documented_values_allowed():
             "ipv6": ["2001:db8::1", "[2001:DB8:ffff:ffff:ffff:ffff:ffff:ffff]:443"],
             "email": ["user@example.com", "user+tag@EXAMPLE.ORG", "User <user@example.net>"],
             "eventTime": "2026-01-01T00:00:00Z",
-            "message": "IPv6 source: 2001:db8::1.",
+            "message": "IPv6 source: 2001:db8::1. IPv4 source: 203.0.113.1.",
+            "labelledIPv6": ["source:2001:db8::1", "IP:2001:db8::1"],
         }
     )
 
@@ -55,6 +56,14 @@ def test_uuid_with_decimal_final_group_is_allowed(field):
         check_privacy({field: identifier + "/" + "9" * 12})
 
 
+def test_sha256_with_decimal_run_is_allowed():
+    digest = "abcdef" * 4 + "123456789012" + "abcd" * 7
+    assert len(digest) == 64
+    check_privacy({"sha256": digest, digest: "hash key"})
+    with pytest.raises(ValueError, match="account"):
+        check_privacy({"sha256": digest + "/b" + "123456789012"})
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -63,11 +72,16 @@ def test_uuid_with_decimal_final_group_is_allowed(field):
         "arn:aws:iam::" + "9" * 12 + ":role/example-role",
         ":" + "9" * 12 + "/",
         "/" + "9" * 12 + ":",
+        "b" + "123456789012",
         "o-" + "z" * 10,
         "arn:aws:organizations::111111111111:organization/o-" + "z" * 10,
         ".".join(["10", "0", "0", "1"]),
+        ".".join(["10", "0", "0", "1"]) + ".",
+        "from " + ".".join(["10", "0", "0", "1"]) + ".",
         ".".join(["203", "0", "114", "1"]),
         "2001:" + "db9::1",
+        "source:2001:" + "db9::1",
+        "IP:fe80" + "::1",
         "[2001:" + "db9::1]:443",
         "2001:" + "db9:0:0:0:0:0:1",
         "2001:" + "db9::1.",

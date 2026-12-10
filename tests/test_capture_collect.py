@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -162,6 +163,77 @@ def test_paginated_multiday_collection_and_delivery(tmp_path, monkeypatch):
         "delaySeconds": 120,
     }
     assert len(calls) == 5
+
+
+@pytest.mark.parametrize(
+    "start,end,slack,dates",
+    [
+        (
+            "2026-01-01T23:50:00Z",
+            "2026-01-01T23:55:00Z",
+            None,
+            ["2026/01/01/", "2026/01/02/"],
+        ),
+        (
+            "2026-01-02T00:05:00Z",
+            "2026-01-02T00:10:00Z",
+            None,
+            ["2026/01/01/", "2026/01/02/"],
+        ),
+        ("2026-01-01T23:50:00Z", "2026-01-01T23:55:00Z", 0, ["2026/01/01/"]),
+        (
+            "2026-01-01T22:00:00Z",
+            "2026-01-01T22:05:00Z",
+            120,
+            ["2026/01/01/", "2026/01/02/"],
+        ),
+    ],
+)
+def test_listing_slack_expands_prefixes_only(tmp_path, monkeypatch, start, end, slack, dates):
+    prefixes = []
+    key = ROOT + dates[-1] + "delivered.json.gz"
+    records = [
+        event("start", start),
+        event("end", end),
+        event("before", (collect.utc_time(start) - timedelta(seconds=1)).isoformat()),
+        event("after", (collect.utc_time(end) + timedelta(seconds=1)).isoformat()),
+    ]
+
+    def fake(command, **kwargs):
+        if command[4:6] == ["s3api", "list-objects-v2"]:
+            prefix = command[command.index("--prefix") + 1]
+            prefixes.append(prefix)
+            contents = [{"Key": key, "LastModified": end}] if key.startswith(prefix) else []
+            stdout = json.dumps({"Contents": contents}).encode()
+        else:
+            assert command[4:] == ["s3", "cp", f"s3://example-raw-bucket/{key}", "-"]
+            stdout = gzip.compress(json.dumps({"Records": records}).encode())
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr=b"")
+
+    monkeypatch.setattr(collect.subprocess, "run", fake)
+    out = tmp_path / "private"
+    args = arguments(out)
+    args[args.index("--start") + 1] = start
+    args[args.index("--end") + 1] = end
+    if slack is not None:
+        args += ["--listing-slack-minutes", str(slack)]
+    assert collect.main(args) == 0
+    assert prefixes == [ROOT + date for date in dates]
+    assert [record["eventID"] for record in json.loads((out / "records.json").read_text())] == [
+        "start",
+        "end",
+    ]
+
+
+def test_negative_listing_slack_never_calls_aws(tmp_path, monkeypatch, capsys):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Invalid listing slack must fail before any subprocess")
+
+    monkeypatch.setattr(collect.subprocess, "run", unexpected)
+    out = tmp_path / "out"
+    assert collect.main(arguments(out) + ["--listing-slack-minutes", "-1"]) == 1
+    assert "nonnegative" in capsys.readouterr().err
+    assert not out.exists()
 
 
 @pytest.mark.parametrize("response", [{}, {"Contents": []}])
