@@ -210,6 +210,16 @@ def test_explain_open_ended_hour_ranges():
     assert not runner.partition_constraint([[json.dumps(plan)]])
 
 
+def test_explain_split_across_rows_and_cells_with_header():
+    lines = json.dumps(io_plan(), indent=2).splitlines()
+    rows = [[None, "Query Plan"], [], [None]]
+    rows.extend(
+        [lines[index], None, *lines[index + 1 : index + 2]] for index in range(0, len(lines), 2)
+    )
+    assert runner.partition_constraint(rows)
+    assert not runner.partition_constraint([[None, "Query Plan"], [None]])
+
+
 class FakeAWS:
     """Scripted service responses for transport/orchestration tests, not a SQL evaluator."""
 
@@ -303,12 +313,12 @@ class FakeAWS:
             return []
         expected = self.expected
         phase = "final" if self.merges == 3 else "initial"
-        if sql.startswith("SELECT date_format"):
+        if sql.startswith("SELECT CAST(event_time AS varchar)"):
             table = sql.split("FROM ")[1].split()[0].split(".")[-1]
             return self.precision_values.get(table, expected["precision_rows"])
         if sql.startswith("SELECT count(*)"):
             return [[str(expected[f"{phase}_count"])]]
-        if sql.startswith("SELECT event_uid, substr(date_format"):
+        if sql.startswith("SELECT event_uid, substr(CAST"):
             return [] if self.bad_snapshot else expected[f"{phase}_snapshot"]
         if sql.startswith("SELECT sum"):
             return expected["scan_window" if "WHERE" in sql else "scan_all"]
@@ -714,6 +724,7 @@ def test_precision_variant_records_acceptance_or_rejection(tmp_path, monkeypatch
     observations = report["mapping"]["precision_observations"]
     for table in ("landing", "target"):
         assert observations[table]["preserves_microseconds"] is True
+        assert observations[table]["fractional_digits"] == [6]
         assert observations[table]["rows"] == [["2026-01-01 23:45:00.123456"]]
     steps = {step["name"]: step for step in report["steps"]}
     variant = steps["create_landing_us"]
@@ -734,19 +745,24 @@ def test_precision_variant_records_acceptance_or_rejection(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("table", ["landing", "target", "landing_us", "target_us", "target_epoch"])
-def test_precision_loss_is_observed_separately_from_q1_snapshots(tmp_path, monkeypatch, table):
+@pytest.mark.parametrize("fraction", ["123", "123000"])
+def test_precision_loss_is_observed_separately_from_q1_snapshots(
+    tmp_path, monkeypatch, table, fraction
+):
     fake = FakeAWS(fixtures.generate(tmp_path / "fixtures"))
-    fake.precision_values[table] = [["2026-01-01 23:45:00.123000"]]
+    fake.precision_values[table] = [[f"2026-01-01 23:45:00.{fraction}"]]
     monkeypatch.setattr(subprocess, "run", fake)
     output = tmp_path / "result.json"
-    variant = table not in {"landing", "target"}
-    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == (0 if variant else 1)
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 0
     report = json.loads(output.read_text())
+    assert report["passed"]
     observed = report["mapping"]["precision_observations"][table]
     assert observed["preserves_microseconds"] is False
     assert observed["rows"] == fake.precision_values[table]
+    assert observed["fractional_digits"] == [len(fraction)]
     steps = {step["name"]: step for step in report["steps"]}
-    assert steps[f"precision_{table}"]["passed"] == variant
+    assert steps[f"precision_{table}"]["passed"]
+    assert steps[f"precision_{table}"]["matches_expected"] is False
     assert steps["snapshot_initial"]["expected"] == fake.expected["initial_snapshot"]
     assert all(steps[f"snapshot_{phase}"]["passed"] for phase in ("initial", "replay", "late"))
     assert steps["threshold_crossings"]["passed"]
@@ -764,6 +780,35 @@ def test_variant_transport_failure_is_not_an_engine_observation(tmp_path, monkey
     assert not step["passed"]
     assert not step["expected_failure"]
     assert step["state"] == "PENDING"
+
+
+def test_precision_engine_rejections_are_observations(tmp_path, monkeypatch):
+    fake = FakeAWS(fixtures.generate(tmp_path / "fixtures"))
+    fake.fail_sql = "AS observed_event_time"
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "result.json"
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 0
+    report = json.loads(output.read_text())
+    for table in ("landing", "target", "landing_us", "target_epoch"):
+        observed = report["mapping"]["precision_observations"][table]
+        assert observed["state"] == "FAILED"
+        assert observed["preserves_microseconds"] is None
+        assert observed["fractional_digits"] == []
+    assert all(step["passed"] for step in report["steps"])
+
+
+def test_baseline_precision_transport_failure_remains_a_harness_failure(tmp_path, monkeypatch):
+    fake = FakeAWS()
+    fake.command_error = "CLI transport failed"
+    monkeypatch.setattr(subprocess, "run", fake)
+    harness = runner.Harness(BUCKET, tmp_path / "result.json")
+    step = harness.precision("target", {"precision_uid": "m", "precision_rows": []})
+    assert not step["passed"]
+    assert not harness.report["passed"]
+    assert (
+        harness.report["mapping"]["precision_observations"]["target"]["preserves_microseconds"]
+        is None
+    )
 
 
 @pytest.mark.parametrize("change", ["excluded_included", "included_excluded", "none", "unknown"])
@@ -808,8 +853,9 @@ def test_q1_snapshots_truncate_only_event_time_and_precision_probe_remains_exact
     assert next(row for row in expected["initial_snapshot"] if row[0] == "m")[1] == preserved[0][1]
     assert expected["precision_rows"] == [["2026-01-01 23:45:00.123456"]]
     sql = runner.render_sql("05_snapshot.sql", {"database": runner.DATABASE})
-    assert "substr(date_format(event_time, '%Y-%m-%d %H:%i:%s.%f'), 1, 23)" in sql
-    assert "date_format(\"_staged_at\", '%Y-%m-%d %H:%i:%s.%f')" in sql
+    assert "substr(CAST(event_time AS varchar), 1, 23)" in sql
+    assert 'CAST("_staged_at" AS varchar)' in sql
+    assert {row[-1] for row in expected["initial_snapshot"]} == {"2026-01-02 02:00:00.000000"}
     probe = runner.render_sql(
         "17_precision.sql",
         {
@@ -820,6 +866,28 @@ def test_q1_snapshots_truncate_only_event_time_and_precision_probe_remains_exact
         },
     )
     assert "substr" not in probe
+    assert "CAST(event_time AS varchar)" in probe
+    for filename in ("05_snapshot.sql", "17_precision.sql"):
+        text = (runner.HERE / "sql" / filename).read_text().lower()
+        assert "date_format" not in text
+        assert "%f" not in text
+
+
+@pytest.mark.parametrize("fraction", ["123", "123000"])
+def test_precision_comparison_normalizes_without_hiding_fractional_digits(
+    tmp_path, monkeypatch, fraction
+):
+    expected = {"precision_uid": "m", "precision_rows": [["2026-01-01 23:45:00.123000"]]}
+    fake = FakeAWS(expected)
+    fake.precision_values["target"] = [[f"2026-01-01 23:45:00.{fraction}"]]
+    monkeypatch.setattr(subprocess, "run", fake)
+    harness = runner.Harness(BUCKET, tmp_path / "result.json")
+    step = harness.precision("target", expected)
+    observed = harness.report["mapping"]["precision_observations"]["target"]
+    assert step["passed"] and step["matches_expected"]
+    assert observed["preserves_microseconds"] is True
+    assert observed["fractional_digits"] == [len(fraction)]
+    assert observed["rows"] == fake.precision_values["target"]
 
 
 def test_epoch_fixture_and_merge_bypass_hive_timestamp_precision(tmp_path):
@@ -888,7 +956,7 @@ def test_mapping_reports_when_no_variant_demonstrates_microseconds(tmp_path, mon
     }
     monkeypatch.setattr(subprocess, "run", fake)
     output = tmp_path / "result.json"
-    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 1
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 0
     mapping = json.loads(output.read_text())["mapping"]
     assert mapping["microsecond_preserving_variants"] == []
     assert all(

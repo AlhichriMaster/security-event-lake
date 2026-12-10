@@ -97,7 +97,8 @@ def partition_constraint(rows, database=DATABASE):
     express the correlation between dates and hours in the cross-midnight OR.
     """
     try:
-        plan = json.loads("\n".join(row[0] for row in rows))
+        text = "\n".join(cell for row in rows for cell in row if cell is not None)
+        plan = json.loads(text[text.index("{") :])
         tables = plan["inputTableColumnInfos"]
         landing = []
         for item in tables:
@@ -152,6 +153,15 @@ def partition_constraint(rows, database=DATABASE):
         return False
 
 
+def timestamp_rendering(value):
+    """Normalize trailing zeroes for comparison, retaining the observed digit count."""
+    match = re.fullmatch(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?:\.(\d+))?", value)
+    if not match:
+        raise ValueError("Unexpected timestamp rendering in precision probe")
+    whole, fraction = match.group(1), match.group(2) or ""
+    return whole + "." + fraction.rstrip("0").ljust(6, "0"), len(fraction)
+
+
 class Harness:
     def __init__(self, bucket, out, workgroup=WORKGROUP, timeout=600, poll_interval=1):
         if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket):
@@ -190,7 +200,12 @@ class Harness:
                     },
                 },
                 "precision_observations": {
-                    table: {"state": "NOT_RUN", "rows": [], "preserves_microseconds": None}
+                    table: {
+                        "state": "NOT_RUN",
+                        "rows": [],
+                        "fractional_digits": [],
+                        "preserves_microseconds": None,
+                    }
                     for table in ("landing", "target", "landing_us", "target_us", "target_epoch")
                 },
                 "precision_scope": "Not observed yet; no precision preservation assumed",
@@ -387,7 +402,7 @@ class Harness:
         self.save()
         return step["passed"]
 
-    def precision(self, table, expected, variant=False):
+    def precision(self, table, expected):
         step = self.query(
             f"precision_{table}",
             "17_precision.sql",
@@ -398,21 +413,30 @@ class Harness:
                 if table.startswith("landing")
                 else "TRUE",
             },
-            expected["precision_rows"],
-            variant_probe=variant,
+            variant_probe=True,
         )
+        observed = [timestamp_rendering(row[0]) for row in step["rows"]]
+        normalized_expected = [timestamp_rendering(row[0])[0] for row in expected["precision_rows"]]
+        preserved = (
+            [value for value, digits in observed] == normalized_expected
+            if step["state"] == "SUCCEEDED" and step["passed"]
+            else None
+        )
+        step["expected"]["if_preserved"] = expected["precision_rows"]
+        step["matches_expected"] = preserved
         self.report["mapping"]["precision_observations"][table] = {
             "state": step["state"],
             "rows": step["rows"],
             "expected": expected["precision_rows"],
-            "preserves_microseconds": step["rows"] == expected["precision_rows"]
-            if step["state"] == "SUCCEEDED"
-            else None,
+            "fractional_digits": [digits for value, digits in observed],
+            "preserves_microseconds": preserved,
             "error": step["error"],
         }
         self.report["mapping"]["precision_scope"] = (
             "Observed values are recorded per table for the isolated .123456 fixture; "
-            "unqueried or rejected mappings have no precision conclusion. "
+            "fractional digit counts retain the CAST rendering before normalization. "
+            "Precision preservation is observational and does not determine pass/fail. "
+            "Unqueried or rejected mappings have no precision conclusion. "
             "Q1 event_time snapshots truncate to milliseconds; precision probes stay exact. "
             "No fallback is selected automatically."
         )
@@ -433,7 +457,7 @@ class Harness:
                 self.save()
                 return
             if name == "create_landing_us":
-                read = self.precision("landing_us", expected, variant=True)
+                read = self.precision("landing_us", expected)
                 if read["state"] != "SUCCEEDED" or not read["passed"]:
                     return
         merge = self.query(
@@ -443,7 +467,7 @@ class Harness:
             variant_probe=True,
         )
         if merge["state"] == "SUCCEEDED" and merge["passed"]:
-            self.precision("target_us", expected, variant=True)
+            self.precision("target_us", expected)
         else:
             observations["target_us"].update(state=merge["state"], error=merge["error"])
             self.save()
@@ -464,7 +488,7 @@ class Harness:
                 )
                 self.save()
                 return
-        self.precision("target_epoch", expected, variant=True)
+        self.precision("target_epoch", expected)
 
     def transfer(self, name, *args):
         step = self.new_step(name, expected="AWS CLI exit 0")

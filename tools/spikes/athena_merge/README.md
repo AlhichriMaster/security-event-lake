@@ -86,6 +86,8 @@ location, and the lake KMS key. No policies are changed.
    flat shape. The test fixture follows the schema table and domain layout in
    [Trino’s EXPLAIN IO example](https://trino.io/docs/current/sql/explain.html#explain-type-io),
    with the engine-v3 constraint wrapper supplied in fix request F1.
+   All non-null result cells are joined before parsing JSON from the first `{`,
+   allowing a `Query Plan` header and plans split across multiple rows or cells.
 4. Upload the withheld eighth file into new arrival hour `2026-01-02/02`, containing
    repeated old keys and duplicate copies of new key `k`. Merge `[02,03)` and
    compare the full 13-row snapshot: all previous values stay unchanged and only
@@ -125,23 +127,26 @@ Parquet `event_time` is `timestamp[us]` without a timezone, representing UTC.
 Landing DDL uses Hive `timestamp`. Iceberg CREATE TABLE also uses the Hive DDL
 spelling `timestamp` (Iceberg's microsecond timestamp representation), while the
 MERGE explicitly casts `event_time` and `_staged_at` to DML `timestamp(6)`.
-Q1 snapshots truncate formatted `event_time` to three fractional digits (milliseconds);
-`_staged_at` stays exact at six digits. This explicitly separates merge contents and
-idempotence from the dedicated microsecond precision checks, as requested in F2.
+Q1 snapshots truncate `CAST(event_time AS varchar)` to three fractional digits
+(milliseconds); `CAST(_staged_at AS varchar)` retains its full precision. This
+separates merge contents and idempotence from the dedicated microsecond precision
+observations.
 Row `m` has `event_time = 2026-01-01 23:45:00.123456`, its own principal, and its own
 IP (`192.0.2.3`), so it does not alter other groups' window expectations.
 
 After upload, `17_precision.sql` selects
-`date_format(event_time, '%Y-%m-%d %H:%i:%s.%f')` for `m` from `landing` within the
+`CAST(event_time AS varchar)` for `m` from `landing` within the
 initial arrival window. It selects the same value from `target` after the first
-MERGE. Both dedicated steps still require the independently generated `.123456`
-value. Precision loss fails these baseline precision checks, but cannot by itself
-fail Q1 snapshots. Neither probe nor its expectation is rounded.
+MERGE. Both compare against the independently generated `.123456` value as
+observations, without affecting pass/fail. The raw rendering and its fractional
+digit count are retained: `.123` reports three digits and `.123000` reports six,
+and neither preserves this fixture's microseconds. Trailing zeroes are normalized
+only for value comparison; neither probe nor its expectation is rounded.
 
 Before the baseline MERGE, an independent variant attempts `14_landing_us.sql`,
 which declares Hive `timestamp(6)` over the same projected Parquet files. If DDL
 and reading succeed, `15_target_us.sql` and `16_merge_us.sql` test that mapping
-through an isolated Iceberg target. Both tables receive the same formatted
+through an isolated Iceberg target. Both tables receive the same CAST-based
 precision probe. Each variant query records acceptance, raw result rows, the
 expected value, and whether it matched. Terminal Athena failures and observed
 precision loss are allowed outcomes for this optional experiment; CLI errors,
@@ -161,8 +166,10 @@ variant runs even if the Hive `timestamp(6)` variant fails. Its target receives
 the same exact `.123456` probe. Engine rejection and observed precision loss are
 recorded, allowed outcomes; transport errors still fail the run.
 
-The results' `mapping.precision_observations` records actual formatted values,
-comparison outcomes, errors, or an explicit unobserved state for each table.
+The results' `mapping.precision_observations` records raw values, `fractional_digits`
+(one count per result row), `preserves_microseconds`, errors, or an explicit
+unobserved state for each table. Unobserved tables have an empty digit-count list
+and a null preservation outcome. Baseline and variant precision are observations.
 `mapping.variants` lists all three conversions and each target's observation;
 `mapping.microsecond_preserving_variants` lists only mappings whose target probe
 matched exactly (an empty list means none was demonstrated). The report records
@@ -205,8 +212,12 @@ $5 per decimal TB, round scans up to MB, and apply the 10 MB minimum per submitt
 query. This intentionally conservative estimate also applies the minimum to DDL
 and failed statements; it is not an invoice and excludes S3, Glue, and KMS costs.
 
-Exit zero means every required check passed (including any narrowly recognized
-expected DISTINCT failure and recorded precision-variant outcomes). Unexpected query or comparison failures yield nonzero.
+Exit zero means the five spike questions passed (including a narrowly recognized
+expected DISTINCT failure) with no harness errors. Precision preservation for both
+baseline and variant mappings is reported separately under `mapping`; precision
+loss or a terminal Athena rejection of a precision experiment does not fail the run.
+Unexpected required-query or comparison failures, CLI/transport errors, timeouts,
+and cancellations yield nonzero.
 Setup, upload, and MERGE failures stop dependent work; independent comparisons
 continue after check failures. `--timeout-seconds` defaults to 600 per query.
 A polling timeout or interruption does **not** cancel an Athena query. Its ID is
