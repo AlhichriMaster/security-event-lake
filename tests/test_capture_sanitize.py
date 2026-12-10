@@ -162,6 +162,13 @@ def test_cli_sorted_pretty_output(tmp_path):
             {"value": "synthetic-user"},
             {"salt": "test", "replace": {"synthetic-user": "x-synthetic-user"}},
         ),
+        ({"value": "SYNTHETIC-USER"}, mapping()),
+        ({"SYNTHETIC-USER": "value"}, mapping()),
+        (
+            {"value": "synthetic-user"},
+            {"salt": "test", "replace": {"synthetic-user": "SYNTHETIC-USER"}},
+        ),
+        ({"value": "STRASSE"}, {"salt": "test", "replace": {"straße": "example"}}),
         ({"value": int("9" * 12)}, {"salt": "test", "replace": {"9" * 12: "333333333333"}}),
         ({"value": "o-" + "z" * 10}, mapping()),
         ({"value": ".".join(["10", "0", "0", "1"])}, mapping()),
@@ -181,7 +188,20 @@ def test_cli_refuses_surviving_private_values_and_guard_failures(tmp_path, capsy
     assert "Sanitisation refused" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("field", ["eventName", "eventSource", "eventType", "errorCode"])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "eventName",
+        "eventSource",
+        "eventType",
+        "errorCode",
+        "eventTime",
+        "eventID",
+        "sharedEventID",
+        "requestID",
+        "eventVersion",
+    ],
+)
 def test_cli_refuses_protected_event_value_changes(tmp_path, capsys, field):
     record = [{"nested": {field: "StopLogging"}}]
     private = {"salt": "test", "replace": {"Logging": "Example"}}
@@ -189,6 +209,81 @@ def test_cli_refuses_protected_event_value_changes(tmp_path, capsys, field):
     assert code == 1
     assert not output.exists()
     assert "protected event field" in capsys.readouterr().err
+
+
+def test_cli_refuses_mapping_overlapping_event_time(tmp_path, capsys):
+    record = [{"eventTime": "2026-01-01T00:00:00Z"}]
+    private = {"salt": "test", "replace": {"2026": "2025"}}
+    code, output = run_sanitizer(tmp_path, record, private)
+    assert code == 1
+    assert not output.exists()
+    assert "protected event field" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T00:00:00.123456+00:00",
+        "2026-01-01T00:00:00-05:00",
+        "2026-01-01 00:00:00",
+        "20260101T000000Z",
+        "2026-W01-1T00:00:00Z",
+    ],
+)
+@pytest.mark.parametrize("location", ["root", "field", "list"])
+def test_cli_refuses_changes_to_any_iso_timestamp(tmp_path, capsys, timestamp, location):
+    record = {
+        "root": timestamp,
+        "field": {"nested": {"creationDate": timestamp}},
+        "list": [{"nested": [None, timestamp]}],
+    }[location]
+    private = {"salt": "test", "replace": {"2026": "2025"}}
+    code, output = run_sanitizer(tmp_path, record, private)
+    assert code == 1
+    assert not output.exists()
+    assert "ISO timestamp" in capsys.readouterr().err
+
+
+def test_cli_allows_put_bucket_policy_with_resource_arns(tmp_path):
+    record = [
+        {
+            "eventVersion": "1.11",
+            "eventTime": "2026-01-01T00:00:00Z",
+            "eventSource": "s3.amazonaws.com",
+            "eventName": "PutBucketPolicy",
+            "eventType": "AwsApiCall",
+            "eventID": "abcdefab-abcd-4abc-8abc-abcdefabcdef",
+            "requestID": "EXAMPLE123",
+            "userIdentity": {
+                "type": "AssumedRole",
+                "accountId": "333333333333",
+                "arn": "arn:aws:sts::333333333333:assumed-role/example-role/example-session",
+            },
+            "sourceIPAddress": "203.0.113.10",
+            "requestParameters": {
+                "bucketName": "example-bucket",
+                "bucketPolicy": json.dumps(
+                    {
+                        "Version": "2012-10-17",
+                        "Statement": [
+                            {
+                                "Effect": "Allow",
+                                "Principal": {"AWS": "arn:aws:iam::333333333333:root"},
+                                "Action": ["s3:ListBucket", "s3:GetObject"],
+                                "Resource": ["arn:aws:s3:::example-bucket", "arn:aws:s3:::abc/key"],
+                            }
+                        ],
+                    }
+                ),
+            },
+            "resources": [{"type": "AWS::S3::Bucket", "ARN": "arn:aws:s3:::example-bucket"}],
+            "responseElements": None,
+        }
+    ]
+    code, output = run_sanitizer(tmp_path, record, mapping())
+    assert code == 0
+    assert json.loads(output.read_text()) == record
 
 
 @pytest.mark.parametrize(

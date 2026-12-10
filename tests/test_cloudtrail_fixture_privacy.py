@@ -48,6 +48,27 @@ def test_documented_values_allowed():
     )
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "arn:aws:s3:::bucket",
+        "arn:aws:s3:::abc/key",
+        "AWS::S3::Bucket",
+        "abc:::abc",
+        "prefix2001:db9::1suffix",
+        "2001:db8:::abc",
+    ],
+)
+def test_ipv6_scan_requires_a_complete_address_and_skips_aws_tokens(value):
+    check_privacy({value: [value]})
+
+
+def test_aws_token_exclusions_do_not_hide_separate_ipv6_addresses():
+    for token in ("arn:aws:s3:::abc/key", "AWS::S3::Bucket"):
+        with pytest.raises(ValueError, match="IPv6"):
+            check_privacy(token + " source:2001:" + "db9::1")
+
+
 @pytest.mark.parametrize("field", ["eventID", "requestID", "sharedEventID"])
 def test_uuid_with_decimal_final_group_is_allowed(field):
     identifier = "abcdefab-abcd-4abc-8abc-" + "9" * 12

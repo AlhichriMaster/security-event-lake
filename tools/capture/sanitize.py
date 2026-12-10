@@ -7,8 +7,8 @@ Use a stable private salt to reproduce generic ID and session-token replacements
 String keys and values undergo single-pass literal substring replacement (longest
 match at each position), then generic ID/token replacement. Other JSON types and
 structure are retained.
-Before writing, refuse changes to key paths or eventName, eventSource, eventType,
-and errorCode values.
+Before writing, refuse changes to key paths, protected event fields (including
+event identifiers and version), and any ISO timestamp string.
 Error messages retain their text except for these sensitive substitutions.
 """
 
@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 FAKE_ACCOUNTS = frozenset({"111111111111", "222222222222", "333333333333"})
@@ -34,9 +35,28 @@ UUID = re.compile(
     r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}"
     r"(?![0-9A-Fa-f])"
 )
-IPV6 = re.compile(r"[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%[\w.~-]+)?")
+AWS_IPV6_EXCLUSIONS = re.compile(r'arn:aws[^\s"]*|\bAWS::[A-Za-z0-9]+::[A-Za-z0-9]+\b')
+IPV6 = re.compile(
+    r"(?<![\w:.%~-])"
+    # Consume a non-address label such as 'source:' without taking a hex group.
+    r"(?:(?![0-9A-Fa-f]{1,4}:)[A-Za-z_][\w-]*:)?"
+    r"(?P<address>[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%[\w.~-]+)?)"
+    r"(?![\w:.%~-])"
+)
 TOKEN = re.compile(r"[A-Za-z0-9+/=_-]{16,}")
-PROTECTED_FIELDS = frozenset({"eventName", "eventSource", "eventType", "errorCode"})
+PROTECTED_FIELDS = frozenset(
+    {
+        "eventName",
+        "eventSource",
+        "eventType",
+        "errorCode",
+        "eventTime",
+        "eventID",
+        "sharedEventID",
+        "requestID",
+        "eventVersion",
+    }
+)
 DOCUMENTATION_IPV6 = ipaddress.ip_network("2001:db8::/32")
 EMAIL = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)")
 DOCUMENTATION_EMAIL_DOMAINS = frozenset({"example.com", "example.org", "example.net"})
@@ -67,8 +87,9 @@ def strings(value):
 
 def check_privacy(value, real_values=()):
     """Shared output/fixture guard. Errors deliberately omit sensitive values."""
+    folded_real_values = tuple(real.casefold() for real in real_values)
     for text in strings(value):
-        if any(real in text for real in real_values):
+        if any(real in text.casefold() for real in folded_real_values):
             raise ValueError("A private mapping source value survives sanitisation")
         # UUID final groups and long hex hashes can contain twelve decimal digits.
         account_text = HEX_HASH.sub("", UUID.sub("", text))
@@ -83,23 +104,18 @@ def check_privacy(value, real_values=()):
                 raise ValueError("Invalid IPv4-like value") from None
             if not any(parsed in network for network in DOCUMENTATION_NETWORKS):
                 raise ValueError("IPv4 address outside documentation ranges")
-        for match in IPV6.finditer(text):
-            address = match[0].rstrip(".")
-            if match.start() and re.match(r"\w", text[match.start() - 1]):
-                # A label such as 'source:' can contribute trailing hex letters.
-                address = address.split(":", 1)[1]
-            candidates = [address] + [
-                address[index + 1 :] for index, char in enumerate(address) if char == ":"
-            ]
-            for candidate in candidates:
-                try:
-                    parsed = ipaddress.IPv6Address(candidate)
-                except ValueError:
-                    # Colon-delimited timestamps and ARN fragments are not IP addresses.
-                    continue
-                if parsed not in DOCUMENTATION_IPV6:
-                    raise ValueError("IPv6 address outside documentation range")
-                break
+        for match in IPV6.finditer(AWS_IPV6_EXCLUSIONS.sub(" ", text)):
+            address = match["address"].rstrip(".")
+            # Require a nonempty address side; never retry shorter suffixes.
+            if not re.search(r"[0-9A-Fa-f]", address.split("%", 1)[0]):
+                continue
+            try:
+                parsed = ipaddress.IPv6Address(address)
+            except ValueError:
+                # Colon-delimited timestamps and other non-address tokens are ignored.
+                continue
+            if parsed not in DOCUMENTATION_IPV6:
+                raise ValueError("IPv6 address outside documentation range")
         if any(domain.lower() not in DOCUMENTATION_EMAIL_DOMAINS for domain in EMAIL.findall(text)):
             raise ValueError("Email address outside documentation domains")
 
@@ -178,10 +194,10 @@ def check_preservation(original, result):
     """Refuse structural or protected event-field changes before any output write."""
 
     def key_paths(item, path=()):
+        yield path, item
         if isinstance(item, dict):
             for key, child in item.items():
                 child_path = (*path, key)
-                yield child_path, child
                 yield from key_paths(child, child_path)
         elif isinstance(item, list):
             for index, child in enumerate(item):
@@ -190,8 +206,17 @@ def check_preservation(original, result):
     before, after = dict(key_paths(original)), dict(key_paths(result))
     if before.keys() != after.keys():
         raise ValueError("Sanitisation changes key paths; revise the mapping")
-    if any(before[path] != after[path] for path in before if path[-1] in PROTECTED_FIELDS):
+    if any(before[path] != after[path] for path in before if path and path[-1] in PROTECTED_FIELDS):
         raise ValueError("Sanitisation changes a protected event field; revise the mapping")
+    for path, value in before.items():
+        if not isinstance(value, str) or not re.match(r"\d{4}.*[Tt ]\d{2}", value):
+            continue
+        try:
+            datetime.fromisoformat(value)
+        except ValueError:
+            continue
+        if value != after[path]:
+            raise ValueError("Sanitisation changes an ISO timestamp; revise the mapping")
 
 
 def main(argv=None):
