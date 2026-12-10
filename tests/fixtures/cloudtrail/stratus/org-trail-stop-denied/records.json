@@ -1,0 +1,178 @@
+[
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk2OTQxNTAxNzkwOlI6dnBDc0dNWU4=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "d03a2341-ee8f-4489-99d6-a1aacefd03f8",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-10T22:25:01Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "cac857ee-a3c3-45a6-a712-ce792d247129",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-denied-org-trail"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-denied-org-trail",
+        "assumedRoleId": "AROAPG62YAMJMR3JJ7LMY:stratus-denied-org-trail"
+      },
+      "credentials": {
+        "accessKeyId": "ASIAGLLIJJUT7BTOGQK2",
+        "expiration": "2026-12-10T23:25:01Z",
+        "sessionToken": "OEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6YTGZIWFSAOWP3X4JLJP63KRLFACOQMHAOEPPVTHF6C5GLRV4UQI6"
+      },
+      "packedPolicySize": 18,
+      "sessionTokenSize": 748,
+      "sessionTokenUtilization": 18
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "aws-cli/2.43.3 md/awscrt#0.38.1 ua/2.1 os/linux#6.18.63-3-MANJARO md/arch#x86_64 lang/python#3.14.10 md/pyimpl#CPython m/AN,n,r,E,b,o,Z,e cfg/retry-mode#standard md/installer#script-exe sid/853d1f3cc669 md/distrib#manjaro.27 md/prompt#off md/command#sts.get-caller-identity",
+    "userIdentity": {
+      "accessKeyId": "ASIARREKO5N5Z2GAURMS",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROASIVX7MOBIOITUEI6C:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-10T22:25:01Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROASIVX7MOBIOITUEI6C",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk2OTQxNTAxOTQ5OlI6ek9UU3dGWEs=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "d08c8727-7df9-40a1-bd92-88c5aa40f9cc",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-10T22:25:01Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "823464fe-a0a5-4158-bc4c-0b50e74d5e34",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "aws-cli/2.43.3 md/awscrt#0.38.1 ua/2.1 os/linux#6.18.63-3-MANJARO md/arch#x86_64 lang/python#3.14.10 md/pyimpl#CPython m/AN,n,s,r,E,b,i,o,Z cfg/retry-mode#standard md/installer#script-exe sid/853d1f3cc669 md/distrib#manjaro.27 md/prompt#off md/command#sts.get-caller-identity",
+    "userIdentity": {
+      "accessKeyId": "ASIAGLLIJJUT7BTOGQK2",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-denied-org-trail",
+      "principalId": "AROAPG62YAMJMR3JJ7LMY:stratus-denied-org-trail",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-10T22:25:01Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROAPG62YAMJMR3JJ7LMY",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "AccessDenied",
+    "errorMessage": "Access Denied: You do not have permission to operate on this resource",
+    "eventCategory": "Management",
+    "eventID": "163cd816-5d1c-4b5b-9fb7-0eab4560a18a",
+    "eventName": "StopLogging",
+    "eventSource": "cloudtrail.amazonaws.com",
+    "eventTime": "2026-12-10T22:25:45Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "d74b8bc9-e9e5-47ee-881a-9d2d54308d2e",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "cloudtrail.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "aws-cli/2.43.3 md/awscrt#0.38.1 ua/2.1 os/linux#6.18.63-3-MANJARO md/arch#x86_64 lang/python#3.14.10 md/pyimpl#CPython m/AN,n,s,r,E,b,i,o,Z cfg/retry-mode#standard md/installer#script-exe sid/853d1f3cc669 md/distrib#manjaro.27 md/prompt#off md/command#cloudtrail.stop-logging",
+    "userIdentity": {
+      "accessKeyId": "ASIAGLLIJJUT7BTOGQK2",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-denied-org-trail",
+      "principalId": "AROAPG62YAMJMR3JJ7LMY:stratus-denied-org-trail",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-10T22:25:01Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROAPG62YAMJMR3JJ7LMY",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  }
+]
