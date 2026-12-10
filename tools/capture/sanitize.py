@@ -4,8 +4,9 @@ Format: {"salt": "private fixed salt", "replace": {"real": "fake", ...}}.
 Supply exact mappings for accounts, organization, SSO role suffix/user, source
 IPs, and any other identifying names (including bucket names) present in input.
 Use a stable private salt to reproduce generic ID and session-token replacements.
-String keys and values undergo longest-first literal substring replacement,
-then generic ID/token replacement. Other JSON types and structure are retained.
+String keys and values undergo single-pass literal substring replacement (longest
+match at each position), then generic ID/token replacement. Other JSON types and
+structure are retained.
 Error messages retain their text except for these sensitive substitutions.
 """
 
@@ -15,15 +16,28 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 FAKE_ACCOUNTS = frozenset({"111111111111", "222222222222", "333333333333"})
 FAKE_ORGANIZATION = "o-exampleorg1"
-ACCOUNT = re.compile(r"(?<!\d)\d{12}(?!\d)")
+ACCOUNT = re.compile(r"(?<![0-9A-Fa-f])\d{12}(?![0-9A-Fa-f])")
 ORGANIZATION = re.compile(r"(?<![a-zA-Z0-9])o-[a-z0-9]{10,32}(?![a-zA-Z0-9])")
 IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
+UUID = re.compile(
+    r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}"
+    r"(?![0-9A-Fa-f])"
+)
+IPV6 = re.compile(
+    r"(?<![\w:.])[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*"
+    r"(?:%[\w.~-]+)?(?![\w:.])"
+)
+DOCUMENTATION_IPV6 = ipaddress.ip_network("2001:db8::/32")
+EMAIL = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)")
+DOCUMENTATION_EMAIL_DOMAINS = frozenset({"example.com", "example.org", "example.net"})
 DOCUMENTATION_NETWORKS = tuple(
     ipaddress.ip_network(network)
     for network in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
@@ -54,7 +68,8 @@ def check_privacy(value, real_values=()):
     for text in strings(value):
         if any(real in text for real in real_values):
             raise ValueError("A private mapping source value survives sanitisation")
-        if any(account not in FAKE_ACCOUNTS for account in ACCOUNT.findall(text)):
+        # UUID final groups can be twelve decimal digits following a hyphen.
+        if any(account not in FAKE_ACCOUNTS for account in ACCOUNT.findall(UUID.sub("", text))):
             raise ValueError("Undocumented 12-digit account number")
         if any(org != FAKE_ORGANIZATION for org in ORGANIZATION.findall(text)):
             raise ValueError("Undocumented organization ID")
@@ -65,6 +80,16 @@ def check_privacy(value, real_values=()):
                 raise ValueError("Invalid IPv4-like value") from None
             if not any(parsed in network for network in DOCUMENTATION_NETWORKS):
                 raise ValueError("IPv4 address outside documentation ranges")
+        for address in IPV6.findall(text):
+            try:
+                parsed = ipaddress.IPv6Address(address.rstrip("."))
+            except ValueError:
+                # Colon-delimited timestamps and ARN fragments are not IP addresses.
+                continue
+            if parsed not in DOCUMENTATION_IPV6:
+                raise ValueError("IPv6 address outside documentation range")
+        if any(domain.lower() not in DOCUMENTATION_EMAIL_DOMAINS for domain in EMAIL.findall(text)):
+            raise ValueError("Email address outside documentation domains")
 
 
 def sanitise(value, mapping):
@@ -77,11 +102,12 @@ def sanitise(value, mapping):
     ):
         raise ValueError("Mapping replacements must be strings with nonempty source values")
     ordered = sorted(replacements, key=lambda real: (-len(real), real))
+    exact_pattern = re.compile("|".join(map(re.escape, ordered))) if ordered else None
 
     def exact(text):
-        for real in ordered:
-            text = text.replace(real, replacements[real])
-        return text
+        return (
+            exact_pattern.sub(lambda match: replacements[match[0]], text) if exact_pattern else text
+        )
 
     def digest(text, length):
         hashed = hmac.new(salt.encode(), text.encode(), hashlib.sha256).digest()
@@ -143,21 +169,27 @@ def main(argv=None):
     if args.out.resolve() in {args.source.resolve(), args.mapping.resolve()}:
         print("Sanitisation refused: output must differ from input and mapping", file=sys.stderr)
         return 1
-    written = False
+    temporary = None
     try:
         mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
         value = json.loads(args.source.read_text(encoding="utf-8"))
         result = sanitise(value, mapping)
+        check_privacy(result, mapping["replace"])
+        serialized = json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        check_privacy(json.loads(serialized), mapping["replace"])
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        with args.out.open("w", encoding="utf-8") as output:
-            written = True
-            output.write(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
-        check_privacy(json.loads(args.out.read_text(encoding="utf-8")), mapping["replace"])
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=args.out.parent, prefix=".sanitize-", delete=False
+        ) as output:
+            temporary = Path(output.name)
+            output.write(serialized)
+        os.replace(temporary, args.out)
     except (OSError, ValueError, TypeError, AttributeError) as exc:
-        if written:
-            args.out.unlink(missing_ok=True)
         print(f"Sanitisation refused: {exc}", file=sys.stderr)
         return 1
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
     print("Sanitised JSON written; privacy checks passed")
     return 0
 

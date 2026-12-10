@@ -9,10 +9,16 @@ Reserved fake identities:
 | `333333333333` | Sandbox account |
 | `o-exampleorg1` | Organization |
 | `203.0.113.0/24` | Fake source IPs |
+| `2001:db8::/32` | Fake IPv6 source IPs |
+| `example.com`, `example.org`, `example.net` | Fake email domains |
 
 The fixture guard allows only these three 12-digit account IDs and this
 organization ID. IPv4 addresses must be in the documentation ranges
 `192.0.2.0/24`, `198.51.100.0/24`, or `203.0.113.0/24`.
+Canonical UUIDs are excluded from the account-number check, including UUIDs
+whose final group contains only decimal digits. IPv6 addresses must be within
+`2001:db8::/32`. Email-like strings must use exactly `example.com`, `example.org`,
+or `example.net` as their domain (case-insensitive; subdomains are not allowed).
 
 Case directories will be added in a later round. Each will contain:
 
@@ -50,11 +56,15 @@ delay. Duplicate delivered records are retained with their delivery evidence.
 The mapping file is private and must never be committed. Its format is
 `{"salt": "private fixed salt", "replace": {"real": "fake"}}`. Supply mappings for
 all three accounts, organization ID, SSO role suffix and user name, source IPs,
-and any additional identifying strings such as bucket names. Longest matching
-literal strings are replaced first in keys and values. Access keys, AWS unique
-IDs (including principalId prefixes), and session tokens receive deterministic
+and any additional identifying strings such as bucket names and email addresses.
+Literal strings are replaced in a single pass through keys and values, choosing
+the longest match at each position. Inserted fakes are not replaced again.
+Access keys, AWS unique IDs (including principalId prefixes), and session tokens receive deterministic
 salted replacements. Event structure, names, error codes and timestamps remain;
 sensitive substrings inside error messages are replaced as elsewhere. Sanitiser
-output is checked with the fixture guard and for surviving mapping source values;
-failed output is removed. Review sanitised records and meta.json before adding
-them: the guard cannot recognise arbitrary private names omitted from the mapping.
+output and its serialised JSON are checked with the fixture guard and for surviving
+mapping source values before writing. Valid output is written to a temporary file
+in the destination directory and atomically replaces the fixture. Refused output
+leaves any existing fixture intact; temporary files are cleaned up.
+Review sanitised records and meta.json before adding them: the guard cannot
+recognise arbitrary private names omitted from the mapping.

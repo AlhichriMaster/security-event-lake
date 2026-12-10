@@ -44,9 +44,21 @@ def test_exact_nested_replacements_and_event_semantics():
     sanitize.check_privacy(result, private["replace"])
 
 
-def test_longest_replacement_wins_even_when_shorter_match_starts_earlier():
+def test_single_pass_replacement_uses_leftmost_match():
     private = {"salt": "test", "replace": {"ab": "short", "bcd": "long"}}
-    assert sanitize.sanitise("abcd", private) == "along"
+    assert sanitize.sanitise("abcd", private) == "shortcd"
+
+
+def test_exact_replacements_do_not_rewrite_inserted_fakes():
+    private = {"salt": "test", "replace": {"synthetic-user": "fake-user", "user": "person"}}
+    assert sanitize.sanitise({"synthetic-user": ["synthetic-user/user"]}, private) == {
+        "fake-user": ["fake-user/person"]
+    }
+
+
+def test_exact_replacements_escape_regex_metacharacters():
+    private = {"salt": "test", "replace": {"a.b": "example"}}
+    assert sanitize.sanitise("a.b axb", private) == "example axb"
 
 
 @pytest.mark.parametrize(
@@ -132,6 +144,8 @@ def test_cli_sorted_pretty_output(tmp_path):
         ({"value": int("9" * 12)}, {"salt": "test", "replace": {"9" * 12: "333333333333"}}),
         ({"value": "o-" + "z" * 10}, mapping()),
         ({"value": ".".join(["10", "0", "0", "1"])}, mapping()),
+        ({"value": "2001:" + "db9::1"}, mapping()),
+        ({"value": "synthetic@" + "invalid.test"}, mapping()),
     ],
 )
 def test_cli_refuses_surviving_private_values_and_guard_failures(tmp_path, capsys, record, private):
@@ -139,6 +153,62 @@ def test_cli_refuses_surviving_private_values_and_guard_failures(tmp_path, capsy
     assert code == 1
     assert not output.exists()
     assert "Sanitisation refused" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_refusal_does_not_touch_output_filesystem(tmp_path, monkeypatch, existing):
+    output = tmp_path / "out.json"
+    if existing:
+        output.write_text('{"preserved": true}\n')
+
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("Refused output must be checked before creating directories or files")
+
+    monkeypatch.setattr(sanitize.Path, "mkdir", unexpected_write)
+    monkeypatch.setattr(sanitize.tempfile, "NamedTemporaryFile", unexpected_write)
+    code, _ = run_sanitizer(tmp_path, {"value": "9" * 12}, mapping())
+    assert code == 1
+    if existing:
+        assert output.read_text() == '{"preserved": true}\n'
+    else:
+        assert not output.exists()
+
+
+def test_checks_result_and_reparsed_json_before_creating_temp_file(tmp_path, monkeypatch):
+    checked = []
+    original_check = sanitize.check_privacy
+    original_temporary_file = sanitize.tempfile.NamedTemporaryFile
+
+    def check(value, real_values):
+        original_check(value, real_values)
+        checked.append(value)
+
+    def temporary_file(*args, **kwargs):
+        assert len(checked) == 2
+        assert checked[0] == checked[1] == {"user": "example-user"}
+        assert checked[0] is not checked[1]
+        assert kwargs["dir"] == tmp_path
+        return original_temporary_file(*args, **kwargs)
+
+    monkeypatch.setattr(sanitize, "check_privacy", check)
+    monkeypatch.setattr(sanitize.tempfile, "NamedTemporaryFile", temporary_file)
+    assert run_sanitizer(tmp_path, {"user": "synthetic-user"}, mapping())[0] == 0
+    assert not list(tmp_path.glob(".sanitize-*"))
+
+
+def test_replace_failure_preserves_existing_fixture_and_cleans_temp(tmp_path, monkeypatch):
+    output = tmp_path / "out.json"
+    output.write_text('{"preserved": true}\n')
+
+    def refuse_replace(source, destination):
+        assert source.parent == destination.parent == tmp_path
+        assert json.loads(source.read_text()) == {"user": "example-user"}
+        raise OSError("Synthetic replacement failure")
+
+    monkeypatch.setattr(sanitize.os, "replace", refuse_replace)
+    assert run_sanitizer(tmp_path, {"user": "synthetic-user"}, mapping())[0] == 1
+    assert output.read_text() == '{"preserved": true}\n'
+    assert not list(tmp_path.glob(".sanitize-*"))
 
 
 def test_key_collision_refused():

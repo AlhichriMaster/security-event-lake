@@ -319,4 +319,8 @@ def test_no_real_email_addresses_in_repository_files():
         path = ROOT / name
         if path.is_file():
             for match in email_pattern.finditer(path.read_bytes()):
-                assert match[1].lower() == b"example.com", f"real-looking email in {name}"
+                assert match[1].lower() in {
+                    b"example.com",
+                    b"example.org",
+                    b"example.net",
+                }, f"real-looking email in {name}"
