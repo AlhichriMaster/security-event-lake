@@ -52,7 +52,7 @@
       "keyExchange": "X25519MLKEM768",
       "tlsVersion": "TLSv1.3"
     },
-    "userAgent": "aws-cli/2.43.3 md/awscrt#0.38.1 ua/2.1 os/linux#6.18.63-3-MANJARO md/arch#x86_64 lang/python#3.14.10 md/pyimpl#CPython m/AN,n,r,E,b,o,Z,e cfg/retry-mode#standard md/installer#script-exe sid/853d1f3cc669 md/distrib#manjaro.27 md/prompt#off md/command#sts.get-caller-identity",
+    "userAgent": "aws-cli/2.43.3 md/awscrt#0.38.1 ua/2.1 os/linux#6.0.0-generic md/arch#x86_64 lang/python#3.14.10 md/pyimpl#CPython m/AN,n,r,E,b,o,Z,e cfg/retry-mode#standard md/installer#script-exe sid/0a0a0a0a0a0a md/distrib#generic.1 md/prompt#off md/command#sts.get-caller-identity",
     "userIdentity": {
       "accessKeyId": "ASIAKGXXX4T5RVMWW3SR",
       "accountId": "333333333333",
@@ -108,7 +108,7 @@
       "keyExchange": "X25519MLKEM768",
       "tlsVersion": "TLSv1.3"
     },
-    "userAgent": "aws-cli/2.43.3 md/awscrt#0.38.1 ua/2.1 os/linux#6.18.63-3-MANJARO md/arch#x86_64 lang/python#3.14.10 md/pyimpl#CPython m/AN,n,s,r,E,b,i,o,Z cfg/retry-mode#standard md/installer#script-exe sid/853d1f3cc669 md/distrib#manjaro.27 md/prompt#off md/command#sts.get-caller-identity",
+    "userAgent": "aws-cli/2.43.3 md/awscrt#0.38.1 ua/2.1 os/linux#6.0.0-generic md/arch#x86_64 lang/python#3.14.10 md/pyimpl#CPython m/AN,n,s,r,E,b,i,o,Z cfg/retry-mode#standard md/installer#script-exe sid/0a0a0a0a0a0a md/distrib#generic.1 md/prompt#off md/command#sts.get-caller-identity",
     "userIdentity": {
       "accessKeyId": "ASIAUPIALHGUHRSUE5FI",
       "accountId": "333333333333",
