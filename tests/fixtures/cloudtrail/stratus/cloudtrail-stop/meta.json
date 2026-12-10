@@ -1,0 +1,61 @@
+{
+  "technique": "aws.defense-evasion.cloudtrail-stop",
+  "version": "v2.38.2",
+  "role": "sec-stratus-runner",
+  "session": "stratus-aws.defense-evasion.cloudtrail-stop",
+  "window": {
+    "start": "2026-12-10T22:25:00Z",
+    "end": "2026-12-10T22:26:00Z"
+  },
+  "recordCount": 66,
+  "expectedEvents": [
+    {
+      "phase": "warm-up",
+      "eventName": "CreateTrail",
+      "errorCode": null,
+      "eventTime": "2026-12-10T22:25:24Z"
+    },
+    {
+      "phase": "create",
+      "eventName": "StartLogging",
+      "errorCode": null,
+      "eventTime": "2026-12-10T22:25:24Z"
+    },
+    {
+      "phase": "detonation",
+      "eventName": "StopLogging",
+      "errorCode": null,
+      "eventTime": "2026-12-10T22:25:27Z"
+    },
+    {
+      "phase": "revert",
+      "eventName": "StartLogging",
+      "errorCode": null,
+      "eventTime": "2026-12-10T22:25:28Z"
+    },
+    {
+      "phase": "destroy",
+      "eventName": "DeleteTrail",
+      "errorCode": null,
+      "eventTime": "2026-12-10T22:25:35Z"
+    },
+    {
+      "phase": "destroy",
+      "eventName": "DeleteBucket",
+      "errorCode": "BucketNotEmpty",
+      "eventTime": "2026-12-10T22:25:35Z"
+    },
+    {
+      "phase": "destroy retry",
+      "eventName": "DeleteBucket",
+      "errorCode": null,
+      "eventTime": "2026-12-10T22:25:36Z"
+    }
+  ],
+  "rules": [
+    {
+      "name": "Logging tampering",
+      "planSection": "7.4"
+    }
+  ]
+}

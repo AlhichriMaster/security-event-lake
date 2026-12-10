@@ -1,0 +1,25 @@
+{
+  "technique": "manual denied attempt",
+  "version": null,
+  "role": "sec-stratus-runner",
+  "session": "stratus-denied-org-trail",
+  "window": {
+    "start": "2026-12-10T22:25:00Z",
+    "end": "2026-12-10T22:26:00Z"
+  },
+  "recordCount": 3,
+  "expectedEvents": [
+    {
+      "phase": "denied attempt",
+      "eventName": "StopLogging",
+      "errorCode": "AccessDenied",
+      "eventTime": "2026-12-10T22:25:45Z"
+    }
+  ],
+  "rules": [
+    {
+      "name": "Logging tampering",
+      "planSection": "7.4"
+    }
+  ]
+}

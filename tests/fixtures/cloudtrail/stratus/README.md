@@ -8,6 +8,12 @@ Reserved fake identities:
 | `222222222222` | Security account |
 | `333333333333` | Sandbox account |
 | `o-exampleorg1` | Organization |
+| `00000000-0000-4000-8000-000000000001` | Identity Center user ID |
+| `d-0000000000` | Identity store |
+| `ssoins-0000000000000000` | Identity Center instance |
+| `0123456789abcdef` | SSO role suffix |
+| `example-user` | SSO user name |
+| `203.0.113.10` | Source IP used in these cases |
 | `203.0.113.0/24` | Fake source IPs |
 | `2001:db8::/32` | Fake IPv6 source IPs |
 | `example.com`, `example.org`, `example.net` | Fake email domains |
@@ -21,23 +27,44 @@ digits. IPv6 addresses must be within `2001:db8::/32`. Email-like strings must u
 exactly `example.com`, `example.org`,
 or `example.net` as their domain (case-insensitive; subdomains are not allowed).
 
-Case directories will be added in a later round. Each will contain:
+The host's 2026-12-10 capture contains two cases:
+
+| Case | Records | Contents |
+| --- | ---: | --- |
+| `cloudtrail-stop/` | 66 | Stratus warm-up, detonation, revert and cleanup, including its AssumeRole calls |
+| `org-trail-stop-denied/` | 3 | AssumeRole, GetCallerIdentity and the denied StopLogging attempt |
+
+Each contains:
 
 - `records.json`: sanitised raw organization-trail records for the case.
-- `meta.json`: technique (and version), role session, UTC run window, expected
-  event names, and expected error codes (including the denied attempt).
+- `meta.json`: technique (and version, null for the manual attempt), role,
+  session, inclusive UTC collection window, record count, expected key events
+  with phase, event name, error code and event time, and the plan 7.4
+  Logging tampering rule these fixtures feed. A null expected `errorCode`
+  means the record has no error code. Setup and cleanup events provide context;
+  listing an event in metadata does not assert that it should trigger the rule.
 
-The host runs Stratus Red Team v2.38.2 technique
+Both cases use the collection window `2026-12-10T22:25:00Z` through
+`2026-12-10T22:26:00Z`. The metadata consistency test checks counts, expected
+events, role/session membership and the window against the records.
+See [Spike 2](../../../../docs/spikes.md#spike-2-stratus-tampering-and-scp-denied-attempts-in-cloudtrail-issue-13)
+for the observed lifecycle and the denied record's attribution limits.
+
+The host ran Stratus Red Team v2.38.2 technique
 `aws.defense-evasion.cloudtrail-stop` in sandbox as `sec-stratus-runner`, with
 session `stratus-aws.defense-evasion.cloudtrail-stop`. A separate `StopLogging`
-attempt targets the organization trail under session `stratus-denied-org-trail`.
+attempt targeted the organization trail under session `stratus-denied-org-trail`.
 
-Produce fixtures with collect → sanitise, from the checkout root:
+The fixtures were produced with collect → sanitise and are grouped by session
+(including matching AssumeRole calls). The mapping remained private. For future
+captures, use the following commands from the checkout root for each case,
+setting `--session-prefix` to its full session name:
 
 ```sh
 uv run --no-sync python tools/capture/collect.py \
   --bucket '<raw-bucket>' --organization-id '<organization-id>' \
   --account-id '<sandbox-account-id>' \
+  --session-prefix '<case-session>' \
   --start '<UTC-start>' --end '<UTC-end>' --out /tmp/stratus-private
 uv run --no-sync python tools/capture/sanitize.py \
   --mapping /tmp/stratus-private/mapping.json \

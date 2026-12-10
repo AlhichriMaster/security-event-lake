@@ -168,3 +168,120 @@ For the plan, section 6.3's MERGE design works as written on this fixture,
 including the midnight-crossing window and replay. Section 7.4's discovery-burst
 rule cannot use `count(DISTINCT) OVER` on the tested engine; it must use the array
 workaround or another formulation. The normaliser timestamp choice remains open.
+
+## Spike 2: Stratus tampering and SCP-denied attempts in CloudTrail (issue #13)
+
+The host's 2026-12-10 run captured successful trail tampering and a denied
+organization-trail stop attempt. Evidence: the sanitised
+[`cloudtrail-stop` fixture](../tests/fixtures/cloudtrail/stratus/cloudtrail-stop/records.json)
+(66 records) and
+[`org-trail-stop-denied` fixture](../tests/fixtures/cloudtrail/stratus/org-trail-stop-denied/records.json)
+(3 records), plus the host's run, delivery and cleanup observations supplied
+with work order 08, round 4. The denied record does **not** establish that an
+SCP caused the denial.
+
+**Setup and execution.** The host used Stratus Red Team v2.38.2 in sandbox,
+with its release tarball SHA256 verified against `checksums.txt`. Both cases
+used `sec-stratus-runner`; the technique session was
+`stratus-aws.defense-evasion.cloudtrail-stop`, and the manual attempt session
+was `stratus-denied-org-trail`. The organization-trail SCP was in place.
+
+`stratus detonate aws.defense-evasion.cloudtrail-stop --cleanup` ran from
+22:25:05 to 22:25:36 UTC (31 seconds). Warm-up used Stratus's own Terraform to
+create a bucket, bucket policy and trail. Terraform's trail creation also
+called `StartLogging`. Detonation stopped that temporary trail at 22:25:27;
+revert restarted it at 22:25:28. Terraform destroy deleted the trail, then
+the bucket: its first `DeleteBucket` failed with `BucketNotEmpty`, and the
+retry succeeded.
+
+At 22:25:45 UTC, the host ran
+`aws cloudtrail stop-logging --name <organization trail ARN>` from sandbox
+under the manual attempt session. The CLI returned `AccessDeniedException`
+with the message quoted below. This was the single denied attempt.
+
+**Events observed.** Times below are UTC on 2026-12-10. “Absent” means that
+the raw record has no `errorCode` field (represented by null in metadata).
+
+| Phase | eventTime (UTC) | eventName | errorCode | readOnly | eventCategory |
+| --- | --- | --- | --- | --- | --- |
+| Warm-up | 22:25:24 | CreateTrail | Absent | false | Management |
+| Terraform create | 22:25:24 | StartLogging | Absent | false | Management |
+| Detonation | 22:25:27 | StopLogging | Absent | false | Management |
+| Revert | 22:25:28 | StartLogging | Absent | false | Management |
+| Destroy | 22:25:35 | DeleteTrail | Absent | false | Management |
+| Destroy, first attempt | 22:25:35 | DeleteBucket | BucketNotEmpty | false | Management |
+| Destroy, retry | 22:25:36 | DeleteBucket | Absent | false | Management |
+| Manual organization-trail attempt | 22:25:45 | StopLogging | AccessDenied | false | Management |
+
+The fixture also includes setup and read calls and the matching STS
+`AssumeRole` records. The observed create-time `StartLogging` and cleanup-time
+`BucketNotEmpty` were normal parts of this technique's lifecycle; neither is
+evidence of tampering by itself. This is an observation from the run, not a
+decision about the final rule logic.
+
+**Denied record and implications for plan 7.4.** The relevant fields are:
+
+```json
+{
+  "eventSource": "cloudtrail.amazonaws.com",
+  "eventName": "StopLogging",
+  "eventTime": "2026-12-10T22:25:45Z",
+  "errorCode": "AccessDenied",
+  "errorMessage": "Access Denied: You do not have permission to operate on this resource",
+  "requestParameters": null,
+  "readOnly": false,
+  "eventCategory": "Management"
+}
+```
+
+The Logging tampering rule must match on `eventName` plus `errorCode` to
+retain denied attempts as well as successful calls. It cannot require
+`requestParameters` or rely on it to identify the target trail: this record
+does not contain the target. The host's command establishes that it targeted
+the organization trail.
+
+The message does not mention a service control policy. CloudTrail also
+refuses member-account changes to an organization trail, so SCP enforcement
+and CloudTrail's organization-trail protection are indistinguishable from
+this record. Preserve the denied outcome without attributing it to a
+specific enforcement layer. Immediately afterwards, the host observed the
+organization trail still had `IsLogging: true` and `StopLoggingTime: null`.
+
+GuardDuty is not enabled yet (planned for week 3), so
+`Stealth:IAMUser/CloudTrailLoggingDisabled` was not observed. This run supplies
+CloudTrail evidence only for that correlation question.
+
+**Delivery latency.** The host collected 69 records for the inclusive
+22:25:00–22:26:00 UTC window from the raw bucket's organization-trail delivery
+for sandbox, filtered to the runner's `stratus-*` sessions and matching
+AssumeRole calls. Collection used delivered gzip log files, not CloudTrail
+event history. Delay was S3 object `LastModified` minus record `eventTime`:
+
+| Minimum | Median | Maximum |
+| ---: | ---: | ---: |
+| 102 s | 253 s | 298 s |
+
+These host-reported measurements describe delivery for this capture. They do
+not measure processing or alert latency, or establish a production latency
+guarantee for plan 9.2. Object keys and per-record delivery evidence remain
+in the private `delivery.json` outside the repository.
+
+**Fixtures.** The host used
+[`tools/capture/collect.py`](../tools/capture/collect.py) →
+[`tools/capture/sanitize.py`](../tools/capture/sanitize.py) with a private
+mapping file that is never committed. The unmodified records remain outside
+the repository. The two case directories under
+[`tests/fixtures/cloudtrail/stratus/`](../tests/fixtures/cloudtrail/stratus/README.md)
+each contain `records.json` and `meta.json` with technique/version, role,
+session, collection window, record count, expected key events and the
+Logging tampering rule reference. The README documents the fake identities;
+offline tests check fixture privacy and metadata consistency. The existing
+sanitised records were left unchanged in this round.
+
+**Cost, duration and leftovers.** The host described cost as negligible:
+a temporary trail for about 30 seconds and a few S3/CloudTrail API calls;
+no Athena was used. No billed amount was measured. The Stratus command took
+31 seconds; the manual denied call occurred nine seconds after it completed.
+After cleanup, the host found no Stratus trails or buckets left in sandbox,
+and the technique status was `COLD`. The organization trail remained logging
+after the denied attempt, as noted above.
