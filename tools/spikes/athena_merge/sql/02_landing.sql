@@ -5,7 +5,8 @@ CREATE EXTERNAL TABLE ${database}.landing (
   src_ip string,
   operation string,
   outcome string,
-  `_source_file` string
+  `_source_file` string,
+  event_time_us bigint
 )
 PARTITIONED BY (arrival_date string, arrival_hour string)
 STORED AS PARQUET

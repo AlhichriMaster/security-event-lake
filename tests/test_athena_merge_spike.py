@@ -18,6 +18,8 @@ ACCOUNT = "123456" + "789012"
 
 
 def io_plan():
+    # Shape from https://trino.io/docs/current/sql/explain.html#explain-type-io,
+    # with the engine-v3 constraint wrapper specified in fix request F1.
     def interval(low, high, bound="EXACTLY"):
         return {"low": {"value": low, "bound": "EXACTLY"}, "high": {"value": high, "bound": bound}}
 
@@ -26,25 +28,29 @@ def io_plan():
             {
                 "table": {
                     "catalog": "awsdatacatalog",
-                    "schema": runner.DATABASE,
-                    "table": "landing",
+                    "schemaTable": {"schema": runner.DATABASE, "table": "landing"},
                 },
-                "columnConstraints": [
-                    {
-                        "columnName": "arrival_date",
-                        "domain": {
-                            "nullsAllowed": False,
-                            "ranges": [interval("2026-01-01", "2026-01-02")],
+                "constraint": {
+                    "none": False,
+                    "columnConstraints": [
+                        {
+                            "columnName": "arrival_date",
+                            "type": "varchar",
+                            "domain": {
+                                "nullsAllowed": False,
+                                "ranges": [interval("2026-01-01", "2026-01-02")],
+                            },
                         },
-                    },
-                    {
-                        "columnName": "arrival_hour",
-                        "domain": {
-                            "nullsAllowed": False,
-                            "ranges": [interval("00", "02", "BELOW"), interval("22", "23")],
+                        {
+                            "columnName": "arrival_hour",
+                            "type": "varchar",
+                            "domain": {
+                                "nullsAllowed": False,
+                                "ranges": [interval("00", "02", "BELOW"), interval("22", "23")],
+                            },
                         },
-                    },
-                ],
+                    ],
+                },
             }
         ],
     }
@@ -68,7 +74,7 @@ def test_deterministic_parquet_and_expectations(tmp_path):
     for path in files:
         table = pq.ParquetFile(path).read()
         assert table.schema.field("event_time").type == pa.timestamp("us")
-        assert table.column_names == [*fixtures.COLUMNS, "_source_file"]
+        assert table.column_names == [*fixtures.COLUMNS, "_source_file", "event_time_us"]
     assert expected["initial_count"] == 12
     assert expected["final_count"] == 13
     assert expected["new_keys"] == ["k"]
@@ -182,7 +188,7 @@ def test_explain_requires_actual_bounded_partition_domains():
     assert not runner.partition_constraint(
         [["arrival_date = '2026-01-02' AND arrival_hour < '02'"]]
     )
-    constraints = plan["inputTableColumnInfos"][0]["columnConstraints"]
+    constraints = plan["inputTableColumnInfos"][0]["constraint"]["columnConstraints"]
     constraints[1]["domain"]["ranges"][0]["high"]["value"] = "03"
     assert not runner.partition_constraint([[json.dumps(plan)]])
     constraints.pop()
@@ -191,7 +197,9 @@ def test_explain_requires_actual_bounded_partition_domains():
 
 def test_explain_open_ended_hour_ranges():
     plan = io_plan()
-    ranges = plan["inputTableColumnInfos"][0]["columnConstraints"][1]["domain"]["ranges"]
+    ranges = plan["inputTableColumnInfos"][0]["constraint"]["columnConstraints"][1]["domain"][
+        "ranges"
+    ]
     ranges[0]["low"] = {"bound": "ABOVE"}
     ranges[1]["high"] = {"bound": "BELOW"}
     assert runner.partition_constraint([[json.dumps(plan)]])
@@ -219,6 +227,7 @@ class FakeAWS:
         self.database_exists = False
         self.variant_error = None
         self.precision_values = {}
+        self.explain_plan = io_plan()
 
     def __call__(self, command, **kwargs):
         assert kwargs.get("capture_output") and kwargs.get("text")
@@ -289,7 +298,7 @@ class FakeAWS:
 
     def rows(self, sql):
         if sql.startswith("EXPLAIN"):
-            return [[json.dumps(io_plan())]]
+            return [[json.dumps(self.explain_plan)]]
         if self.expected is None:
             return []
         expected = self.expected
@@ -299,7 +308,7 @@ class FakeAWS:
             return self.precision_values.get(table, expected["precision_rows"])
         if sql.startswith("SELECT count(*)"):
             return [[str(expected[f"{phase}_count"])]]
-        if sql.startswith("SELECT event_uid, date_format"):
+        if sql.startswith("SELECT event_uid, substr(date_format"):
             return [] if self.bad_snapshot else expected[f"{phase}_snapshot"]
         if sql.startswith("SELECT sum"):
             return expected["scan_window" if "WHERE" in sql else "scan_all"]
@@ -326,6 +335,7 @@ def test_mocked_full_run_and_command_contract(tmp_path, monkeypatch, distinct_er
     assert report["passed"]
     steps = {step["name"]: step for step in report["steps"]}
     assert steps["partition_pruning"]["passed"]
+    assert steps["explain_window"]["rows"] == [[json.dumps(fake.explain_plan)]]
     assert steps["distinct_native"]["accepted"] == (distinct_error is None)
     assert steps["distinct_array"]["passed"]
     assert report["window_predicates"]["initial"] == runner.window_predicate(
@@ -466,7 +476,7 @@ def test_cleanup_attempts_all_drops_and_only_deletes_spike(tmp_path, monkeypatch
         )
         == 0
     )
-    assert len(fake.queries) == 5
+    assert len(fake.queries) == 6
     assert all("IF EXISTS" in sql for sql in fake.queries.values())
     assert fake.calls[-1] == [
         "aws",
@@ -490,7 +500,7 @@ def test_failed_cleanup_preserves_metadata_for_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", fake)
     output = tmp_path / "cleanup.json"
     assert runner.main(["cleanup", "--bucket", BUCKET, "--out", str(output)]) == 1
-    assert len(fake.queries) == 5
+    assert len(fake.queries) == 6
     assert not any("rm" in call for call in fake.calls)
     assert json.loads(output.read_text())["steps"][-1]["state"] == "BLOCKED"
 
@@ -510,7 +520,7 @@ def test_cleanup_with_absent_database_still_deletes_orphans(tmp_path, monkeypatc
     assert runner.main(["cleanup", "--bucket", BUCKET, "--out", str(output)]) == 0
     assert "rm" in fake.calls[-1]
     steps = json.loads(output.read_text())["steps"]
-    assert all(step["expected_failure"] for step in steps[1:6])
+    assert all(step["expected_failure"] for step in steps[1:7])
 
 
 def test_cli_error_redacts_locations_and_account_numbers(tmp_path, monkeypatch):
@@ -723,13 +733,13 @@ def test_precision_variant_records_acceptance_or_rejection(tmp_path, monkeypatch
         )
 
 
-@pytest.mark.parametrize("table", ["landing", "target", "landing_us", "target_us"])
-def test_precision_loss_is_observed_without_weakening_baseline_checks(tmp_path, monkeypatch, table):
+@pytest.mark.parametrize("table", ["landing", "target", "landing_us", "target_us", "target_epoch"])
+def test_precision_loss_is_observed_separately_from_q1_snapshots(tmp_path, monkeypatch, table):
     fake = FakeAWS(fixtures.generate(tmp_path / "fixtures"))
     fake.precision_values[table] = [["2026-01-01 23:45:00.123000"]]
     monkeypatch.setattr(subprocess, "run", fake)
     output = tmp_path / "result.json"
-    variant = table.endswith("_us")
+    variant = table not in {"landing", "target"}
     assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == (0 if variant else 1)
     report = json.loads(output.read_text())
     observed = report["mapping"]["precision_observations"][table]
@@ -738,7 +748,11 @@ def test_precision_loss_is_observed_without_weakening_baseline_checks(tmp_path, 
     steps = {step["name"]: step for step in report["steps"]}
     assert steps[f"precision_{table}"]["passed"] == variant
     assert steps["snapshot_initial"]["expected"] == fake.expected["initial_snapshot"]
+    assert all(steps[f"snapshot_{phase}"]["passed"] for phase in ("initial", "replay", "late"))
     assert steps["threshold_crossings"]["passed"]
+    for mapping in report["mapping"]["variants"].values():
+        if mapping["target"] == table:
+            assert mapping["observation"] == observed
 
 
 def test_variant_transport_failure_is_not_an_engine_observation(tmp_path, monkeypatch):
@@ -750,3 +764,134 @@ def test_variant_transport_failure_is_not_an_engine_observation(tmp_path, monkey
     assert not step["passed"]
     assert not step["expected_failure"]
     assert step["state"] == "PENDING"
+
+
+@pytest.mark.parametrize("change", ["excluded_included", "included_excluded", "none", "unknown"])
+def test_nested_explain_rejects_incorrect_domains_and_preserves_rows(tmp_path, monkeypatch, change):
+    fake = FakeAWS(fixtures.generate(tmp_path / "fixtures"))
+    constraint = fake.explain_plan["inputTableColumnInfos"][0]["constraint"]
+    ranges = constraint["columnConstraints"][1]["domain"]["ranges"]
+    if change == "excluded_included":
+        ranges[0]["high"]["value"] = "03"  # Wrongly admits excluded hour 02.
+    elif change == "included_excluded":
+        ranges[0]["high"]["value"] = "01"  # Wrongly omits included hour 01.
+    elif change == "none":
+        constraint["none"] = True
+    else:
+        del constraint["none"]
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "result.json"
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 1
+    steps = {step["name"]: step for step in json.loads(output.read_text())["steps"]}
+    assert not steps["partition_pruning"]["passed"]
+    assert steps["explain_window"]["rows"] == [[json.dumps(fake.explain_plan)]]
+
+
+def test_flat_explain_compatibility():
+    plan = io_plan()
+    table = plan["inputTableColumnInfos"][0]
+    table["table"] = table["table"]["schemaTable"]
+    table["columnConstraints"] = table.pop("constraint")["columnConstraints"]
+    assert runner.partition_constraint([[json.dumps(plan)]])
+
+
+def test_q1_snapshots_truncate_only_event_time_and_precision_probe_remains_exact(tmp_path):
+    expected = fixtures.generate(tmp_path)
+    row = fixtures.event("m", 45)
+    row.update(event_time=row["event_time"].replace(microsecond=123456), _source_file="example")
+    staged = {"m": "2026-01-02 02:00:00.654321"}
+    preserved = fixtures.snapshot([row], staged)
+    row["event_time"] = row["event_time"].replace(microsecond=123000)
+    assert fixtures.snapshot([row], staged) == preserved
+    assert preserved[0][1] == "2026-01-01 23:45:00.123"
+    assert preserved[0][-1] == staged["m"]
+    assert next(row for row in expected["initial_snapshot"] if row[0] == "m")[1] == preserved[0][1]
+    assert expected["precision_rows"] == [["2026-01-01 23:45:00.123456"]]
+    sql = runner.render_sql("05_snapshot.sql", {"database": runner.DATABASE})
+    assert "substr(date_format(event_time, '%Y-%m-%d %H:%i:%s.%f'), 1, 23)" in sql
+    assert "date_format(\"_staged_at\", '%Y-%m-%d %H:%i:%s.%f')" in sql
+    probe = runner.render_sql(
+        "17_precision.sql",
+        {
+            "database": runner.DATABASE,
+            "precision_table": "target",
+            "precision_uid": "m",
+            "precision_predicate": "TRUE",
+        },
+    )
+    assert "substr" not in probe
+
+
+def test_epoch_fixture_and_merge_bypass_hive_timestamp_precision(tmp_path):
+    fixtures.generate(tmp_path)
+    rows = [
+        row
+        for path in (tmp_path / "initial").rglob("*.parquet")
+        for row in pq.ParquetFile(path).read().to_pylist()
+    ]
+    # 2026-01-01 00:00 UTC epoch seconds plus 23h45m and 123456 microseconds.
+    assert next(row for row in rows if row["event_uid"] == "m")["event_time_us"] == (
+        (1767225600 + 23 * 3600 + 45 * 60) * 1_000_000 + 123456
+    )
+    for path in tmp_path.rglob("*.parquet"):
+        assert pq.ParquetFile(path).schema_arrow.field("event_time_us").type == pa.int64()
+    sql = runner.render_sql(
+        "19_merge_epoch.sql",
+        {
+            "database": runner.DATABASE,
+            **fixtures.INITIAL_WINDOW,
+            "staged_at": fixtures.INITIAL_STAGE,
+        },
+    )
+    assert "from_unixtime_nanos(source.event_time_us * BIGINT '1000')" in sql
+    assert "AT TIME ZONE 'UTC' AS timestamp(6)" in sql
+    assert "source.event_time," not in sql
+    assert "SELECT *" not in sql
+    assert "row_number() OVER (PARTITION BY event_uid" in sql
+
+
+@pytest.mark.parametrize(
+    "failed_sql", [None, "CREATE TABLE sec_live_spike.target_epoch", "from_unixtime_nanos"]
+)
+def test_epoch_variant_runs_after_hive_rejection_and_reports_outcome(
+    tmp_path, monkeypatch, failed_sql
+):
+    fake = FakeAWS(fixtures.generate(tmp_path / "fixtures"))
+    fake.variant_error = "ParseException: timestamp(6) not supported"
+    fake.fail_sql = failed_sql
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "result.json"
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 0
+    report = json.loads(output.read_text())
+    mapping = report["mapping"]
+    assert set(mapping["variants"]) == {"baseline", "hive_timestamp_6", "epoch_microseconds"}
+    observation = mapping["variants"]["epoch_microseconds"]["observation"]
+    if failed_sql:
+        assert observation["state"] == "FAILED"
+        assert observation["preserves_microseconds"] is None
+        assert "epoch_microseconds" not in mapping["microsecond_preserving_variants"]
+    else:
+        assert observation["preserves_microseconds"] is True
+        assert observation["rows"] == fake.expected["precision_rows"]
+        assert "epoch_microseconds" in mapping["microsecond_preserving_variants"]
+    steps = {step["name"]: step for step in report["steps"]}
+    assert steps["snapshot_initial"]["passed"]
+    assert steps["snapshot_replay"]["passed"]
+    assert steps["snapshot_late"]["passed"]
+
+
+def test_mapping_reports_when_no_variant_demonstrates_microseconds(tmp_path, monkeypatch):
+    fake = FakeAWS(fixtures.generate(tmp_path / "fixtures"))
+    fake.precision_values = {
+        table: [["2026-01-01 23:45:00.123000"]]
+        for table in ("landing", "target", "landing_us", "target_us", "target_epoch")
+    }
+    monkeypatch.setattr(subprocess, "run", fake)
+    output = tmp_path / "result.json"
+    assert runner.main(["run", "--bucket", BUCKET, "--out", str(output)]) == 1
+    mapping = json.loads(output.read_text())["mapping"]
+    assert mapping["microsecond_preserving_variants"] == []
+    assert all(
+        variant["observation"]["preserves_microseconds"] is False
+        for variant in mapping["variants"].values()
+    )

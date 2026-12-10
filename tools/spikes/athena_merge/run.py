@@ -99,15 +99,19 @@ def partition_constraint(rows, database=DATABASE):
     try:
         plan = json.loads("\n".join(row[0] for row in rows))
         tables = plan["inputTableColumnInfos"]
-        landing = [
-            item
-            for item in tables
-            if item["table"]["schema"] == database and item["table"]["table"] == "landing"
-        ]
+        landing = []
+        for item in tables:
+            table = item["table"]
+            table = table.get("schemaTable", table)
+            if table["schema"] == database and table["table"] == "landing":
+                landing.append(item)
         if len(landing) != 1:
             return False
+        constraint = landing[0].get("constraint", landing[0])
+        if "constraint" in landing[0] and constraint["none"] is not False:
+            return False
         constraints = {
-            item["columnName"]: item["domain"] for item in landing[0]["columnConstraints"]
+            item["columnName"]: item["domain"] for item in constraint["columnConstraints"]
         }
 
         def includes(domain, value):
@@ -144,7 +148,7 @@ def partition_constraint(rows, database=DATABASE):
             if includes(constraints["arrival_hour"], f"{hour:02}")
         ]
         return dates == ["2026-01-01", "2026-01-02"] and hours == ["00", "01", "22", "23"]
-    except (KeyError, TypeError, ValueError, IndexError):
+    except (AttributeError, KeyError, TypeError, ValueError, IndexError):
         return False
 
 
@@ -168,9 +172,26 @@ class Harness:
                 "landing_ddl": "timestamp",
                 "target_ddl": "timestamp; INSERT casts timestamp(6)",
                 "variant_landing_ddl": "timestamp(6) over the same Parquet files",
+                "q1_snapshot_precision": "event_time truncated to milliseconds; _staged_at exact",
+                "variants": {
+                    "baseline": {
+                        "conversion": "Hive timestamp -> CAST timestamp(6)",
+                        "target": "target",
+                    },
+                    "hive_timestamp_6": {
+                        "conversion": "Hive timestamp(6) -> CAST timestamp(6)",
+                        "target": "target_us",
+                    },
+                    "epoch_microseconds": {
+                        "conversion": "Parquet int64 / Hive bigint event_time_us -> "
+                        "from_unixtime_nanos(event_time_us * 1000) AT TIME ZONE 'UTC' "
+                        "-> CAST timestamp(6)",
+                        "target": "target_epoch",
+                    },
+                },
                 "precision_observations": {
                     table: {"state": "NOT_RUN", "rows": [], "preserves_microseconds": None}
-                    for table in ("landing", "target", "landing_us", "target_us")
+                    for table in ("landing", "target", "landing_us", "target_us", "target_epoch")
                 },
                 "precision_scope": "Not observed yet; no precision preservation assumed",
                 "selected_mapping": "Baseline Hive timestamp -> CAST timestamp(6)",
@@ -187,6 +208,14 @@ class Harness:
         }
 
     def save(self):
+        mapping = self.report["mapping"]
+        for variant in mapping["variants"].values():
+            variant["observation"] = mapping["precision_observations"][variant["target"]].copy()
+        mapping["microsecond_preserving_variants"] = [
+            name
+            for name, variant in mapping["variants"].items()
+            if variant["observation"]["preserves_microseconds"] is True
+        ]
         self.report["passed"] = bool(self.report["steps"]) and all(
             step["passed"] for step in self.report["steps"]
         )
@@ -384,7 +413,8 @@ class Harness:
         self.report["mapping"]["precision_scope"] = (
             "Observed values are recorded per table for the isolated .123456 fixture; "
             "unqueried or rejected mappings have no precision conclusion. "
-            "Baseline snapshots remain exact to microseconds; no fallback is selected."
+            "Q1 event_time snapshots truncate to milliseconds; precision probes stay exact. "
+            "No fallback is selected automatically."
         )
         self.save()
         return step
@@ -417,6 +447,24 @@ class Harness:
         else:
             observations["target_us"].update(state=merge["state"], error=merge["error"])
             self.save()
+
+    def epoch_variant(self, expected):
+        for name, filename, values in (
+            ("create_target_epoch", "18_target_epoch.sql", None),
+            (
+                "merge_epoch",
+                "19_merge_epoch.sql",
+                expected["initial_window"] | {"staged_at": expected["initial_stage"]},
+            ),
+        ):
+            step = self.query(name, filename, values, variant_probe=True)
+            if step["state"] != "SUCCEEDED" or not step["passed"]:
+                self.report["mapping"]["precision_observations"]["target_epoch"].update(
+                    state=step["state"], error=step["error"]
+                )
+                self.save()
+                return
+        self.precision("target_epoch", expected, variant=True)
 
     def transfer(self, name, *args):
         step = self.new_step(name, expected="AWS CLI exit 0")
@@ -503,6 +551,7 @@ class Harness:
                 return
             self.precision("landing", expected)
             self.precision_variant(expected)
+            self.epoch_variant(expected)
             initial = expected["initial_window"] | {"staged_at": expected["initial_stage"]}
             # Byte-identical SQL for the replay; snapshot includes _staged_at and _source_file.
             for phase in ("initial", "replay"):
@@ -576,6 +625,7 @@ class Harness:
             return
         drops = []
         for name, filename in [
+            ("drop_target_epoch", "87_drop_target_epoch.sql"),
             ("drop_target_us", "88_drop_target_us.sql"),
             ("drop_landing_us", "89_drop_landing_us.sql"),
             ("drop_target", "90_drop_target.sql"),

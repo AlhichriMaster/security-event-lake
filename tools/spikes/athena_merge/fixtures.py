@@ -89,7 +89,7 @@ def snapshot(rows, staged):
     return [
         [
             *(
-                row[key].isoformat(" ", timespec="microseconds")
+                row[key].isoformat(" ", timespec="milliseconds")
                 if key == "event_time"
                 else row[key]
                 for key in COLUMNS
@@ -109,7 +109,7 @@ def generate(root):
     root = Path(root)
     schema = pa.schema(
         [(key, pa.timestamp("us") if key == "event_time" else pa.string()) for key in COLUMNS]
-        + [("_source_file", pa.string())]
+        + [("_source_file", pa.string()), ("event_time_us", pa.int64())]
     )
     a = event("a", 0)
     b = event("b", 0, operation="ListRoles")
@@ -143,7 +143,15 @@ def generate(root):
     for phase, date, hour, label, rows in files:
         digest = hashlib.sha256(label.encode()).hexdigest()
         relative = f"activity/arrival_date={date}/arrival_hour={hour}/{digest}.parquet"
-        rows = [dict(row, _source_file=relative) for row in rows]
+        rows = [
+            dict(
+                row,
+                _source_file=relative,
+                event_time_us=(row["event_time"] - datetime(1970, 1, 1))
+                // timedelta(microseconds=1),
+            )
+            for row in rows
+        ]
         path = root / phase / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.Table.from_pylist(rows, schema=schema), path, coerce_timestamps="us")

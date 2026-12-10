@@ -40,7 +40,9 @@ a concurrency lock; the harness does not adopt existing tables or recover in pla
 
 Athena DDL creates `sec_live_spike`, external table `landing`, and Iceberg table
 `target`. The precision variant also attempts external table `landing_us` over
-the same files and Iceberg table `target_us`. All fixture and Iceberg objects live
+the same files and Iceberg table `target_us`. An independent epoch-microseconds
+variant creates Iceberg table `target_epoch` using the baseline landing table.
+All fixture and Iceberg objects live
 under these paths:
 
 ```text
@@ -48,6 +50,7 @@ s3://<platform-bucket>/spike/athena-merge/landing/activity/
   arrival_date=YYYY-MM-DD/arrival_hour=HH/<sha256>.parquet
 s3://<platform-bucket>/spike/athena-merge/warehouse/activity/
 s3://<platform-bucket>/spike/athena-merge/warehouse/precision/
+s3://<platform-bucket>/spike/athena-merge/warehouse/precision-epoch/
 ```
 
 Uploads rely on the bucket's default SSE-KMS configuration; there are no SSE CLI
@@ -65,7 +68,8 @@ location, and the lake KMS key. No policies are changed.
 2. Merge the half-open arrival window `[2026-01-01 22, 2026-01-02 02)`. The inner
    `row_number()` chooses the lexically first `_source_file` per `event_uid`;
    duplicate payloads within each file are identical. Check all columns and the
-   count of 12 target rows, then replay byte-identical MERGE SQL and repeat both
+   count of 12 target rows (`event_time` truncated to milliseconds; other columns
+   exact), then replay byte-identical MERGE SQL and repeat both
    checks. The initial `_staged_at` is fixed at `2026-01-02 02:00:00`.
 3. Scan `sum(length(event_uid))` over that window and over all initial hours.
    Reading a data column avoids a metadata-only count. Both scalar results are
@@ -77,6 +81,11 @@ location, and the lake KMS key. No policies are changed.
    sum and MERGE snapshot checks additionally test exclusion of the incorrect
    date/hour pairings. Unknown EXPLAIN formats fail the check and
    retain the raw rows for review; text merely mentioning a predicate is not proof.
+   The parser reads `table.schemaTable` and `constraint.columnConstraints` from
+   engine-v3 IoPlan JSON; `constraint.none = true` fails. It also accepts the older
+   flat shape. The test fixture follows the schema table and domain layout in
+   [Trino’s EXPLAIN IO example](https://trino.io/docs/current/sql/explain.html#explain-type-io),
+   with the engine-v3 constraint wrapper supplied in fix request F1.
 4. Upload the withheld eighth file into new arrival hour `2026-01-02/02`, containing
    repeated old keys and duplicate copies of new key `k`. Merge `[02,03)` and
    compare the full 13-row snapshot: all previous values stay unchanged and only
@@ -116,16 +125,18 @@ Parquet `event_time` is `timestamp[us]` without a timezone, representing UTC.
 Landing DDL uses Hive `timestamp`. Iceberg CREATE TABLE also uses the Hive DDL
 spelling `timestamp` (Iceberg's microsecond timestamp representation), while the
 MERGE explicitly casts `event_time` and `_staged_at` to DML `timestamp(6)`.
-Snapshots format both timestamps with six fractional digits for exact comparison.
+Q1 snapshots truncate formatted `event_time` to three fractional digits (milliseconds);
+`_staged_at` stays exact at six digits. This explicitly separates merge contents and
+idempotence from the dedicated microsecond precision checks, as requested in F2.
 Row `m` has `event_time = 2026-01-01 23:45:00.123456`, its own principal, and its own
 IP (`192.0.2.3`), so it does not alter other groups' window expectations.
 
 After upload, `17_precision.sql` selects
 `date_format(event_time, '%Y-%m-%d %H:%i:%s.%f')` for `m` from `landing` within the
 initial arrival window. It selects the same value from `target` after the first
-MERGE. Both steps require the independently generated `.123456` value, and all
-baseline snapshots still compare exactly to microseconds. Precision loss fails
-the baseline checks; expectations are never rounded to match observed truncation.
+MERGE. Both dedicated steps still require the independently generated `.123456`
+value. Precision loss fails these baseline precision checks, but cannot by itself
+fail Q1 snapshots. Neither probe nor its expectation is rounded.
 
 Before the baseline MERGE, an independent variant attempts `14_landing_us.sql`,
 which declares Hive `timestamp(6)` over the same projected Parquet files. If DDL
@@ -138,11 +149,25 @@ timeouts and cancellations still fail the harness. Dependent variant work is
 skipped after a rejection, and cleanup includes both variant tables even after
 partial setup. The baseline mapping is never automatically replaced.
 
+A second independent variant uses `18_target_epoch.sql` and `19_merge_epoch.sql`.
+The fixture and baseline landing schema add only `event_time_us` (Parquet int64 /
+Hive bigint), computed as integer microseconds since the UTC epoch without floating
+point. This is the schema extension authorized by F2. Its MERGE reads that integer
+instead of the Hive timestamp and converts it with
+`CAST(from_unixtime_nanos(event_time_us * BIGINT '1000') AT TIME ZONE 'UTC' AS timestamp(6))`.
+Trino documents [the nanosecond conversion](https://trino.io/docs/current/functions/datetime.html#from_unixtime_nanos);
+the host experiment determines Athena support and Iceberg write precision. This
+variant runs even if the Hive `timestamp(6)` variant fails. Its target receives
+the same exact `.123456` probe. Engine rejection and observed precision loss are
+recorded, allowed outcomes; transport errors still fail the run.
+
 The results' `mapping.precision_observations` records actual formatted values,
-comparison outcomes, errors, or an explicit unobserved state for each variant.
-No claim that microseconds survive is made before a successful comparison. If
-neither mapping preserves them, that is a reported experiment result for the
-host to review; this round does not assume another conversion will work.
+comparison outcomes, errors, or an explicit unobserved state for each table.
+`mapping.variants` lists all three conversions and each target's observation;
+`mapping.microsecond_preserving_variants` lists only mappings whose target probe
+matched exactly (an empty list means none was demonstrated). The report records
+the Q1 precision choice in `mapping.q1_snapshot_precision`. No mapping is selected
+automatically and no preservation is assumed before an exact comparison.
 
 Partition columns are strings, projected as date `yyyy-MM-dd` over
 `2026-01-01,2026-01-02` and integer hour `0,23` with `digits=2`. Predicates compare
@@ -199,8 +224,8 @@ uv run --no-sync python tools/spikes/athena_merge/run.py cleanup \
 
 `--out` is required for both `run` and `cleanup`; neither command defaults to
 writing a report in the checkout. No fixtures or prior report are required.
-Cleanup attempts all five `DROP ... IF EXISTS` statements
-(variant target and landing, baseline target and landing, then database), tolerates a missing database, then recursively
+Cleanup attempts all six `DROP ... IF EXISTS` statements
+(epoch target, Hive variant target and landing, baseline target and landing, then database), tolerates a missing database, then recursively
 deletes **only** `spike/athena-merge/` including abandoned Iceberg objects.
 The trailing slash keeps the deletion scoped to that prefix. It is repeatable
 after a partial run or a partially completed cleanup. If any metadata drop fails
