@@ -21,7 +21,12 @@ def event(seconds=0, operation="ConsoleLogin", outcome="Failure", user="alice", 
         "eventName": operation,
         "eventSource": "signin.amazonaws.com",
         "sourceIPAddress": "192.0.2.1",
-        "userIdentity": {"type": "IAMUser", "userName": user, "accountId": "111111111111"},
+        "userIdentity": {
+            "type": "IAMUser",
+            "userName": user,
+            "accountId": "111111111111",
+            "arn": "arn:aws:iam::" + "1" * 12 + f":user/{user}",
+        },
         "responseElements": {"ConsoleLogin": outcome},
     }
     result.update(fields)
@@ -66,14 +71,18 @@ def test_brute_crossings_and_later_success(tmp_path):
                 "count": 10,
                 "success_within_30_minutes": True,
                 "success_time": "2026-01-01T00:30:09Z",
+                "success_same_timestamp_count": 0,
             },
             {
                 "time": "2026-01-01T01:00:09Z",
                 "count": 10,
                 "success_within_30_minutes": False,
                 "success_time": None,
+                "success_same_timestamp_count": 0,
             },
         ]
+        assert not result["success_same_timestamp"]
+        assert result["success_same_timestamp_count"] == 0
         assert [entry["window_count"] for entry in result["threshold_counts"].values()] == [2, 2, 1]
 
 
@@ -106,8 +115,135 @@ def test_range_peers_do_not_manufacture_intermediate_counts(tmp_path):
     assert len(result["crossings"]) == 1
     assert result["crossings"][0]["count"] == 11
     assert not result["crossings"][0]["success_within_30_minutes"]
+    assert result["success_same_timestamp"]
+    assert result["success_same_timestamp_count"] == 1
+    assert result["crossings"][0]["success_same_timestamp_count"] == 1
     assert result["threshold_counts"]["threshold_exact"]["window_count"] == 0
     assert result["threshold_counts"]["threshold_plus_1"]["window_count"] == 1
+
+
+def test_brute_same_timestamp_successes_are_separate_from_later_success(tmp_path):
+    records = [event(i) for i in range(10)]
+    records += [event(9, outcome="Success") for _ in range(2)]
+    records += [event(9, outcome="Success", user="bob", sourceIPAddress="192.0.2.2")]
+    records += [event(10, outcome="Success")]
+    facts = rule(tmp_path, records, "brute_force_burst")
+    for group in ("by_ip", "by_user"):
+        result = facts[group][0]
+        crossing = result["crossings"][0]
+        assert result["success_same_timestamp"]
+        assert result["success_same_timestamp_count"] == 2
+        assert crossing["success_same_timestamp_count"] == 2
+        assert crossing["success_within_30_minutes"]
+        assert crossing["success_time"] == "2026-01-01T00:00:10Z"
+        assert not facts[group][1]["success_same_timestamp"]
+
+
+@pytest.mark.parametrize("with_issuer", [False, True])
+def test_role_sessions_share_one_principal_across_rules(tmp_path, with_issuer):
+    records = []
+    for session in range(2):
+        identity = {
+            "type": "AssumedRole",
+            "arn": "arn:aws:sts::" + "1" * 12 + f":assumed-role/example/session{session}",
+            "principalId": f"role:session{session}",
+        }
+        if with_issuer:
+            identity["sessionContext"] = {
+                "sessionIssuer": {"arn": "arn:aws:iam::" + "1" * 12 + ":role/example"}
+            }
+        records += [
+            event(session * 15 + i, f"ListThing{session * 15 + i}", userIdentity=identity)
+            for i in range(15)
+        ]
+        records.append(event(30 + session, outcome="Success", userIdentity=identity))
+    facts = analyse(tmp_path, records)["rules"]
+    discovery = facts["discovery_burst"]
+    assert len(discovery["principals"]) == 1
+    assert discovery["principals"][0]["label"] == "AssumedRole:1"
+    assert discovery["principals"][0]["distinct_operations"]["max_count"] == 30
+    assert discovery["principals"][0]["distinct_operations"]["meets_threshold"]
+    assert discovery["meets_threshold"]
+    unusual = facts["unusual_api_call"]["principals"]
+    assert len(unusual) == 1
+    assert unusual[0]["label"] == "AssumedRole:1"
+    assert unusual[0]["distinct_operation_count"] == 31
+    travel = facts["impossible_travel"]["principals"]
+    assert len(travel) == 1
+    assert travel[0]["label"] == "AssumedRole:1"
+    assert travel[0]["successful_logins"] == 2
+
+
+def test_principal_key_precedence_and_missing_identity():
+    assert (
+        inventory.principal_key(
+            {
+                "type": "AssumedRole",
+                "arn": "fallback/session",
+                "sessionContext": {"sessionIssuer": {"arn": "issuer"}},
+            },
+            "account",
+        )
+        == "issuer"
+    )
+    assert inventory.principal_key({"type": "AssumedRole", "arn": "role/session"}, "") == "role"
+    for kind in ("IAMUser", "FederatedUser", "AWSService"):
+        assert (
+            inventory.principal_key(
+                {"type": kind, "arn": "identity", "principalId": "other"}, "account"
+            )
+            == "identity"
+        )
+    assert inventory.principal_key({"type": "AWSService", "principalId": "service"}, "") == (
+        "service"
+    )
+    for kind in ("IAMUser", "AssumedRole", "Unknown"):
+        assert (
+            inventory.principal_key(
+                {"type": kind, "userName": "user", "accessKeyId": "key"}, "account"
+            )
+            is None
+        )
+    assert inventory.principal_key({"type": "Root", "arn": "ignored"}, "account") == (
+        "root",
+        "account",
+    )
+    assert inventory.principal_key({"type": "Root", "arn": "ignored"}, "") is None
+
+
+def test_root_principals_use_account_instead_of_arn(tmp_path):
+    records = [
+        event(
+            i,
+            "GetItem",
+            userIdentity={"type": "Root", "accountId": account, "arn": arn},
+        )
+        for i, (account, arn) in enumerate(
+            [("1" * 12, "first"), ("1" * 12, "second"), ("2" * 12, "first")]
+        )
+    ]
+    facts = analyse(tmp_path, records)["rules"]
+    assert [p["label"] for p in facts["discovery_burst"]["principals"]] == ["Root:1", "Root:2"]
+    assert facts["root_account_use"] == {"count": 3, "by_event_name": {"GetItem": 3}}
+
+
+def test_tied_logins_are_ordered_by_event_id_before_labelling(tmp_path):
+    records = [
+        event(0, outcome="Success", eventID="private-event-a"),
+        event(0, outcome="Success", eventID="private-event-b", sourceIPAddress="192.0.2.2"),
+        event(0, outcome="Success", eventID="private-event-c"),
+        event(0, outcome="Success", eventID="private-event-d", user="bob"),
+        event(1, outcome="Success", eventID="private-event-e"),
+    ]
+    expected = analyse(tmp_path, records)
+    assert analyse(tmp_path, [records[i] for i in (3, 1, 4, 2, 0)]) == expected
+    pairs = expected["rules"]["impossible_travel"]["principals"][0]["pairs"]
+    assert [(p["first_ip"], p["last_ip"]) for p in pairs] == [
+        ("ip:1", "ip:2"),
+        ("ip:2", "ip:1"),
+        ("ip:1", "ip:1"),
+    ]
+    assert "private-event" not in json.dumps(expected)
 
 
 @pytest.mark.parametrize("last,expected", [(600, 30), (600.000001, 29)])
@@ -367,6 +503,36 @@ def test_manifest_mismatch_verifies_all_before_analysis_and_preserves_output(tmp
         == 1
     )
     assert out.read_text() == "previous report"
+
+
+@pytest.mark.parametrize("source_type", ["splunk-attack-data", "stratus-capture"])
+def test_report_analyses_the_bytes_hashed_even_if_file_changes(tmp_path, monkeypatch, source_type):
+    monkeypatch.setattr(inventory, "ROOT", tmp_path)
+    data, manifest = make_manifest(tmp_path, [event()])
+    path = data / "sample.json"
+    if source_type == "stratus-capture":
+        path = tmp_path / "tests/fixtures/cloudtrail/stratus/synthetic/records.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps([event()]))
+    expected_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    read_bytes = type(path).read_bytes
+    reads = 0
+
+    def replace_after_read(source):
+        nonlocal reads
+        content = read_bytes(source)
+        if source == path:
+            reads += 1
+            source.write_text("[]")
+        return content
+
+    monkeypatch.setattr(type(path), "read_bytes", replace_after_read)
+    report = inventory.build_report(data, manifest, COMMIT)
+    result = next(source for source in report["sources"] if source["source_type"] == source_type)
+    assert reads == 1
+    assert result["sha256"] == expected_sha
+    assert result["record_count"] == 1
+    assert path.read_text() == "[]"
 
 
 @pytest.mark.parametrize("name", ["../outside.json", "/outside.json", "nested/../../outside.json"])

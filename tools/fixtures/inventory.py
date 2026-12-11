@@ -1,9 +1,12 @@
 """Offline, privacy-preserving facts for the eight fixture-inventory rules.
 
-JSONL is read line by line; JSON arrays and pretty-printed wrappers are decoded
-as documents. Only compact facts needed by the rules survive parsing. Windows
+JSONL is parsed line by line from verified bytes; JSON arrays and pretty-printed
+wrappers are decoded as documents. Records are processed in (eventTime, eventID)
+order before assigning labels by first appearance in that order. Windows
 use event time, inclusive endpoints and complete timestamp peer groups. Crossing
 times compare consecutive observed windows, not an unobserved expiry instant.
+Brute-force success_within_30_minutes requires a strictly later success; successes
+at the crossing timestamp are ambiguous and counted separately for each group.
 This is evidence for the later inventory, not a detector or a GeoIP substitute.
 """
 
@@ -18,6 +21,7 @@ import tempfile
 from bisect import bisect_right
 from collections import Counter, defaultdict, deque
 from datetime import UTC, datetime, timedelta
+from io import StringIO
 from itertools import groupby, pairwise
 from pathlib import Path
 
@@ -115,9 +119,10 @@ def objects(value, stats):
         stats["invalid_records"] += 1
 
 
-def read_records(path, stats):
+def read_records(content, stats):
     """Fall back to line recovery if an attempted whole JSON document is invalid."""
-    with path.open(encoding="utf-8-sig", errors="replace") as handle:
+    document = content.decode("utf-8-sig", errors="replace")
+    with StringIO(document) as handle:
         first = True
         for line in handle:
             if not line.strip():
@@ -126,14 +131,13 @@ def read_records(path, stats):
                 value = json.loads(line)
             except ValueError:
                 if first and line.lstrip().startswith(("{", "[")):
-                    with path.open(encoding="utf-8-sig", errors="replace") as document:
-                        try:
-                            value = json.load(document)
-                        except ValueError:
-                            pass
-                        else:
-                            yield from objects(value, stats)
-                            return
+                    try:
+                        value = json.loads(document)
+                    except ValueError:
+                        pass
+                    else:
+                        yield from objects(value, stats)
+                        return
                 stats["unparseable_lines"] += 1
             else:
                 yield from objects(value, stats)
@@ -189,14 +193,26 @@ def brute_facts(groups):
     for label, outcomes in groups.items():
         facts = window_facts([(t, None) for t in outcomes["failures"]], 300, 10)
         successes = sorted(outcomes["successes"])
+        success_counts = Counter(successes)
+        same_timestamp_count = 0
         for crossing in facts["crossings"]:
             time = timestamp(crossing["time"])
+            crossing["success_same_timestamp_count"] = success_counts[time]
+            same_timestamp_count += success_counts[time]
             index = bisect_right(successes, time)
             following = successes[index] if index < len(successes) else None
             within = following is not None and following <= time + timedelta(minutes=30)
             crossing["success_within_30_minutes"] = within
             crossing["success_time"] = utc(following) if within else None
-        result.append({"label": label, "failure_count": len(outcomes["failures"]), **facts})
+        result.append(
+            {
+                "label": label,
+                "failure_count": len(outcomes["failures"]),
+                "success_same_timestamp": same_timestamp_count > 0,
+                "success_same_timestamp_count": same_timestamp_count,
+                **facts,
+            }
+        )
     return result
 
 
@@ -211,7 +227,31 @@ def is_finding(record):
     )
 
 
-def analyse(path):
+def principal_key(identity, account):
+    """Use the stable identity from plan 6.2, never a role session or access key."""
+    kind = string(identity.get("type"))
+    arn = string(identity.get("arn"))
+    if kind == "AssumedRole":
+        issuer = mapping(mapping(identity.get("sessionContext")).get("sessionIssuer"))
+        return string(issuer.get("arn")) or arn.rpartition("/")[0] or None
+    if kind == "IAMUser":
+        return arn or None
+    if kind == "Root":
+        return ("root", account) if account else None
+    return arn or string(identity.get("principalId")) or None
+
+
+def event_order(record):
+    """Keep event IDs internal; missing/invalid times sort after timed records."""
+    return (
+        timestamp(record.get("eventTime")) or datetime.max.replace(tzinfo=UTC),
+        string(record.get("eventID")),
+    )
+
+
+def analyse(source):
+    """Analyse a path or an immutable buffer already verified against its manifest."""
+    content = source.read_bytes() if isinstance(source, Path) else source
     stats = {
         "unparseable_lines": 0,
         "invalid_records": 0,
@@ -230,7 +270,7 @@ def analyse(path):
     roots = Counter()
     hidden = hidden_failures = unknown_users = unknown_outcomes = 0
     finding_count = call_count = record_count = 0
-    for record in read_records(path, stats):
+    for record in sorted(read_records(content, stats), key=event_order):
         record_count += 1
         if is_finding(record):
             finding_count += 1
@@ -245,15 +285,8 @@ def analyse(path):
         kind = kind if kind in IDENTITY_TYPES else "Unknown"
         account = string(identity.get("accountId")) or string(record.get("recipientAccountId"))
         key = string(identity.get("accessKeyId"))
-        identifier = next(
-            (
-                string(identity.get(field))
-                for field in ("arn", "principalId", "userName")
-                if string(identity.get(field))
-            ),
-            account if kind == "Root" else key,
-        )
-        principal = principals.get((kind, account, identifier), kind) if identifier else None
+        identifier = principal_key(identity, account)
+        principal = principals.get(identifier, kind) if identifier else None
         if principal is None:
             stats["missing_principal_records"] += 1
         source_ip = string(record.get("sourceIPAddress"))
@@ -460,10 +493,11 @@ def manifest_sources(data, manifest):
         if path in seen:
             raise ValueError(f"Duplicate manifest path at line {number}")
         seen.add(path)
-        actual = digest(path)
+        content = path.read_bytes()
+        actual = hashlib.sha256(content).hexdigest()
         if actual != expected.lower():
             raise ValueError(f"SHA256 mismatch at manifest line {number}")
-        sources.append((relative.as_posix(), path, actual))
+        sources.append((relative.as_posix(), content, actual))
     return sorted(sources)
 
 
@@ -471,27 +505,28 @@ def build_report(data, manifest, commit):
     if not re.fullmatch(r"[a-fA-F0-9]{40}", commit):
         raise ValueError("Commit must be a full 40-character hexadecimal SHA")
     sources = []
-    for name, path, sha in manifest_sources(data, manifest):
+    for name, content, sha in manifest_sources(data, manifest):
         sources.append(
             {
                 "path": name,
                 "sha256": sha,
                 "commit": commit.lower(),
                 "source_type": "splunk-attack-data",
-                **analyse(path),
+                **analyse(content),
             }
         )
     for path in sorted((ROOT / "tests/fixtures/cloudtrail/stratus").glob("*/records.json")):
         name = path.relative_to(ROOT).as_posix()
         if PRIVATE.search(name):
             raise ValueError("Stratus path contains private identifiers")
+        content = path.read_bytes()
         sources.append(
             {
                 "path": name,
-                "sha256": digest(path),
+                "sha256": hashlib.sha256(content).hexdigest(),
                 "commit": "repo",
                 "source_type": "stratus-capture",
-                **analyse(path),
+                **analyse(content),
             }
         )
     return {"schema_version": 1, "sources": sources}
