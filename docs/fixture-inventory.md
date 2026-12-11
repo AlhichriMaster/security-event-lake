@@ -66,6 +66,8 @@ scenario totals are authored scenario specifications.
 
 Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not prove distance, speed or ASN exclusions; all cases therefore use synthetic geography. [Plan 7.4](plan.md#74-rules) requires consecutive logins within 24 hours, distance ≥ 500 km and speed > 900 km/h; the analyser checks the same 24-hour pairing limit but cannot verify distance or speed. Unless stated otherwise, pairs use the same principal, successful logins and non-allow-listed ASNs. At a full-day gap, feasible terrestrial distances cannot exceed the speed cutoff, so the boundary is observable only through the pairs view in the DuckDB layer.
 
+**Week-3 rule requirement:** the impossible-travel rule SQL must expose a named consecutive-pairs view or CTE that fixtures can query, after applying the 24-hour pairing limit and before applying the distance and speed predicates. This interface is not yet defined; `pairs_include_exact_24h_exclude_24h_plus_1s` tests that view or CTE.
+
 **Cases**
 
 | Case | Coverage and event-time / staging recipe |
@@ -268,6 +270,8 @@ These sources are **plausible; verify with GeoIP in week 3**. IP multiplicity an
 
 **GuardDuty sample findings (week 3, after D5) plus synthetic**. All analysed sources report zero finding objects; GuardDuty API calls are not findings. The candidate calls cannot establish a correlation. [Plan 7.4](plan.md#74-rules) requires resource_type AccessKey, exact account/key matches and a call within [activity_first_seen - 1 hour, activity_last_seen + 1 hour]; the analyser reports finding and call counts without evaluating the join. Synthetic findings follow those predicates; no identity fallback. Threshold cases vary eligible-pair cardinality, with the plus-one case exercising duplicate delivery of the same pair. The retraction case uses a later update of the same finding to narrow its activity interval and invalidate the earlier match.
 
+**Week-4 rule requirement:** plan 6.2 keys staged findings on `(finding_id, updated_at)`, so every version remains staged; plan 7.4 does not select the latest version. The retraction fixture depends on the GuardDuty rule evaluating only the latest `updated_at` row per `finding_id`, for example by filtering `row_number() over (partition by finding_id order by updated_at desc)` to the first row before applying correlation predicates. Implement this selection with the week-4 GuardDuty rule; without it, the older finding still matches and the fixture cannot retract the occurrence.
+
 **Cases**
 
 | Case | Coverage and event-time / staging recipe |
@@ -279,7 +283,7 @@ These sources are **plausible; verify with GeoIP in week 3**. IP multiplicity an
 | `threshold_plus_1` | Synthetic `guardduty_correlation_threshold_plus_1`: deliver that finding and matching t + 5 minute call twice with unchanged finding_id/event_uid across cycles; retain one pair; distinct calls would instead produce distinct occurrences. |
 | `window_boundary` | Synthetic `guardduty_correlation_window_boundary`: use independent matching calls at t - 1 hour and t + 10 minutes + 1 hour, then 1 second outside each edge; only inclusive endpoints correlate to the [t, t + 10 minutes] finding. |
 | `late_arrival` | Synthetic `guardduty_correlation_late_arrival`: stage a finding for [t, t + 10 minutes], then its matching sensitive call at event time t + 5 minutes in a later cycle. |
-| `retraction` | Synthetic `guardduty_correlation_retraction`: a finding with activity_first_seen = t and activity_last_seen = t + 2 hours matches a sensitive call at t + 2 hours. In the next cycle stage a finding update with the same finding_id and later updated_at, narrowing activity_last_seen to t + 30 minutes. The call is now outside [first_seen - 1 hour, last_seen + 1 hour]; recomputation uses the updated finding and retracts the occurrence, leaving zero active occurrences. |
+| `retraction` | Synthetic `guardduty_correlation_retraction`: a finding with activity_first_seen = t and activity_last_seen = t + 2 hours matches a sensitive call at t + 2 hours. In the next cycle stage a finding update with the same finding_id and later updated_at, narrowing activity_last_seen to t + 30 minutes. Plan 6.2 retains both versions under `(finding_id, updated_at)`, and plan 7.4 does not select the latest. This fixture requires the week-4 GuardDuty rule to evaluate only the latest updated_at row per finding_id, using the row_number() selection described above. The call is then outside [first_seen - 1 hour, last_seen + 1 hour]; recomputation uses only the updated finding and retracts the occurrence, leaving zero active occurrences. |
 | `finding_first` | Synthetic `guardduty_correlation_finding_first`: stage a finding for [t, t + 10 minutes] first, then its matching t + 5 minute call next cycle; one pair after completion. |
 | `call_first` | Synthetic `guardduty_correlation_call_first`: stage the matching sensitive call at t + 5 minutes first, then the finding for [t, t + 10 minutes] next cycle; same final pair. |
 
