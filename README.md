@@ -35,3 +35,7 @@ A detection pipeline that turns AWS CloudTrail and GuardDuty data into deduplica
 | `tools/` | synthetic logins, capture and replay (replay environment only) |
 | `orchestration/` | Step Functions definitions and the local Airflow DAG |
 | `docs/` | plan, bootstrap, ADRs, data sources, reviews |
+
+## Test data
+
+Rule fixtures combine Splunk Attack Data (referenced by pinned commit, not committed), our sanitised Stratus captures and synthetic scenarios. The [fixture inventory](docs/fixture-inventory.md) records source evidence and lists where synthetic data fills gaps. Synthetic scenarios run only in the replay environment or CI.
