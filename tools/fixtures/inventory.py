@@ -55,6 +55,10 @@ PRIVATE = re.compile(
 HIDDEN = "HIDDEN_DUE_TO_SECURITY_REASONS"
 
 
+class InventoryError(ValueError):
+    """An inventory validation failure whose message is safe to report."""
+
+
 def string(value):
     return value if isinstance(value, str) else ""
 
@@ -220,8 +224,12 @@ def brute_facts(groups):
 
 
 def is_finding(record):
-    if record.get("source") == "aws.guardduty" and isinstance(record.get("detail"), dict):
-        return is_finding(record["detail"])
+    while (
+        isinstance(record, dict)
+        and record.get("source") == "aws.guardduty"
+        and isinstance(record.get("detail"), dict)
+    ):
+        record = record["detail"]
     service = mapping(record.get("service"))
     return bool(
         record.get("type")
@@ -411,7 +419,7 @@ def analyse(source):
                 "distinct_operation_count": len(public_pairs),
                 # Count original distinct pairs whose service or operation was redacted.
                 "redacted_operation_count": sum(
-                    public_name(service) != service or public_name(operation) != operation
+                    public_name(service) == "redacted" or public_name(operation) == "redacted"
                     for service, operation in pairs
                 ),
                 "operations": [
@@ -500,28 +508,28 @@ def manifest_sources(data, manifest):
             continue
         match = re.fullmatch(r"([a-fA-F0-9]{64}) [ *](.+)", line)
         if not match:
-            raise ValueError(f"Invalid manifest entry at line {number}")
+            raise InventoryError(f"Invalid manifest entry at line {number}")
         expected, name = match.groups()
         relative = Path(name)
         path = (base / relative).resolve()
         if relative.is_absolute() or ".." in relative.parts or not path.is_relative_to(base):
-            raise ValueError(f"Manifest path escapes data directory at line {number}")
+            raise InventoryError(f"Manifest path escapes data directory at line {number}")
         if PRIVATE.search(name):
-            raise ValueError(f"Manifest path contains private identifiers at line {number}")
+            raise InventoryError(f"Manifest path contains private identifiers at line {number}")
         if path in seen:
-            raise ValueError(f"Duplicate manifest path at line {number}")
+            raise InventoryError(f"Duplicate manifest path at line {number}")
         seen.add(path)
         content = path.read_bytes()
         actual = hashlib.sha256(content).hexdigest()
         if actual != expected.lower():
-            raise ValueError(f"SHA256 mismatch at manifest line {number}")
+            raise InventoryError(f"SHA256 mismatch at manifest line {number}")
         sources.append((relative.as_posix(), content, actual))
     return sorted(sources)
 
 
 def build_report(data, manifest, commit):
     if not re.fullmatch(r"[a-fA-F0-9]{40}", commit):
-        raise ValueError("Commit must be a full 40-character hexadecimal SHA")
+        raise InventoryError("Commit must be a full 40-character hexadecimal SHA")
     sources = []
     for name, content, sha in manifest_sources(data, manifest):
         sources.append(
@@ -536,7 +544,7 @@ def build_report(data, manifest, commit):
     for path in sorted((ROOT / "tests/fixtures/cloudtrail/stratus").glob("*/records.json")):
         name = path.relative_to(ROOT).as_posix()
         if PRIVATE.search(name):
-            raise ValueError("Stratus path contains private identifiers")
+            raise InventoryError("Stratus path contains private identifiers")
         content = path.read_bytes()
         sources.append(
             {
@@ -567,11 +575,11 @@ def main(argv=None):
             json.dump(report, handle, indent=2, sort_keys=True, allow_nan=False)
             handle.write("\n")
         os.replace(temporary, args.out)
-    except ValueError as exc:
+    except InventoryError as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    except OSError:
-        # Filesystem exceptions may expose private source paths; keep CLI errors generic.
+    except (ValueError, OSError):
+        # Unexpected exceptions may expose private input values or source paths.
         print(
             "Inventory failed: check manifest paths, SHA256 hashes, commit and output access.",
             file=sys.stderr,

@@ -391,6 +391,14 @@ def test_unusual_api_skips_empty_names_and_deduplicates_redacted_pairs(tmp_path)
     assert empty["operations"] == []
 
 
+def test_unusual_api_missing_service_is_not_redacted(tmp_path):
+    facts = rule(tmp_path, [event(operation="GetItem", eventSource="")], "unusual_api_call")
+    principal = facts["principals"][0]
+    assert principal["operations"] == [{"service": "unknown", "operation": "GetItem"}]
+    assert principal["distinct_operation_count"] == 1
+    assert principal["redacted_operation_count"] == 0
+
+
 @pytest.mark.parametrize("seconds,baseline", [(2591999, False), (2592000, True)])
 def test_baseline_span_and_sensitive_operations(tmp_path, seconds, baseline):
     records = [event(0, "ListThings"), event(seconds, "CreateAccessKey")]
@@ -505,6 +513,31 @@ def test_objects_iteratively_flattens_deep_wrappers_in_order():
     assert stats["invalid_records"] == 1
 
 
+@pytest.mark.parametrize("as_jsonl", [False, True])
+def test_deep_guardduty_envelopes_count_as_one_finding(tmp_path, monkeypatch, as_jsonl):
+    depth = sys.getrecursionlimit() + 100
+    finding = {"type": "Example", "resource": {}, "schemaVersion": "2.0"}
+    path = tmp_path / "events.jsonl"
+    if as_jsonl:
+        line = '{"source":"aws.guardduty","detail":' * depth + json.dumps(finding) + "}" * depth
+        path.write_text(line + "\n")
+    else:
+        record = finding
+        for _ in range(depth):
+            record = {"source": "aws.guardduty", "detail": record}
+        assert inventory.is_finding(record)
+        monkeypatch.setattr(inventory, "read_records", lambda content, stats: iter([record]))
+        path.write_bytes(b"")
+    facts = inventory.analyse(path)
+    assert facts["record_count"] == 1
+    assert facts["unparseable_lines"] == 0
+    assert facts["rules"]["guardduty_correlation"] == {
+        "has_findings": True,
+        "finding_count": 1,
+        "sensitive_calls_with_access_key": 0,
+    }
+
+
 def make_manifest(tmp_path, records):
     data = tmp_path / "inputs"
     data.mkdir()
@@ -551,7 +584,7 @@ def test_manifest_mismatch_verifies_all_before_analysis_and_preserves_output(
         pytest.fail("Analysed before verifying every checksum")
 
     monkeypatch.setattr(inventory, "analyse", forbidden_analysis)
-    with pytest.raises(ValueError, match="SHA256 mismatch"):
+    with pytest.raises(inventory.InventoryError, match="SHA256 mismatch at manifest line 2"):
         inventory.build_report(data, manifest, COMMIT)
     out = tmp_path / "report.json"
     out.write_text("previous report")
@@ -574,9 +607,12 @@ def test_manifest_mismatch_verifies_all_before_analysis_and_preserves_output(
     assert capsys.readouterr().err == "SHA256 mismatch at manifest line 2\n"
 
 
-def test_cli_oserror_keeps_private_paths_out_of_message(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("error_type", [OSError, ValueError])
+def test_cli_unexpected_error_keeps_private_values_out_of_message(
+    tmp_path, monkeypatch, capsys, error_type
+):
     def fail(*args):
-        raise OSError("private-source-path")
+        raise error_type("private-source-path")
 
     monkeypatch.setattr(inventory, "build_report", fail)
     assert (
@@ -594,6 +630,31 @@ def test_cli_oserror_keeps_private_paths_out_of_message(tmp_path, monkeypatch, c
         )
         == 1
     )
+    assert capsys.readouterr().err == (
+        "Inventory failed: check manifest paths, SHA256 hashes, commit and output access.\n"
+    )
+
+
+def test_cli_non_utf8_manifest_uses_generic_message(tmp_path, capsys):
+    data, manifest = make_manifest(tmp_path, [event()])
+    manifest.write_bytes(b"\xffprivate-manifest-content")
+    out = tmp_path / "report.json"
+    assert (
+        inventory.main(
+            [
+                "--data",
+                str(data),
+                "--manifest",
+                str(manifest),
+                "--commit",
+                COMMIT,
+                "--out",
+                str(out),
+            ]
+        )
+        == 1
+    )
+    assert not out.exists()
     assert capsys.readouterr().err == (
         "Inventory failed: check manifest paths, SHA256 hashes, commit and output access.\n"
     )
@@ -633,7 +694,7 @@ def test_report_analyses_the_bytes_hashed_even_if_file_changes(tmp_path, monkeyp
 def test_manifest_cannot_escape_data(tmp_path, name):
     manifest = tmp_path / "manifest.sha256"
     manifest.write_text("a" * 64 + f"  {name}\n")
-    with pytest.raises(ValueError, match="escapes"):
+    with pytest.raises(inventory.InventoryError, match="escapes"):
         inventory.manifest_sources(tmp_path, manifest)
 
 
