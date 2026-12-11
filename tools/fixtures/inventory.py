@@ -106,17 +106,20 @@ class Labels:
 
 
 def objects(value, stats):
-    if isinstance(value, list):
-        for item in value:
-            yield from objects(item, stats)
-    elif isinstance(value, dict):
-        for key in ("Records", "Findings", "findings"):
-            if isinstance(value.get(key), list):
-                yield from objects(value[key], stats)
-                return
-        yield value
-    else:
-        stats["invalid_records"] += 1
+    stack = [value]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, list):
+            stack.extend(reversed(value))
+        elif isinstance(value, dict):
+            for key in ("Records", "Findings", "findings"):
+                if isinstance(value.get(key), list):
+                    stack.append(value[key])
+                    break
+            else:
+                yield value
+        else:
+            stats["invalid_records"] += 1
 
 
 def read_records(content, stats):
@@ -129,11 +132,11 @@ def read_records(content, stats):
                 continue
             try:
                 value = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 if first and line.lstrip().startswith(("{", "[")):
                     try:
                         value = json.loads(document)
-                    except ValueError:
+                    except (ValueError, RecursionError):
                         pass
                     else:
                         yield from objects(value, stats)
@@ -270,6 +273,7 @@ def analyse(source):
     roots = Counter()
     hidden = hidden_failures = unknown_users = unknown_outcomes = 0
     finding_count = call_count = record_count = 0
+    untimed_successful_logins = 0
     for record in sorted(read_records(content, stats), key=event_order):
         record_count += 1
         if is_finding(record):
@@ -301,7 +305,9 @@ def analyse(source):
         service = string(record.get("eventSource"))
         error = string(record.get("errorCode"))
         if principal:
-            operations[principal].add((service, operation))
+            pairs = operations[principal]
+            if operation:
+                pairs.add((service, operation))
             if time is not None:
                 if operation.startswith(("List", "Describe", "Get")):
                     discovery[principal].append((time, (service, operation)))
@@ -346,10 +352,11 @@ def analyse(source):
         hidden_failures += user == HIDDEN and failure
         if not success and not failure:
             unknown_outcomes += 1
+        if time is None:
+            untimed_successful_logins += success
+            continue
         if success and principal:
             logins[principal].append((time, ip))
-        if time is None:
-            continue
         if success or failure:
             category = "successes" if success else "failures"
             if ip:
@@ -359,7 +366,7 @@ def analyse(source):
 
     travel = []
     for principal, events in logins.items():
-        ordered = sorted((event for event in events if event[0] is not None), key=lambda e: e[0])
+        ordered = sorted(events, key=lambda e: e[0])
         pairs = []
         for (first, first_ip), (last, last_ip) in pairwise(ordered):
             gap = (last - first).total_seconds()
@@ -393,6 +400,26 @@ def analyse(source):
     ]
     permanent = any(not data["temporary"] for data in key_data.values())
     time_span = span(all_times)
+    unusual = []
+    for principal, pairs in operations.items():
+        public_pairs = {
+            (public_name(service), public_name(operation)) for service, operation in pairs
+        }
+        unusual.append(
+            {
+                "label": principal,
+                "distinct_operation_count": len(public_pairs),
+                # Count original distinct pairs whose service or operation was redacted.
+                "redacted_operation_count": sum(
+                    public_name(service) != service or public_name(operation) != operation
+                    for service, operation in pairs
+                ),
+                "operations": [
+                    {"service": service, "operation": operation}
+                    for service, operation in sorted(public_pairs)
+                ],
+            }
+        )
     return {
         "record_count": record_count,
         **stats,
@@ -401,6 +428,7 @@ def analyse(source):
             "impossible_travel": {
                 "geography": "IP-level only; plausible; verify with GeoIP in week 3",
                 "principals": travel,
+                "untimed_successful_logins": untimed_successful_logins,
                 "principals_with_multiple_logins_and_ips": sum(
                     p["successful_logins"] >= 2 and p["distinct_ips"] >= 2 for p in travel
                 ),
@@ -420,17 +448,7 @@ def analyse(source):
                 and max(all_times) - min(all_times) >= timedelta(days=30),
                 "sensitive_operations": dict(sorted(sensitive.items())),
                 "has_sensitive_operation": bool(sensitive),
-                "principals": [
-                    {
-                        "label": principal,
-                        "distinct_operation_count": len(pairs),
-                        "operations": [
-                            {"service": public_name(service), "operation": public_name(operation)}
-                            for service, operation in sorted(pairs)
-                        ],
-                    }
-                    for principal, pairs in operations.items()
-                ],
+                "principals": unusual,
             },
             "logging_tampering": {"operations": tampering},
             "root_account_use": {"count": sum(roots.values()), "by_event_name": roots},
@@ -549,7 +567,10 @@ def main(argv=None):
             json.dump(report, handle, indent=2, sort_keys=True, allow_nan=False)
             handle.write("\n")
         os.replace(temporary, args.out)
-    except (OSError, ValueError):
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    except OSError:
         # Filesystem exceptions may expose private source paths; keep CLI errors generic.
         print(
             "Inventory failed: check manifest paths, SHA256 hashes, commit and output access.",

@@ -4,6 +4,7 @@ import hashlib
 import json
 import random
 import re
+import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -350,6 +351,46 @@ def test_travel_consecutive_pairs_and_unknown_ips(tmp_path):
     assert [pair["different_ips"] for pair in principal["pairs"]] == [True, True, None]
 
 
+def test_travel_excludes_untimed_successful_logins(tmp_path):
+    records = [
+        event(0, outcome="Success"),
+        event(outcome="Success", eventTime="bad", sourceIPAddress="192.0.2.2"),
+        event(outcome="Success", eventTime=None, user="bob"),
+        event(outcome="Failure", eventTime=None),
+    ]
+    facts = rule(tmp_path, records, "impossible_travel")
+    assert facts["untimed_successful_logins"] == 2
+    assert facts["principals_with_multiple_logins_and_ips"] == 0
+    assert facts["principals"] == [
+        {"label": "IAMUser:1", "successful_logins": 1, "distinct_ips": 1, "pairs": []}
+    ]
+
+
+def test_unusual_api_skips_empty_names_and_deduplicates_redacted_pairs(tmp_path):
+    records = [
+        event(operation="", eventSource="", eventTime=None),
+        event(operation=None, eventTime="bad"),
+        event(operation="GetItem"),
+        event(operation="private:first"),
+        event(operation="private:second"),
+        event(operation="private:first"),
+        event(operation="GetItem", eventSource="private:first"),
+        event(operation="GetItem", eventSource="private:second"),
+    ]
+    facts = rule(tmp_path, records, "unusual_api_call")["principals"][0]
+    assert facts["operations"] == [
+        {"service": "redacted", "operation": "GetItem"},
+        {"service": "signin.amazonaws.com", "operation": "GetItem"},
+        {"service": "signin.amazonaws.com", "operation": "redacted"},
+    ]
+    assert facts["distinct_operation_count"] == len(facts["operations"]) == 3
+    assert facts["redacted_operation_count"] == 4
+    assert "private:" not in json.dumps(facts)
+    empty = rule(tmp_path, records[:2], "unusual_api_call")["principals"][0]
+    assert empty["distinct_operation_count"] == empty["redacted_operation_count"] == 0
+    assert empty["operations"] == []
+
+
 @pytest.mark.parametrize("seconds,baseline", [(2591999, False), (2592000, True)])
 def test_baseline_span_and_sensitive_operations(tmp_path, seconds, baseline):
     records = [event(0, "ListThings"), event(seconds, "CreateAccessKey")]
@@ -439,6 +480,31 @@ def test_malformed_lines_and_invalid_times_are_reported(tmp_path):
     assert facts["rules"]["brute_force_burst"]["by_ip"][0]["max_count"] == 1
 
 
+@pytest.mark.parametrize("deep_line_first", [False, True])
+def test_deeply_nested_line_is_counted_and_recovery_continues(tmp_path, deep_line_first):
+    depth = 10000  # Exceed the JSON C decoder's limit, independent of Python's limit.
+    deep_line = "[" * depth + "{}" + "]" * depth
+    lines = [deep_line, json.dumps(event())]
+    if not deep_line_first:
+        lines.reverse()
+    path = tmp_path / "events.jsonl"
+    path.write_text("\n".join(lines))
+    facts = inventory.analyse(path)
+    assert facts["unparseable_lines"] == 1
+    assert facts["invalid_records"] == 0
+    assert facts["record_count"] == 1
+
+
+def test_objects_iteratively_flattens_deep_wrappers_in_order():
+    records = [event(0), event(1)]
+    value = records[0]
+    for _ in range(sys.getrecursionlimit() + 100):
+        value = {"Records": [value]}
+    stats = {"invalid_records": 0}
+    assert list(inventory.objects([value, None, {"findings": [records[1]]}], stats)) == records
+    assert stats["invalid_records"] == 1
+
+
 def make_manifest(tmp_path, records):
     data = tmp_path / "inputs"
     data.mkdir()
@@ -474,7 +540,9 @@ def test_manifest_and_cli_include_synthetic_stratus_and_are_deterministic(tmp_pa
     assert report["sources"][1]["record_count"] == 1
 
 
-def test_manifest_mismatch_verifies_all_before_analysis_and_preserves_output(tmp_path, monkeypatch):
+def test_manifest_mismatch_verifies_all_before_analysis_and_preserves_output(
+    tmp_path, monkeypatch, capsys
+):
     data, manifest = make_manifest(tmp_path, [event()])
     (data / "second.json").write_text("[]")
     manifest.write_text(manifest.read_text() + "0" * 64 + "  second.json\n")
@@ -503,6 +571,32 @@ def test_manifest_mismatch_verifies_all_before_analysis_and_preserves_output(tmp
         == 1
     )
     assert out.read_text() == "previous report"
+    assert capsys.readouterr().err == "SHA256 mismatch at manifest line 2\n"
+
+
+def test_cli_oserror_keeps_private_paths_out_of_message(tmp_path, monkeypatch, capsys):
+    def fail(*args):
+        raise OSError("private-source-path")
+
+    monkeypatch.setattr(inventory, "build_report", fail)
+    assert (
+        inventory.main(
+            [
+                "--data",
+                str(tmp_path),
+                "--manifest",
+                str(tmp_path / "manifest.sha256"),
+                "--commit",
+                COMMIT,
+                "--out",
+                str(tmp_path / "report.json"),
+            ]
+        )
+        == 1
+    )
+    assert capsys.readouterr().err == (
+        "Inventory failed: check manifest paths, SHA256 hashes, commit and output access.\n"
+    )
 
 
 @pytest.mark.parametrize("source_type", ["splunk-attack-data", "stratus-capture"])
