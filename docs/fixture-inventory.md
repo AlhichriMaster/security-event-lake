@@ -39,24 +39,14 @@ whole file is quiet or produces only one occurrence. “Synthetic only” below 
 all required cases need synthetic coverage, even when candidate real files exist;
 “partly covered” means some cases have real evidence.
 
-**Explicit requirement qualifications.** Observed measurements use only the
-report; rule constants come from the plan/analyser, and proposed synthetic event
-times, cardinalities and scenario totals are authored specifications, not source
-measurements. A literal requirement that those proposed numbers already occur in
-the report cannot be met. The universal `threshold_plus_1` expectation of one
-occurrence also cannot hold for two distinct qualifying tampering or root events:
-plan 7.4 keys each by event UID. Those scenarios explicitly expect two occurrences
-without changing the rules. Novelty rules use baseline-age thresholds; GuardDuty
-uses eligible-pair cardinality and duplicate delivery. Finding-update retraction
-is left unspecified rather than inventing an update rule. The impossible-travel
-full-day boundary case must remain quiet at feasible terrestrial distances, so it
-also asserts pair eligibility instead of requiring a firing boundary pair.
+Observed numbers come from the report; synthetic times, cardinalities and
+scenario totals are authored scenario specifications.
 
 ## Summary
 
 | Rule | Real sources that meet threshold | Candidate sources / quiet near misses | Synthetic scenarios | Verdict |
 | --- | --- | --- | ---: | --- |
-| Impossible travel | None | [S54](#s54), [S57](#s57) | 9 | synthetic only |
+| Impossible travel | None | [S54](#s54), [S57](#s57) | 11 | synthetic only |
 | Brute-force burst | [S17](#s17), [S18](#s18), [S55](#s55) | [S15](#s15) | 6 | partly covered |
 | Unusual API call | None | [S3](#s3), [S12](#s12), [S13](#s13), [S14](#s14), [S15](#s15), [S19](#s19), [S35](#s35), [S57](#s57) | 8 | synthetic only |
 | Logging tampering | [S43](#s43), [S44](#s44), [S46](#s46), [S47](#s47), [S58](#s58), [S59](#s59) | None | 4 | partly covered |
@@ -74,7 +64,7 @@ also asserts pair eligibility instead of requiring a firing boundary pair.
 | <a id="s54"></a>S54: `datasets/attack_techniques/T1586.003/aws_console_login_multiple_ips/cloudtrail.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `d34e9b8c2623885b2599176297e7983ef474e022fa44808d7bd38f9f3bea631f` | 8 | 6 successful logins for a principal across 2 IPs; different-IP consecutive pair gap 18 seconds; file span 0.028125 days | No: GeoIP unverified |
 | <a id="s57"></a>S57: `datasets/suspicious_behaviour/abnormally_high_cloud_instances_launched/cloudtrail_behavioural_detections.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `8b50b35094902fd94bd7c86b6c48d7e226ee5a63a98436b5da8b9ee716f63d43` | 8100 | 62 successful logins for a principal across 3 IPs; file span 43.000674187 days | No: GeoIP unverified |
 
-Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not prove distance, speed or ASN exclusions; all cases therefore use synthetic geography. Unless stated otherwise, pairs use the same principal, successful logins and non-allow-listed ASNs. At a full-day gap, feasible terrestrial distances cannot exceed the speed cutoff; the boundary scenario checks pair eligibility as well as quiet detector output, rather than inventing an impossible firing geography.
+Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not prove distance, speed or ASN exclusions; all cases therefore use synthetic geography. [Plan 7.4](plan.md#74-rules) requires consecutive logins within 24 hours, distance ≥ 500 km and speed > 900 km/h; the analyser checks the same 24-hour pairing limit but cannot verify distance or speed. Unless stated otherwise, pairs use the same principal, successful logins and non-allow-listed ASNs. At a full-day gap, feasible terrestrial distances cannot exceed the speed cutoff, so the boundary is observable only through the pairs view in the DuckDB layer.
 
 **Cases**
 
@@ -83,9 +73,11 @@ Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not p
 | `fires` | Synthetic `impossible_travel_fires`: logins at t and t + 30 minutes, 600 km apart, produce one pair. |
 | `quiet` | Synthetic `impossible_travel_quiet`: logins at t and t + 1 hour, 600 km apart, stay quiet; separate variants at those times omit geo or use the same allow-listed ASN. |
 | `threshold_minus_1` | Synthetic `impossible_travel_threshold_minus_1`: logins at t and t + 30 minutes, 499 km apart, stay quiet despite sufficient speed. |
-| `threshold_exact` | Synthetic `impossible_travel_threshold_exact`: logins at t and t + 30 minutes, exactly 500 km apart, fire; a separate 900 km / 1 hour pair stays quiet at the speed boundary. |
-| `threshold_plus_1` | Synthetic `impossible_travel_threshold_plus_1`: logins at t and t + 30 minutes, 501 km apart, produce one pair; a separate 901 km / 1 hour pair fires. |
-| `window_boundary` | Synthetic `impossible_travel_window_boundary`: separate pairs 10000 km apart have gaps of 24 hours and 24 hours + 1 second; assert only the first is an eligible consecutive pair, while both stay quiet because their speeds are below the cutoff. |
+| `threshold_exact` | Synthetic `impossible_travel_threshold_exact`: logins at t and t + 30 minutes, exactly 500 km apart, produce exactly one occurrence. |
+| `threshold_plus_1` | Synthetic `impossible_travel_threshold_plus_1`: logins at t and t + 30 minutes, 501 km apart, produce exactly one occurrence. |
+| `speed_threshold_exact` | Synthetic `impossible_travel_speed_threshold_exact`: logins at t and t + 1 hour, 900 km apart, produce zero occurrences. |
+| `speed_threshold_plus_1` | Synthetic `impossible_travel_speed_threshold_plus_1`: logins at t and t + 1 hour, 901 km apart, produce exactly one occurrence. |
+| `window_boundary` | Synthetic `impossible_travel_window_boundary`: independent fixtures place a pair 10000 km apart at t and t + 24 hours, or t and t + 24 hours + 1 second; each produces zero occurrences. The DuckDB pairs-view check `pairs_include_exact_24h_exclude_24h_plus_1s` asserts one eligible pair in the first fixture and none in the second, distinguishing inclusive from exclusive pairing. |
 | `late_arrival` | Synthetic `impossible_travel_late_arrival`: stage the t login first and the completing t + 30 minute login, 600 km away, in the next cycle. |
 | `retraction` | Synthetic `impossible_travel_retraction`: stage logins at t and t + 30 minutes, 600 km apart; next cycle insert t + 15 minute login halfway between them, retracting the old pair because each new distance is under 500 km. |
 | `equal_timestamps` | Synthetic `impossible_travel_equal_timestamps`: distinct login events at t, 500 km apart, give infinite speed and one deterministically ordered pair. |
@@ -102,7 +94,7 @@ Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not p
 | <a id="s55"></a>S55: `datasets/attack_techniques/T1621/aws_failed_mfa/cloudtrail.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `1e3ac75660a40010046fa2bf68865832a35da00869617344a1f0733c03f54408` | 14 | 5-minute maxima: IP 12, known user 0; hidden logins 0, hidden failures 0; success within 30 minutes of crossing: no; IP windows at 9 / 10 / 11 failures: 1 / 1 / 1; crossings: 1; file span 3.104780093 days | Yes: IP only |
 | <a id="s15"></a>S15: `datasets/attack_techniques/T1110.001/aws_login_failure/aws_cloudtrail_events.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `d9d0ebbaf9a6aebd504b03f665eb1f35dfee4e34c0c6a5cf1c5318b7a12c1e9b` | 7 | 5-minute maxima: IP 4, known user 1; hidden logins 4, hidden failures 4; success within 30 minutes of crossing: no; file span 156.836631944 days | No: quiet near miss |
 
-The analyser uses a threshold of 10 failures. Plan 7.4 specifies the window and grouping but does not state that numeric cutoff; this inventory records the analyser setting, not a new rule decision. Hidden users count toward IP windows and are excluded from known-user windows. No cited source proves a known-user threshold or a later success. Real threshold windows below prove counts, not an isolated fixture or staging order; future replay must select the relevant prefix and assert occurrence identity.
+[Plan 7.1](plan.md#71-rule-file) sets `min_failures: 10`, `window_minutes: 5` and `success_followup_minutes: 30`; the analyser uses the same values with [plan 7.4](plan.md#74-rules) grouping and window semantics. Hidden users count toward IP windows and are excluded from known-user windows. No cited source proves a known-user threshold or a later success. Real threshold windows below prove counts, not an isolated fixture or staging order; future replay must select the relevant prefix and assert occurrence identity.
 
 **Cases**
 
@@ -114,7 +106,7 @@ The analyser uses a threshold of 10 failures. Plan 7.4 specifies the window and 
 | `threshold_exact` | [S17](#s17) and [S55](#s55) each report a 10-failure IP window and one crossing. Known-user coverage: synthetic `brute_force_user_thresholds` below. |
 | `threshold_plus_1` | [S17](#s17) and [S55](#s55) each report an 11-failure IP window and only one crossing. Known-user coverage: synthetic `brute_force_user_thresholds` below. |
 | `known_user_thresholds` | Synthetic `brute_force_user_thresholds`: one known user has independent 9-, 10- and 11-failure variants at t + i seconds, distributed across IPs below their individual thresholds; expect zero, one and one user occurrences. |
-| `window_boundary` | Synthetic `brute_force_window_boundary`: place one failure at t and nine at t + 5 minutes for one IP/user; moving the first failure to t - 1 second makes the completing window quiet. |
+| `window_boundary` | Synthetic `brute_force_window_boundary`: for one IP, place one failure at t, eight at distinct times t + 1 through t + 8 seconds, and only the completing failure at t + 5 minutes; use hidden users to isolate the IP grouping. Expect exactly one occurrence; in an independent fixture move the first failure to t - 1 second and expect zero. |
 | `late_arrival` | Synthetic `brute_force_late_arrival`: stage nine failures at t through t + 8 seconds; stage the tenth at event time t + 9 seconds in the next cycle. |
 | `retraction` | Synthetic `brute_force_retraction`: first stage ten failures at t + 1 through t + 10 seconds; next cycle add a failure at t, moving the crossing from t + 10 to t + 9 seconds and retracting the old anchor. |
 | `hidden_users` | [S18](#s18) has 27 hidden-user failures, IP maximum 27 and known-user maximum 1: IP detection only; [S15](#s15) supplies a quiet hidden-user case. |
@@ -136,7 +128,7 @@ The analyser uses a threshold of 10 failures. Plan 7.4 specifies the window and 
 | <a id="s35"></a>S35: `datasets/attack_techniques/T1537/aws_snapshot_exfil/aws_cloudtrail_events.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `ac343623bd299b4cbd29b1d718e91b51f00da71fee4fe3de26dca83205676cca` | 9 | file-level has_30_day_baseline=true; per-principal distinct service/operation counts range 1–2; sensitive operations none; file span 636.064571759 days | No: per-principal novelty unproven |
 | [S57](#s57): `datasets/suspicious_behaviour/abnormally_high_cloud_instances_launched/cloudtrail_behavioural_detections.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `8b50b35094902fd94bd7c86b6c48d7e226ee5a63a98436b5da8b9ee716f63d43` | 8100 | file-level has_30_day_baseline=true; per-principal distinct service/operation counts range 1–3; sensitive operations none; file span 43.000674187 days | No: per-principal novelty unproven |
 
-These are all files whose report spans at least 30 days. They are file-span candidates only; the login-failure source has no principal groups and cannot supply a per-principal API baseline. **No source establishes at least 30 days of history per principal**: `has_30_day_baseline` is a file-span flag, and the report has no per-principal first/last timestamps or prior-use windows. A mature baseline needs that per-principal history; shorter histories still allow low-confidence detections with reduced severity, except for sensitive operations. All cases remain synthetic. Threshold cases vary history age, because this rule has no burst-count cutoff. For these recipes, a candidate call is at t; history uses other operations unless stated otherwise.
+[Plan 7.4](plan.md#74-rules) sets a 30-day prior-use window and a 30-day history requirement for a mature baseline; the analyser uses the same duration for its file-span flag. These are all files whose report spans at least 30 days. They are file-span candidates only; the login-failure source has no principal groups and cannot supply a per-principal API baseline. **No source establishes at least 30 days of history per principal**: `has_30_day_baseline` is a file-span flag, and the report has no per-principal first/last timestamps or prior-use windows. A mature baseline needs that per-principal history; shorter histories still allow low-confidence detections with reduced severity, except for sensitive operations. All cases remain synthetic. Threshold cases vary history age, because this rule has no burst-count cutoff. For these recipes, a candidate call is at t; history uses other operations unless stated otherwise.
 
 **Cases**
 
@@ -164,7 +156,7 @@ These are all files whose report spans at least 30 days. They are file-span cand
 | <a id="s58"></a>S58: `tests/fixtures/cloudtrail/stratus/cloudtrail-stop/records.json` | in repo | 66 | DeleteTrail: success 1; StopLogging: success 1; file span 0.000416667 days | Yes: matching attempt |
 | <a id="s59"></a>S59: `tests/fixtures/cloudtrail/stratus/org-trail-stop-denied/records.json` | in repo | 3 | StopLogging: success 0, AccessDenied 1; file span 0.000509259 days | Yes: matching attempt |
 
-Match **eventSource + eventName**, retaining `errorCode` for both successful and denied attempts. The report groups tampering by event name; its unusual-API operation lists provide service context, not per-event service/error joins. The Stratus `org-trail-stop-denied` capture is the denied-attempt evidence from [Spike 2](spikes.md#spike-2-stratus-tampering-and-scp-denied-attempts-in-cloudtrail-issue-13); it does not prove an SCP caused the denial. `BadRequestException` attempts also remain visible. There is no numeric burst threshold: threshold cases mean qualifying-event cardinality.
+Match **eventSource + eventName**, retaining `errorCode` for both successful and denied attempts. The report groups tampering by event name; its unusual-API operation lists provide service context, not per-event service/error joins. The Stratus `org-trail-stop-denied` capture is the denied-attempt evidence from [Spike 2](spikes.md#spike-2-stratus-tampering-and-scp-denied-attempts-in-cloudtrail-issue-13); it does not prove an SCP caused the denial. `BadRequestException` attempts also remain visible. [Plan 7.4](plan.md#74-rules) defines an event predicate with no numeric burst threshold; the analyser counts matching operation names, and threshold cases exercise qualifying events and duplicate delivery.
 
 **Cases**
 
@@ -174,7 +166,7 @@ Match **eventSource + eventName**, retaining `errorCode` for both successful and
 | `quiet` | Synthetic `logging_tampering_quiet`: at t emit a non-tampering GetTrailStatus call and, in a separate variant, StopLogging under an unrelated eventSource; neither matches. |
 | `threshold_minus_1` | Synthetic `logging_tampering_quiet`: the same t controls contain zero qualifying attempts. |
 | `threshold_exact` | [S59](#s59) reports exactly one denied StopLogging attempt: one qualifying occurrence. |
-| `threshold_plus_1` | Synthetic `logging_tampering_threshold_plus_1`: emit distinct matching StopLogging events at t and t + 1 second; expect two event-keyed occurrences (the documented cardinality exception). |
+| `threshold_plus_1` | Synthetic `logging_tampering_threshold_plus_1`: deliver a matching StopLogging event at event time t, then redeliver the same event (same eventID) in the next cycle; expect exactly one occurrence across both deliveries. |
 | `window_boundary` | Synthetic `logging_tampering_window_boundary`: in separate replay runs place a matching attempt exactly at anchor_start, just before anchor_start and at anchor_end; only anchors inside the inclusive evaluation horizon are emitted. |
 | `late_arrival` | Synthetic `logging_tampering_late_arrival`: stage a matching denied attempt with event time t only in the next cycle while t remains inside the horizon. |
 | `retraction` | n/a: rule does not retract from later appended events; matching event identity, service, operation and outcome remain unchanged. |
@@ -193,7 +185,7 @@ Match **eventSource + eventName**, retaining `errorCode` for both successful and
 | [S55](#s55): `datasets/attack_techniques/T1621/aws_failed_mfa/cloudtrail.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `1e3ac75660a40010046fa2bf68865832a35da00869617344a1f0733c03f54408` | 14 | root events 14: ConsoleLogin 14; file span 3.104780093 days | Yes: root predicate; allow-list applies |
 | <a id="s56"></a>S56: `datasets/attack_techniques/T1621/aws_mfa_disabled/cloudtrail.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `e2c27d7f359285c133610b966062534315ca9dddd9aa383172ace47a5da3f34a` | 2 | root events 2: DeactivateMFADevice 1, DeleteVirtualMFADevice 1; file span 1.1574e-05 days | Yes: root predicate; allow-list applies |
 
-Use these real root events, including failed ConsoleLogin attempts. The report proves root identity and event names, but does not evaluate the operation allow-list. `fires` uses a test configuration in which the cited operations are not allow-listed. This is an event predicate, so threshold cases mean qualifying-event cardinality.
+Use these real root events, including failed ConsoleLogin attempts. The report proves root identity and event names, but does not evaluate the operation allow-list. `fires` uses a test configuration in which the cited operations are not allow-listed. [Plan 7.4](plan.md#74-rules) defines a root-identity predicate with an operation allow-list, with no numeric burst threshold; the analyser counts root events, while synthetic threshold cases exercise the predicate and duplicate delivery.
 
 **Cases**
 
@@ -203,7 +195,7 @@ Use these real root events, including failed ConsoleLogin attempts. The report p
 | `quiet` | Synthetic `root_account_use_quiet`: at t emit an IAM-user call and a separate allow-listed root call; neither qualifies. |
 | `threshold_minus_1` | Synthetic `root_account_use_quiet`: the same t controls contain zero qualifying root events. |
 | `threshold_exact` | Synthetic `root_account_use_threshold_exact`: emit one non-allow-listed root API call at t; expect one occurrence. |
-| `threshold_plus_1` | Synthetic `root_account_use_threshold_plus_1`: emit distinct non-allow-listed root calls at t and t + 1 second; expect two event-keyed occurrences (the documented cardinality exception). |
+| `threshold_plus_1` | Synthetic `root_account_use_threshold_plus_1`: deliver one non-allow-listed root call at event time t, then redeliver that call (same eventID) in the next cycle; expect exactly one occurrence across both deliveries. |
 | `window_boundary` | Synthetic `root_account_use_window_boundary`: in separate runs place a non-allow-listed root call at anchor_start, just before anchor_start and at anchor_end; assert inclusive horizon membership. |
 | `late_arrival` | Synthetic `root_account_use_late_arrival`: stage a non-allow-listed root event with event time t in the next cycle while t remains inside the horizon. |
 | `retraction` | n/a: rule does not retract from later appended events with fixed root identity and a fixed operation allow-list. |
@@ -222,7 +214,7 @@ Use these real root events, including failed ConsoleLogin attempts. The report p
 | <a id="s50"></a>S50: `datasets/attack_techniques/T1580/aws_bedrock_list_foundation_model_failures/cloudtrail.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `9e9d2a8e6eb06cc322f9065556a374ee77fa43b659141de7c2e99473c60b40e3` | 12 | 10-minute per-principal maxima: distinct discovery operations 1, AccessDenied-family events 12; file span 0.000439815 days | No: quiet near miss |
 | [S58](#s58): `tests/fixtures/cloudtrail/stratus/cloudtrail-stop/records.json` | in repo | 66 | 10-minute per-principal maxima: distinct discovery operations 20, AccessDenied-family events 0; file span 0.000416667 days | No: quiet near miss |
 
-Thresholds are 30 distinct service/operation pairs with List/Describe/Get prefixes, or 20 denied events per principal. Maxima for the two branches need not belong to the same principal/window. Denial counting includes AccessDenied, AccessDeniedException, UnauthorizedOperation and Client.UnauthorizedOperation. The report supports the specific real window counts below; synthetic variants isolate both branches and ensure one crossing for threshold_plus_1.
+[Plan 7.4](plan.md#74-rules) sets thresholds of 30 distinct service/operation pairs with List/Describe/Get prefixes, or 20 denied events per principal within 10 minutes; the analyser uses those same thresholds and duration. Maxima for the two branches need not belong to the same principal/window. Denial counting includes AccessDenied, AccessDeniedException, UnauthorizedOperation and Client.UnauthorizedOperation. The report supports the specific real window counts below; synthetic variants isolate both branches and ensure one crossing for threshold_plus_1.
 
 **Cases**
 
@@ -233,7 +225,7 @@ Thresholds are 30 distinct service/operation pairs with List/Describe/Get prefix
 | `threshold_minus_1` | Synthetic `discovery_burst_threshold_minus_1`: independent principal streams at t + i seconds contain 29 distinct successful discovery operations or 19 denied non-discovery calls; both quiet. Real denied-window evidence: [S51](#s51) and [S53](#s53) each report a 19-count window for a principal. |
 | `threshold_exact` | Synthetic `discovery_burst_threshold_exact`: independent streams at t + i seconds contain 30 distinct successful discovery operations or 20 denied non-discovery calls; one crossing each. Real evidence: [S30](#s30) has one 30-operation window; [S51](#s51) has one 20-denial window for a principal. |
 | `threshold_plus_1` | Synthetic `discovery_burst_threshold_plus_1`: independent streams at t + i seconds contain 31 distinct successful discovery operations or 21 denied non-discovery calls; one crossing each. [S30](#s30) reports one 31-operation window and one distinct-operation crossing; no cited source proves a 21-denial window. |
-| `window_boundary` | Synthetic `discovery_burst_window_boundary`: for each branch put its first qualifying event at t and the remaining threshold-minus-one events at t + 10 minutes; shifting the first to t - 1 second prevents the crossing. |
+| `window_boundary` | Synthetic `discovery_burst_window_boundary`: in independent fixtures for each branch, put its first qualifying event at t, threshold-minus-two fillers at distinct times t + 1 through t + (threshold - 2) seconds, and only the completing event at t + 10 minutes. Use distinct successful discovery operations for the 30-operation branch and denied non-discovery calls for the 20-denial branch. Expect exactly one occurrence per fixture; moving the first event to t - 1 second produces zero. |
 | `late_arrival` | Synthetic `discovery_burst_late_arrival`: for each branch stage threshold-minus-one qualifying events at t + i seconds; stage the completing event at t + 1 minute in the next cycle. |
 | `retraction` | Synthetic `discovery_burst_retraction`: for each branch first stage its threshold events at t + 1 through t + threshold seconds; next cycle add a qualifying event at t (a new operation for the distinct branch), shifting the crossing earlier and retracting the old anchor. |
 
@@ -247,7 +239,7 @@ Thresholds are 30 distinct service/operation pairs with List/Describe/Get prefix
 | [S53](#s53): `datasets/attack_techniques/T1580/aws_iam_excessive_list_command_usage/aws_iam_excessive_list_command_usage.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `d0e597bf34919e87ff53d757766a71431847d8788ca80ffe78d8ac23bb498f35` | 4196 | non-temporary keys; multi-IP key facts (IP count, span days): (2, 7.010416667), (3, 6.95494213); file span 7.010416667 days | No: GeoIP novelty unverified |
 | [S57](#s57): `datasets/suspicious_behaviour/abnormally_high_cloud_instances_launched/cloudtrail_behavioural_detections.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `8b50b35094902fd94bd7c86b6c48d7e226ee5a63a98436b5da8b9ee716f63d43` | 8100 | non-temporary keys; multi-IP key facts (IP count, span days): (3, 29.932965853); file span 43.000674187 days | No: GeoIP novelty unverified |
 
-These sources are **plausible; verify with GeoIP in week 3**. IP multiplicity and key-level duration do not prove country or ASN novelty. Country and ASN are compared independently over exactly [t - 30 days, t); a novel combination of independently known values stays quiet. Threshold cases vary key-history age. Unless stated otherwise, the key has mature history and the candidate call occurs at t.
+These sources are **plausible; verify with GeoIP in week 3**. IP multiplicity and key-level duration do not prove country or ASN novelty. [Plan 7.4](plan.md#74-rules) compares country and ASN independently over exactly [t - 30 days, t) and marks keys under 30 days old low-confidence; a novel combination of independently known values stays quiet. The analyser reports key duration and IP counts, without evaluating either geographic predicate. Threshold cases vary key-history age. Unless stated otherwise, the key has mature history and the candidate call occurs at t.
 
 **Cases**
 
@@ -274,7 +266,7 @@ These sources are **plausible; verify with GeoIP in week 3**. IP multiplicity an
 | [S47](#s47): `datasets/attack_techniques/T1562.008/update_cloudtrail/aws_cloudtrail_events.json` | `34687547f01df0c3fe36710f23ee8bda1698acc1` / `d64b4d7d12e633c94909b81ac22a603311c50923cc77a46c1b76e4e7d0dae19b` | 7 | findings 0; sensitive calls carrying an access key 1; file span 0.001030093 days | No: call-side candidate only |
 | [S58](#s58): `tests/fixtures/cloudtrail/stratus/cloudtrail-stop/records.json` | in repo | 66 | findings 0; sensitive calls carrying an access key 1; file span 0.000416667 days | No: call-side candidate only |
 
-**GuardDuty sample findings (week 3, after D5) plus synthetic**. All analysed sources report zero finding objects; GuardDuty API calls are not findings. The candidate calls cannot establish a correlation. Synthetic findings use resource_type AccessKey and exact account/key matches; no identity fallback. Threshold cases vary eligible-pair cardinality, with the plus-one case exercising duplicate delivery of the same pair. Retraction of revised finding payloads is not specified by plan 7.4; the n/a below is limited to appended, immutable findings and calls.
+**GuardDuty sample findings (week 3, after D5) plus synthetic**. All analysed sources report zero finding objects; GuardDuty API calls are not findings. The candidate calls cannot establish a correlation. [Plan 7.4](plan.md#74-rules) requires resource_type AccessKey, exact account/key matches and a call within [activity_first_seen - 1 hour, activity_last_seen + 1 hour]; the analyser reports finding and call counts without evaluating the join. Synthetic findings follow those predicates; no identity fallback. Threshold cases vary eligible-pair cardinality, with the plus-one case exercising duplicate delivery of the same pair. The retraction case uses a later update of the same finding to narrow its activity interval and invalidate the earlier match.
 
 **Cases**
 
@@ -287,7 +279,7 @@ These sources are **plausible; verify with GeoIP in week 3**. IP multiplicity an
 | `threshold_plus_1` | Synthetic `guardduty_correlation_threshold_plus_1`: deliver that finding and matching t + 5 minute call twice with unchanged finding_id/event_uid across cycles; retain one pair; distinct calls would instead produce distinct occurrences. |
 | `window_boundary` | Synthetic `guardduty_correlation_window_boundary`: use independent matching calls at t - 1 hour and t + 10 minutes + 1 hour, then 1 second outside each edge; only inclusive endpoints correlate to the [t, t + 10 minutes] finding. |
 | `late_arrival` | Synthetic `guardduty_correlation_late_arrival`: stage a finding for [t, t + 10 minutes], then its matching sensitive call at event time t + 5 minutes in a later cycle. |
-| `retraction` | Synthetic `guardduty_correlation_retraction_noop`: n/a: rule does not retract a matching immutable finding/call pair when unrelated events arrive; after the t + 5 minute call correlates, stage an unrelated call at t + 6 minutes in the next cycle and assert the original pair remains. Finding-revision invalidation requires a separately specified update contract. |
+| `retraction` | Synthetic `guardduty_correlation_retraction`: a finding with activity_first_seen = t and activity_last_seen = t + 2 hours matches a sensitive call at t + 2 hours. In the next cycle stage a finding update with the same finding_id and later updated_at, narrowing activity_last_seen to t + 30 minutes. The call is now outside [first_seen - 1 hour, last_seen + 1 hour]; recomputation uses the updated finding and retracts the occurrence, leaving zero active occurrences. |
 | `finding_first` | Synthetic `guardduty_correlation_finding_first`: stage a finding for [t, t + 10 minutes] first, then its matching t + 5 minute call next cycle; one pair after completion. |
 | `call_first` | Synthetic `guardduty_correlation_call_first`: stage the matching sensitive call at t + 5 minutes first, then the finding for [t, t + 10 minutes] next cycle; same final pair. |
 
@@ -308,6 +300,8 @@ inside the recomputation horizon and baseline models fresh before assertions.
 - `impossible_travel_threshold_minus_1`
 - `impossible_travel_threshold_exact`
 - `impossible_travel_threshold_plus_1`
+- `impossible_travel_speed_threshold_exact`
+- `impossible_travel_speed_threshold_plus_1`
 - `impossible_travel_window_boundary`
 - `impossible_travel_late_arrival`
 - `impossible_travel_retraction`
@@ -378,6 +372,6 @@ inside the recomputation horizon and baseline models fresh before assertions.
 - `guardduty_correlation_threshold_plus_1`
 - `guardduty_correlation_window_boundary`
 - `guardduty_correlation_late_arrival`
-- `guardduty_correlation_retraction_noop`
+- `guardduty_correlation_retraction`
 - `guardduty_correlation_finding_first`
 - `guardduty_correlation_call_first`

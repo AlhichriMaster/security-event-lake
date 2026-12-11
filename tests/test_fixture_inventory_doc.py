@@ -53,6 +53,29 @@ def test_general_cases_in_each_rule_section(document, rule):
         )
 
 
+@pytest.mark.parametrize("rule", RULES)
+def test_scenario_index_matches_recipes_and_summary(document, rule):
+    section = re.search(
+        rf"^## {re.escape(rule)}\n(.*?)(?=^## |\Z)", document, re.MULTILINE | re.DOTALL
+    )
+    index = re.search(
+        rf"^### {re.escape(rule)}\n(.*?)(?=^### |\Z)", document, re.MULTILINE | re.DOTALL
+    )
+    assert section is not None and index is not None
+    recipes = set(re.findall(r"Synthetic `([a-z][a-z0-9_]*)`:", section[1]))
+    indexed = re.findall(r"^- `([a-z][a-z0-9_]*)`$", index[1], re.MULTILINE)
+    assert recipes, f"No synthetic recipes for {rule}"
+    assert len(indexed) == len(set(indexed)), f"Duplicate scenario in {rule} index"
+    assert set(indexed) == recipes, f"Scenario index differs from recipes for {rule}"
+    summary = re.search(
+        rf"^\| {re.escape(rule)} \| [^|]* \| [^|]* \| (\d+) \|",
+        document,
+        re.MULTILINE,
+    )
+    assert summary is not None
+    assert int(summary[1]) == len(recipes), f"Incorrect scenario count for {rule}"
+
+
 def test_pinned_commit_and_source_checksums(document):
     assert PINNED_COMMIT in document
     # Inspect the provenance cells, so malformed hashes cannot evade the test
