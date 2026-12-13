@@ -246,9 +246,10 @@ def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, ho
                 }
             )
         elif name == "Detect":
-            value = {"queries": {"fixture_rule": "query-1"}, "skipped": []}
+            value = {"queries": {"fixture_rule": "query-1"}, "skipped": [], "rules_digest": "d"}
         elif name == "Reconcile":
             assert data["detect_result"]["value"]["queries"] == {"fixture_rule": "query-1"}
+            assert data["detect_result"]["value"]["rules_digest"] == "d"
             value = {"rules": {}}
         elif name == "MarkSuccess":
             assert data["decision_result"]["value"]["detection_ran"] is not skip
@@ -471,7 +472,7 @@ def cli_runner(
     "result",
     [
         {"started": True, "name": "manual-20261213T140537Z"},
-        {"started": False, "reason": "duplicate"},
+        {"started": False, "reason": "duplicate", "name": "manual-20261213T140537Z"},
     ],
 )
 def test_manual_cli_prints_only_small_result(result, capsys):
@@ -499,6 +500,8 @@ def test_manual_cli_prints_only_small_result(result, capsys):
         {"payload": "[]"},
         {"payload": "{}"},
         {"payload": '{"started":true,"name":123}'},
+        {"payload": '{"started":false,"reason":"duplicate"}'},
+        {"payload": '{"started":false,"reason":"duplicate","name":"slot-20261213T1405Z"}'},
         {"function": ""},
         {"function": "bad output\nnot a name"},
     ],

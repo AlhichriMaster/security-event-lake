@@ -38,4 +38,5 @@ CI. Write `$$` for a literal `$` (for example `"$$path"`).
 | `$allow_<field>` | `ARRAY['…']` of strings, or an empty `array(varchar)` |
 
 Filter anchors to `BETWEEN $anchor_start AND $anchor_end`; a row outside the
-horizon fails the cycle. Test-only rules live under `tests/fixtures/detections/`.
+horizon fails the cycle. A row's `anchor_time` must be determined by its
+`occurrence_key`: a stored occurrence whose anchor changes fails the cycle too. Test-only rules live under `tests/fixtures/detections/`.

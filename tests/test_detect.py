@@ -352,8 +352,9 @@ def test_detect_starts_every_rule_and_waits_for_all():
     athena = FakeAthena(
         states={"query-1": ["RUNNING", "SUCCEEDED"], "query-2": ["QUEUED", "RUNNING", "SUCCEEDED"]}
     )
-    result = run_detect(rules_with("b_rule", "a_rule"), athena=athena)
-    assert result == {"queries": {"a_rule": "query-1", "b_rule": "query-2"}, "skipped": []}
+    rules = rules_with("b_rule", "a_rule")
+    result = run_detect(rules, athena=athena)
+    assert result == detected(rules, {"a_rule": "query-1", "b_rule": "query-2"})
     assert [call["WorkGroup"] for call in athena.started] == ["sec-live-writer"] * 2
     assert athena.started[0]["QueryString"] == detect.render(RULE | {"id": "a_rule"}, SLOT, CONFIG)
     assert all(
@@ -365,7 +366,7 @@ def test_detect_starts_every_rule_and_waits_for_all():
 
 def test_detect_with_no_rules_is_a_no_op():
     athena = FakeAthena()
-    assert run_detect({}, athena=athena) == {"queries": {}, "skipped": []}
+    assert run_detect({}, athena=athena) == detected({}, {})
     assert athena.started == []
 
 
@@ -405,7 +406,8 @@ def test_baseline_gating(markers, ready):
         assert result["skipped"] == [] and len(result["queries"]) == 2
         assert sns.messages == []
     else:
-        assert result == {"queries": {"plain_rule": "query-1"}, "skipped": ["baseline_rule"]}
+        assert result["queries"] == {"plain_rule": "query-1"}
+        assert result["skipped"] == ["baseline_rule"]
         assert len(sns.messages) == 1
         message = json.loads(sns.messages[0]["Message"])
         assert message == {"type": "baseline_gated", "slot": SLOT, "rules": ["baseline_rule"]}
@@ -472,12 +474,17 @@ class Clock:
         return self.now
 
 
+def detected(rules, queries):
+    return {"queries": queries, "skipped": [], "rules_digest": detect.rules_digest(rules)}
+
+
 def run_reconcile(state, rows, rule=RULE, slot=SLOT, header=HEADER, clock=None):
     athena = FakeAthena(results={"query-1": pages(rows, header)})
+    rules = {rule["id"]: rule}
     return detect.reconcile(
-        {"slot": slot, "detect": {"queries": {rule["id"]: "query-1"}, "skipped": []}},
+        {"slot": slot, "detect": detected(rules, {rule["id"]: "query-1"})},
         config=CONFIG,
-        rules={rule["id"]: rule},
+        rules=rules,
         athena=athena,
         state=state,
         now=clock or Clock(),
@@ -682,13 +689,47 @@ def test_a_concurrent_writer_fails_the_step():
 def test_results_for_unknown_rules_fail():
     with pytest.raises(detect.DetectionError, match="unknown rules"):
         detect.reconcile(
-            {"slot": SLOT, "detect": {"queries": {"gone": "query-1"}, "skipped": []}},
+            {"slot": SLOT, "detect": detected({}, {"gone": "query-1"})},
             config=CONFIG,
             rules={},
             athena=FakeAthena(),
             state=FakeTable(),
             now=Clock(),
         )
+
+
+@pytest.mark.parametrize(
+    "digest",
+    [None, detect.rules_digest({RULE["id"]: RULE | {"version": 2}}), detect.rules_digest({})],
+)
+def test_a_rule_set_changed_since_detect_fails_without_reading(digest):
+    athena, state = FakeAthena(), FakeTable()
+    event = {"slot": SLOT, "detect": {"queries": {RULE["id"]: "query-1"}, "skipped": []}}
+    if digest is not None:
+        event["detect"]["rules_digest"] = digest
+    with pytest.raises(detect.DetectionError, match="rule set changed"):
+        detect.reconcile(
+            event, config=CONFIG, rules={RULE["id"]: RULE}, athena=athena, state=state, now=Clock()
+        )
+    assert state.writes == []
+
+
+def test_rules_digest_covers_sql_and_params():
+    base = detect.rules_digest({RULE["id"]: RULE})
+    assert base == detect.rules_digest({RULE["id"]: copy.deepcopy(RULE)})
+    assert base != detect.rules_digest({RULE["id"]: RULE | {"sql_text": RULE["sql_text"] + " "}})
+    assert base != detect.rules_digest({RULE["id"]: RULE | {"params": {"extra": 1}}})
+
+
+def test_a_changed_anchor_for_an_existing_occurrence_fails_without_writes():
+    state, clock = FakeTable(), Clock()
+    run_reconcile(state, [row("evt-1")], clock=clock)
+    before, writes = copy.deepcopy(state.items), len(state.writes)
+    # evt-0 is new and would be created; the batch must still write nothing.
+    rows = [row("evt-0"), row("evt-1", anchor="2026-12-13 11:00:00.000000")]
+    with pytest.raises(detect.DetectionError, match="anchor_time changed"):
+        run_reconcile(state, rows, clock=clock)
+    assert len(state.writes) == writes and state.items == before
 
 
 def test_reconcile_result_is_json():

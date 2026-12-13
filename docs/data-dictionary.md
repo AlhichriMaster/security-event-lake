@@ -495,9 +495,10 @@ Merge's own audit and marker behavior is unchanged.
 Scheduled names are `slot-YYYYMMDDTHHMMZ`;
 manual names are `manual-YYYYMMDDTHHMMSSZ`. Duplicate names cannot start another
 execution within Step Functions' name-retention window. `ExecutionAlreadyExists`
-returns `{"started":false,"reason":"duplicate"}`; identical input for a still
-running execution is accepted idempotently by Step Functions and returns the
-starter's normal success result.
+returns `{"started":false,"reason":"duplicate","name":"<name>"}`. Identical
+input for a still running execution is accepted idempotently by Step Functions,
+which returns the existing execution; because its `startDate` predates the call
+by more than a second, the starter reports that as the same duplicate result.
 
 ## Detection occurrences (#18)
 
@@ -514,7 +515,10 @@ same slot always renders the same SQL.
 
 **Detect** starts one Athena query per rule in the writer workgroup, waits for
 all of them and returns only their query IDs, so results never pass through the
-Step Functions payload. A failed query stops the others and fails the cycle.
+Step Functions payload. It also returns `rules_digest`, a sha256 of the loaded
+rule set (ids, versions, SQL, parameters). Reconcile recomputes it from its own
+copy and fails if they differ, so a deploy between the two tasks never reads one
+rule set's results with another's versions; the next cycle re-evaluates. A failed query stops the others and fails the cycle.
 Rules with `requires_baseline: true` run only when `STATE.obs_built_through`
 (a `YYYY-MM-DD` date, written from #33) is at least the slot date minus one
 day; otherwise they are skipped and one ops message lists the skipped rule ids.
@@ -524,7 +528,7 @@ day; otherwise they are skipped and one ops message lists the skipped rule ids.
 | Column | Type | Notes |
 | --- | --- | --- |
 | `occurrence_key` | varchar | The rule's deterministic anchor (plan 7.4); not null |
-| `anchor_time` | timestamp(6) | Must fall inside `[anchor_start, anchor_end]` |
+| `anchor_time` | timestamp(6) | Must fall inside `[anchor_start, anchor_end]`; fixed for a given `occurrence_key` |
 | *each `dedup_fields` entry* | varchar | In the rule's `dedup_fields` order |
 | `severity` | varchar | `low`, `medium`, `high` or `critical` |
 | `condition_event_time` | timestamp(6) | Event time of the evidence that completed the condition |
@@ -535,7 +539,10 @@ day; otherwise they are skipped and one ops message lists the skipped rule ids.
 
 Timestamps are read as UTC (an Athena ` UTC` suffix is accepted). A column
 mismatch, a duplicate `occurrence_key`, an anchor outside the horizon or a bad
-value fails Reconcile before any write.
+value fails Reconcile before any write. `anchor_time` must be a function of
+`occurrence_key`: it is part of the item's sort key, so a stored occurrence
+whose anchor comes back different is a contract violation that fails Reconcile
+before any write, never an in-place update.
 
 **Identifiers.** Hash inputs are compact JSON arrays, so no field value can be
 confused with a separator:
@@ -561,7 +568,7 @@ confused with a separator:
 | `alert_id` | Written by AssignAlerts (#19); Reconcile never removes it |
 
 **Reconcile**, per rule, reads every stored item whose anchor is in the horizon,
-then:
+checks every produced row against them, and only then:
 
 - creates a produced occurrence that does not exist (conditional on absence);
 - updates one whose content changed (status, severity, evidence, counts,

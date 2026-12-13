@@ -37,6 +37,8 @@ RESERVED_COLUMNS = set(LEADING_COLUMNS) | set(TRAILING_COLUMNS)
 SEVERITIES = ("low", "medium", "high", "critical")
 # Stored attributes that make up an occurrence's content; a change to any of
 # them (and only them) is a write, so an unchanged re-run writes nothing.
+# anchor_time is not content: it is part of the sort key and must be a function
+# of occurrence_key, so a changed anchor is a contract violation instead.
 CONTENT = (
     "status",
     "rule_version",
@@ -44,7 +46,6 @@ CONTENT = (
     "dedup_key",
     "dedup_values",
     "severity",
-    "anchor_time",
     "condition_event_time",
     "condition_staged_at",
     "evidence_event_uids",
@@ -72,6 +73,12 @@ def duration(value):
     if not (isinstance(value, str) and len(value) >= 2 and value[-1] in DURATION_UNITS):
         raise DetectionError(f"bad duration {value!r}")
     return timedelta(seconds=int(value[:-1]) * DURATION_UNITS[value[-1]])
+
+
+def rules_digest(rules):
+    """Identifies the exact rule set a task loaded (ids, versions, SQL, params)."""
+    text = json.dumps(rules, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def load_rules(path=RULES_PATH):
@@ -206,7 +213,9 @@ def detect(event, *, config, rules, athena, state, sns, remaining_ms, sleep=time
             except Exception:
                 LOG.error("rule query cancellation failed; writer fence required")
         raise
-    return {"queries": queries, "skipped": skipped}
+    # Reconcile checks this: a deploy between the two tasks must not interpret
+    # one rule set's results with another's versions or contract.
+    return {"queries": queries, "skipped": skipped, "rules_digest": rules_digest(rules)}
 
 
 def check_time(remaining_ms):
@@ -344,34 +353,50 @@ def reconcile_rule(rule, header, rows, *, slot, config, state, now):
     existing = {
         item["occurrence_id"]: item for item in stored(state, rule_id, anchor_start, anchor_end)
     }
+    # Plan every write before making any, so a contract violation writes nothing.
+    creates, updates = [], []
     counts = {"created": 0, "updated": 0, "retracted": 0, "unchanged": 0}
-    written_at = iso(now())
     for occurrence_id, item in produced.items():
         old = existing.get(occurrence_id)
         if old is None:
-            state.put_item(
-                Item=item
-                | {"created_at": written_at, "updated_at": written_at, "last_produced_slot": slot},
-                ConditionExpression="attribute_not_exists(PK)",
-            )
-            counts["created"] += 1
+            creates.append(item)
             continue
+        if old["anchor_time"] != item["anchor_time"]:
+            raise DetectionError(f"{rule_id}: anchor_time changed for an existing occurrence")
         changes = {field: item[field] for field in CONTENT if old.get(field) != item[field]}
-        if not changes:
+        if changes:
+            # alert_id (#19) and created_at are never in CONTENT, so they are preserved.
+            updates.append((old, changes | {"last_produced_slot": slot}))
+        else:
             counts["unchanged"] += 1
-            continue
-        # alert_id (#19) and created_at are never in CONTENT, so they are preserved.
-        update(state, old, changes | {"last_produced_slot": slot}, written_at)
+    retractions = [
+        old
+        for occurrence_id, old in existing.items()
+        if occurrence_id not in produced and old.get("status") == "active"
+    ]
+    written_at = iso(now())
+    for item in creates:
+        state.put_item(
+            Item=item
+            | {"created_at": written_at, "updated_at": written_at, "last_produced_slot": slot},
+            ConditionExpression="attribute_not_exists(PK)",
+        )
+        counts["created"] += 1
+    for old, changes in updates:
+        update(state, old, changes, written_at)
         counts["updated"] += 1
-    for occurrence_id, old in existing.items():
-        if occurrence_id not in produced and old.get("status") == "active":
-            update(state, old, {"status": "retracted"}, written_at)
-            counts["retracted"] += 1
+    for old in retractions:
+        update(state, old, {"status": "retracted"}, written_at)
+        counts["retracted"] += 1
     LOG.info("reconciled %s: %s", rule_id, counts)
     return counts
 
 
 def reconcile(event, *, config, rules, athena, state, now):
+    if event["detect"].get("rules_digest") != rules_digest(rules):
+        raise DetectionError(
+            "rule set changed between Detect and Reconcile; the next cycle re-evaluates"
+        )
     queries = event["detect"]["queries"]
     unknown = set(queries) - set(rules)
     if unknown:
