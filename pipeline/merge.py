@@ -142,18 +142,17 @@ class Athena:
 def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.monotonic):
     cycle = now().astimezone(UTC).replace(microsecond=0)
     started = monotonic()
-    marker = None
     # Validate bounded events before doing any state IO.
+    if not isinstance(event, dict) or set(event) not in (set(), {"start", "end"}):
+        raise ValueError("event must be {} or contain exactly start and end")
     if event:
         window = window_for(event, None, cycle, config.initial_start)
     else:
-        marker = (
-            state.get_item(Key=STATE_KEY, ConsistentRead=True).get("Item", {}).get("merged_through")
-        )
-        window = window_for(event, marker, cycle, config.initial_start)
-    predicate = sql.window_predicate(window.start, window.end)
+        # Invocation-time placeholder for audit/alert if state cannot yield a window.
+        window = Window(cycle, cycle, False)
     counts = {"rows_in": 0, "rows_out": 0, "bytes_scanned": 0, "duration_ms": 0}
-    current_table, current_check = "all", "merge"
+    current_table, current_check = "state", "marker_read"
+    bounds = {}
 
     def refresh_counts():
         counts["bytes_scanned"] = athena.bytes_scanned
@@ -168,14 +167,24 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
         )
 
     try:
+        if not window.bounded:
+            marker = (
+                state.get_item(Key=STATE_KEY, ConsistentRead=True)
+                .get("Item", {})
+                .get("merged_through")
+            )
+            current_check = "window"
+            window = window_for(event, marker, cycle, config.initial_start)
+        predicate = sql.window_predicate(window.start, window.end)
         for current_table in sql.SCHEMAS:
             current_check = "source_bounds"
             result = athena.execute(
-                sql.bounds_sql(config.landing_db, current_table, predicate),
+                sql.bounds_sql(config.landing_db, current_table, predicate, cycle),
                 table=current_table,
                 check=current_check,
             )
             count, minimum, maximum = result.rows[0]
+            bounds[current_table] = (minimum, maximum)
             counts["rows_in"] += int(count)
             if int(count) == 0:
                 continue
@@ -207,7 +216,12 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
         # Always reconcile receipts, including tables whose source window is empty.
         for current_table in sql.SCHEMAS:
             for current_check, statement in sql.checks_sql(
-                config.landing_db, config.staged_db, current_table, predicate, cycle
+                config.landing_db,
+                config.staged_db,
+                current_table,
+                predicate,
+                *bounds[current_table],
+                cycle,
             ).items():
                 result = athena.execute(statement, table=current_table, check=current_check)
                 violations = int(result.rows[0][0])

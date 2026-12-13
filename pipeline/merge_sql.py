@@ -51,14 +51,27 @@ def window_predicate(start, end):
     return "(" + " OR ".join(predicates) + ")"
 
 
-def source(db, name, predicate):
-    return f"SELECT * FROM {table(db, name)} WHERE {predicate}"
+def landing_predicate(predicate, cycle):
+    # Event Parquet and JSON receipts both expose timestamp columns in Glue.
+    return f'{predicate} AND "_ingested_at" <= {timestamp(cycle)}'
 
 
-def bounds_sql(db, name, predicate):
+def source(db, name, predicate, cycle):
+    return f"SELECT * FROM {table(db, name)} WHERE {landing_predicate(predicate, cycle)}"
+
+
+def bounds_sql(db, name, predicate, cycle):
     return (
         "SELECT count(*) AS rows_in, min(event_time) AS min_time, "
-        f"max(event_time) AS max_time FROM ({source(db, name, predicate)})"
+        f"max(event_time) AS max_time FROM ({source(db, name, predicate, cycle)})"
+    )
+
+
+def target_bounds(minimum, maximum):
+    return (
+        f"target.event_time BETWEEN {timestamp(minimum)} AND {timestamp(maximum)}"
+        if minimum is not None and maximum is not None
+        else "FALSE"
     )
 
 
@@ -74,11 +87,7 @@ def merge_sql(landing, staged, name, predicate, minimum, maximum, cycle):
     match = " AND ".join(f"target.{ident(k)} = source.{ident(k)}" for k in KEYS[name])
     # A source consisting entirely of null times still inserts and fails the
     # blocking null check. Never silently drop invalid rows at the bounds step.
-    pruning = (
-        f"target.event_time BETWEEN {timestamp(minimum)} AND {timestamp(maximum)}"
-        if minimum is not None and maximum is not None
-        else "FALSE"
-    )
+    pruning = target_bounds(minimum, maximum)
     return f"""MERGE INTO {table(staged, name)} AS target
 USING (
   SELECT {", ".join(ident(c) for c in columns)}
@@ -87,7 +96,7 @@ USING (
       PARTITION BY {keys} ORDER BY "_ingested_at", "_source_file"
     ) AS rn
     FROM {table(landing, name)}
-    WHERE {predicate}
+    WHERE {landing_predicate(predicate, cycle)}
   ) deduplicated
   WHERE rn = 1
 ) AS source
@@ -100,8 +109,9 @@ WHEN NOT MATCHED THEN INSERT (
 )"""
 
 
-def checks_sql(landing, staged, name, predicate, cycle):
-    window = source(landing, name, predicate)
+def checks_sql(landing, staged, name, predicate, minimum, maximum, cycle):
+    window = source(landing, name, predicate, cycle)
+    cutoff_predicate = landing_predicate(predicate, cycle)
     target = table(staged, name)
     touched = (
         f"CAST(event_time AS date) IN (SELECT DISTINCT CAST(event_time AS date) FROM ({window}))"
@@ -121,25 +131,30 @@ WHERE ("_staged_at" = {timestamp(cycle)} OR {touched})
 ) duplicates""",
         # Match the hash in the file basename, not source_file alone: different
         # versions/ETags of the same raw key must not share a reconciliation count.
+        # Retries reuse the hash, but each arrival partition has its own receipt.
         "receipts": f"""WITH receipts AS (
-  SELECT object_hash, source_file, element_at(rows_per_table, '{name}') AS expected
-  FROM {table(landing, "receipts")} WHERE {predicate}
+  SELECT arrival_date, arrival_hour, object_hash, source_file,
+    element_at(rows_per_table, '{name}') AS expected
+  FROM {table(landing, "receipts")} WHERE {cutoff_predicate}
 ), landed AS (
-  SELECT regexp_extract("$path", '/([0-9a-f]{{64}})[.]parquet$', 1) AS object_hash,
+  SELECT arrival_date, arrival_hour,
+    regexp_extract("$path", '/([0-9a-f]{{64}})[.]parquet$', 1) AS object_hash,
     "_source_file" AS source_file, count(*) AS actual
-  FROM {table(landing, name)} WHERE {predicate}
-  GROUP BY 1, 2
+  FROM {table(landing, name)} WHERE {cutoff_predicate}
+  GROUP BY 1, 2, 3, 4
 )
 SELECT count(*) AS violations,
   coalesce(sum(receipts.expected), 0) AS expected,
   coalesce(sum(coalesce(landed.actual, 0)), 0) AS actual
 FROM receipts LEFT JOIN landed
-  ON receipts.object_hash = landed.object_hash AND receipts.source_file = landed.source_file
+  ON receipts.arrival_date = landed.arrival_date AND receipts.arrival_hour = landed.arrival_hour
+  AND receipts.object_hash = landed.object_hash AND receipts.source_file = landed.source_file
 WHERE receipts.expected IS NULL OR receipts.expected <> coalesce(landed.actual, 0)""",
         "coverage": f"""SELECT count(*) AS violations FROM (
   SELECT DISTINCT {keys} FROM ({window})
 ) source
-WHERE NOT EXISTS (SELECT 1 FROM {target} target WHERE {match})""",
+WHERE NOT EXISTS (SELECT 1 FROM {target} target WHERE {match}
+  AND {target_bounds(minimum, maximum)})""",
     }
 
 

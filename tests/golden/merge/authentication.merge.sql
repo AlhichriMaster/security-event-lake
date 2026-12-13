@@ -6,7 +6,7 @@ USING (
       PARTITION BY "event_uid" ORDER BY "_ingested_at", "_source_file"
     ) AS rn
     FROM "sec_live_landing"."authentication"
-    WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01'))
+    WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01')) AND "_ingested_at" <= CAST(TIMESTAMP '2026-12-13 01:23:45.000000' AS timestamp(6))
   ) deduplicated
   WHERE rn = 1
 ) AS source

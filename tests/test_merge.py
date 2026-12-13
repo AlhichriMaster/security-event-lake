@@ -1,6 +1,8 @@
 """Offline scripted Athena/DynamoDB/SNS proofs; never create AWS clients."""
 
 import json
+import re
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -91,11 +93,12 @@ class ConditionalFailure(Exception):
 
 
 class FakeState:
-    def __init__(self, marker=None, *, fail=False):
+    def __init__(self, marker=None, *, fail=False, read_failure=False):
         self.marker = marker
         self.updates = []
         self.reads = []
         self.fail = fail
+        self.read_failure = read_failure
         self.meta = SimpleNamespace(
             client=SimpleNamespace(
                 exceptions=SimpleNamespace(
@@ -106,6 +109,8 @@ class FakeState:
 
     def get_item(self, **request):
         self.reads.append(request)
+        if self.read_failure:
+            raise RuntimeError("SECRET_RECORD_CONTENT")
         return {"Item": {"merged_through": self.marker}} if self.marker else {}
 
     def update_item(self, **request):
@@ -138,7 +143,7 @@ def execute(client=None, state=None, sns=None, event=None, now=None, remaining=N
     sns = sns or FakeSNS()
     runner = Athena(client, CONFIG.workgroup, remaining or (lambda: 300000), sleep=lambda _: None)
     result = run_merge(
-        event or {},
+        {} if event is None else event,
         config=CONFIG,
         athena=runner,
         state=state,
@@ -244,6 +249,36 @@ def test_marker_error_fails_safely():
     assert sns.messages
 
 
+@pytest.mark.parametrize(
+    ("marker", "read_failure", "check"),
+    [
+        ("2026-12-13T00:00:00Z", True, "marker_read"),
+        ("2026-12-14T00:00:00Z", False, "window"),
+        ("SECRET_RECORD_CONTENT", False, "window"),
+    ],
+)
+def test_prelude_failure_is_sanitized_audited_and_alerted(marker, read_failure, check, caplog):
+    client, sns = FakeAthena(), FakeSNS()
+    state = FakeState(marker, read_failure=read_failure)
+    with pytest.raises(MergeFailure) as error:
+        execute(client, state, sns)
+    assert (error.value.check, error.value.table) == (check, "state")
+    assert state.marker == marker and not state.updates
+    assert len(client.statements) == 1 and "'failed'" in client.statements[0]
+    summary = json.loads(sns.messages[0]["Message"])
+    assert summary == {
+        "check": check,
+        "table": "state",
+        "counts": {"rows_in": 0, "rows_out": 0, "bytes_scanned": 0, "duration_ms": 0},
+        "window_start": iso(CYCLE),
+        "window_end": iso(CYCLE),
+    }
+    assert sql.literal(json.dumps(summary, sort_keys=True)) in client.statements[0]
+    assert "SECRET_RECORD_CONTENT" not in (
+        str(error.value) + json.dumps(sns.messages) + client.statements[0] + caplog.text
+    )
+
+
 def test_empty_window_skips_merges_but_checks_receipts():
     result, client, _, _ = execute(FakeAthena(empty=True))
     assert result["rows_in"] == result["rows_out"] == 0
@@ -317,12 +352,17 @@ def test_window_overlap_initial_and_month_boundary():
 def test_invalid_windows_rejected(event):
     with pytest.raises(ValueError):
         window_for(event, None, CYCLE, CONFIG.initial_start)
+    client, state, sns = FakeAthena(), FakeState(), FakeSNS()
+    with pytest.raises(ValueError):
+        execute(client, state, sns, event=event)
+    assert not (client.requests or state.reads or state.updates or sns.messages)
 
 
 def rendered(name, cycle=CYCLE):
     window = window_for({}, None, CYCLE, CONFIG.initial_start)
     predicate = sql.window_predicate(window.start, window.end)
     return {
+        "bounds": sql.bounds_sql(CONFIG.landing_db, name, predicate, cycle),
         "merge": sql.merge_sql(
             CONFIG.landing_db,
             CONFIG.staged_db,
@@ -332,7 +372,15 @@ def rendered(name, cycle=CYCLE):
             "2026-12-13 01:00:00.000",
             cycle,
         ),
-        **sql.checks_sql(CONFIG.landing_db, CONFIG.staged_db, name, predicate, cycle),
+        **sql.checks_sql(
+            CONFIG.landing_db,
+            CONFIG.staged_db,
+            name,
+            predicate,
+            "2026-12-12 23:00:00.000",
+            "2026-12-13 01:00:00.000",
+            cycle,
+        ),
     }
 
 
@@ -361,6 +409,131 @@ def test_null_source_times_are_not_skipped():
     statement = sql.merge_sql("landing", "staged", "api_activity", "TRUE", None, None, CYCLE)
     assert "AND FALSE" in statement
     assert "WHEN NOT MATCHED THEN INSERT" in statement
+
+
+@pytest.mark.parametrize(
+    "event", [{}, {"start": "2026-12-01T00:00:00Z", "end": "2026-12-02T00:00:00Z"}]
+)
+def test_every_landing_read_has_the_same_cycle_cutoff(event):
+    _, client, _, _ = execute(event=event, now=lambda: CYCLE.replace(microsecond=123456))
+    statements = [s for s in client.statements if CONFIG.landing_db in s]
+    assert len(statements) == 18
+    for statement in statements:
+        # Receipts read two landing tables; all other statements read one.
+        assert statement.count(f'"_ingested_at" <= {sql.timestamp(CYCLE)}') == statement.count(
+            f'FROM "{CONFIG.landing_db}".'
+        )
+    for name in sql.SCHEMAS:
+        coverage = next(s for s in statements if "WHERE NOT EXISTS" in s and f'"{name}"' in s)
+        assert (
+            "target.event_time BETWEEN "
+            f"{sql.timestamp('2026-12-12 23:00:00.000')} AND "
+            f"{sql.timestamp('2026-12-13 01:00:00.000')}"
+        ) in coverage.split("WHERE NOT EXISTS", 1)[1]
+
+
+def test_empty_bounds_never_allow_an_unpruned_coverage_scan():
+    _, client, _, _ = execute(FakeAthena(empty=True))
+    coverage = [s for s in client.statements if "WHERE NOT EXISTS" in s]
+    assert len(coverage) == 3
+    assert all("AND FALSE" in s.split("WHERE NOT EXISTS", 1)[1] for s in coverage)
+
+
+@pytest.mark.parametrize("first_receipt", [False, True])
+@pytest.mark.parametrize("missing_row", [False, True])
+def test_receipts_reconcile_retries_per_arrival_partition(first_receipt, missing_row):
+    # Execute the rendered receipt SELECT locally, adapting only the timestamp
+    # literal and Athena scalar functions. The joins/grouping are unchanged.
+    # SQL identifiers below are fixed test configuration; all row values are bound.
+    connection = sqlite3.connect(":memory:")
+    connection.execute(f"ATTACH DATABASE ':memory:' AS {CONFIG.landing_db}")
+    connection.create_function("element_at", 2, lambda value, key: json.loads(value).get(key))
+    connection.create_function(
+        "regexp_extract", 3, lambda value, pattern, group: re.search(pattern, value)[group]
+    )
+    connection.execute(
+        f"CREATE TABLE {CONFIG.landing_db}.receipts "
+        "(arrival_date, arrival_hour, object_hash, source_file, rows_per_table, _ingested_at)"
+    )
+    object_hash, source_file = "a" * 64, "synthetic-object"
+    try:
+        for name in sql.SCHEMAS:
+            connection.execute(
+                f"CREATE TABLE {CONFIG.landing_db}.{name} "
+                '(arrival_date, arrival_hour, "$path", _source_file, _ingested_at)'
+            )
+            for hour in ("00", "01"):
+                for _ in range(1 if missing_row and hour == "01" else 2):
+                    connection.execute(
+                        f"INSERT INTO {CONFIG.landing_db}.{name} VALUES (?, ?, ?, ?, ?)",  # noqa: S608
+                        (
+                            "2026-12-13",
+                            hour,
+                            f"landing/{name}/arrival_hour={hour}/{object_hash}.parquet",
+                            source_file,
+                            f"2026-12-13 {hour}:01:00.000000",
+                        ),
+                    )
+            # A later object in the current hour must be ignored by both CTEs.
+            connection.execute(
+                f"INSERT INTO {CONFIG.landing_db}.{name} VALUES (?, ?, ?, ?, ?)",  # noqa: S608
+                ("2026-12-13", "01", f"landing/{'b' * 64}.parquet", "later", "2026-12-13 01:24:00"),
+            )
+        for hour in ("00", "01") if first_receipt else ("01",):
+            connection.execute(
+                f"INSERT INTO {CONFIG.landing_db}.receipts VALUES (?, ?, ?, ?, ?, ?)",  # noqa: S608
+                (
+                    "2026-12-13",
+                    hour,
+                    object_hash,
+                    source_file,
+                    json.dumps(dict.fromkeys(sql.SCHEMAS, 2)),
+                    f"2026-12-13 {hour}:01:00.000000",
+                ),
+            )
+        connection.execute(
+            f"INSERT INTO {CONFIG.landing_db}.receipts VALUES (?, ?, ?, ?, ?, ?)",  # noqa: S608
+            (
+                "2026-12-13",
+                "01",
+                "b" * 64,
+                "later",
+                json.dumps(dict.fromkeys(sql.SCHEMAS, 99)),
+                "2026-12-13 01:24:00",
+            ),
+        )
+
+        class ReceiptAthena(FakeAthena):
+            def paginate(self, QueryExecutionId):
+                statement = self.statements[int(QueryExecutionId)]
+                if not statement.startswith("WITH receipts"):
+                    yield from super().paginate(QueryExecutionId)
+                    return
+                statement = statement.replace(
+                    sql.timestamp(CYCLE), sql.literal(CYCLE.strftime("%Y-%m-%d %H:%M:%S.%f"))
+                )
+                row = connection.execute(statement).fetchone()
+                yield {
+                    "ResultSet": {
+                        "Rows": [
+                            {"Data": [{"VarCharValue": "header"}]},
+                            {"Data": [{"VarCharValue": str(value)} for value in row]},
+                        ]
+                    }
+                }
+
+        client, state, sns = ReceiptAthena(), FakeState(), FakeSNS()
+        if missing_row:
+            with pytest.raises(MergeFailure, match="receipts") as error:
+                execute(client, state, sns)
+            assert error.value.counts == {"violations": 1, "expected": 2, "actual": 1}
+            assert not state.updates
+            assert "'failed'" in client.statements[-1] and sns.messages
+        else:
+            result, _, _, _ = execute(client, state, sns)
+            assert result["marker_updated"] and not sns.messages
+    finally:
+        connection.close()
 
 
 def test_schema_types_and_order_match_normaliser():
