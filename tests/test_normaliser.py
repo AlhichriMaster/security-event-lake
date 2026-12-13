@@ -311,6 +311,145 @@ def test_parseable_guardduty_scalar_is_a_record_reject():
     assert receipts[0]["source_record_count"] == 1
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("terminal_newline", [False, True])
+def test_guardduty_physical_lines_preserve_unicode_and_blank_indexes(newline, terminal_newline):
+    finding = {
+        "id": "unicode-finding",
+        "updatedAt": "2026-12-01T01:02:03Z",
+        "title": "a\u2028b\u0085c",
+    }
+    line = json.dumps(finding, ensure_ascii=False)
+    body = newline.join(["", line, "", "invalid"])
+    if terminal_newline:
+        body += newline
+    message = notification("unicode", key="guardduty/AWSLogs/111111111111/GuardDuty/u.jsonl.gz")
+    s3 = FakeS3()
+    s3.add(message, data=gzip.compress(body.encode()))
+    assert run(s3, [message]) == {"batchItemFailures": []}
+    rows, rejects, receipts = decoded(s3)
+    assert len(rows["detection_finding"]) == 1
+    assert rows["detection_finding"][0]["title"] == finding["title"]
+    assert rejects == [
+        {"reason": "unparseable_line", "index": index, "record": raw}
+        for index, raw in [(0, ""), (2, ""), (3, "invalid")]
+    ]
+    assert receipts[0]["source_record_count"] == 4
+
+
+def test_guardduty_ignores_only_one_terminal_empty_element_and_strips_only_one_cr():
+    assert handler.parse_records(b"{}\n\n", "guardduty") == [({}, None), ("", "unparseable_line")]
+    assert handler.parse_records(b"{}\ninvalid\r\r\n", "guardduty") == [
+        ({}, None),
+        ("invalid\r", "unparseable_line"),
+    ]
+
+
+@pytest.mark.parametrize("missing", ["DATA_ORIGIN", "NORMALISER_VERSION"])
+def test_missing_provenance_environment_fails_each_message_before_s3_io(monkeypatch, missing):
+    monkeypatch.delenv(missing)
+    messages = [notification("first"), notification("second")]
+    s3 = FakeS3()
+    assert run(s3, messages) == {
+        "batchItemFailures": [{"itemIdentifier": m["messageId"]} for m in messages]
+    }
+    assert s3.gets == s3.puts == []
+
+
+def test_provenance_environment_is_read_once_before_s3_io(monkeypatch):
+    s3, message = FakeS3(), notification("env")
+    s3.add(message, [VALID])
+    original_get = s3.get_object
+
+    def get_without_env(**request):
+        monkeypatch.delenv("DATA_ORIGIN")
+        monkeypatch.delenv("NORMALISER_VERSION")
+        return original_get(**request)
+
+    s3.get_object = get_without_env
+    assert run(s3, [message]) == {"batchItemFailures": []}
+    rows, _, receipts = decoded(s3)
+    assert rows["api_activity"][0]["data_origin"] == "synthetic"
+    assert receipts[0]["data_origin"] == "synthetic"
+    assert receipts[0]["normaliser_version"] == "offline-archive-sha256"
+
+
+@pytest.mark.parametrize("include_valid", [False, True])
+def test_guardduty_parser_recursion_is_a_line_reject(include_valid):
+    # Python 3.13's C JSON parser has a separate recursion limit.
+    deep_line = "[" * 10000 + "0" + "]" * 10000
+    finding = {"id": "valid", "updatedAt": "2026-12-01T01:02:03Z"}
+    body = deep_line + "\n" + (json.dumps(finding) + "\n" if include_valid else "")
+    message = notification("deep", key="guardduty/AWSLogs/111111111111/GuardDuty/deep.jsonl.gz")
+    s3 = FakeS3()
+    s3.add(message, data=gzip.compress(body.encode()))
+    if not include_valid:
+        assert run(s3, [message]) == {"batchItemFailures": [{"itemIdentifier": "deep"}]}
+        assert s3.puts == []
+        return
+    assert run(s3, [message]) == {"batchItemFailures": []}
+    rows, rejects, receipts = decoded(s3)
+    assert len(rows["detection_finding"]) == 1
+    assert rejects == [{"reason": "unparseable_line", "index": 0, "record": deep_line}]
+    assert receipts[0]["source_record_count"] == 2
+
+
+@pytest.mark.parametrize(
+    "source_kind, nested_field, reason",
+    [
+        ("cloudtrail", "requestParameters", "record_too_deep"),
+        ("cloudtrail", "unused", "record_too_deep"),
+        ("guardduty", "unused", "unparseable_line"),
+    ],
+)
+def test_canonical_recursion_rejects_record_and_preserves_raw_json(
+    monkeypatch, source_kind, nested_field, reason
+):
+    valid = (
+        VALID
+        if source_kind == "cloudtrail"
+        else {"id": "valid", "updatedAt": "2026-12-01T01:02:03Z"}
+    )
+    raw = json.dumps(valid)[:-1] + f',"{nested_field}":' + "[" * 300 + "0" + "]" * 300 + "}"
+    if source_kind == "cloudtrail":
+        message = notification("deep")
+        body = '{"Records":[' + raw + "," + json.dumps(valid) + "]}"
+    else:
+        message = notification("deep", key="guardduty/AWSLogs/111111111111/GuardDuty/deep.jsonl.gz")
+        body = raw + "\n" + json.dumps(valid) + "\n"
+    original_canonical = handler.canonical
+    # Use the stdlib Python encoder so sys.setrecursionlimit controls this test.
+    monkeypatch.setattr(json.encoder, "c_make_encoder", None)
+
+    def canonical_with_lower_recursion_limit(value):
+        # Exercise real JSON encoder exhaustion independently of the parser's limit.
+        limit = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(200)
+            return original_canonical(value)
+        finally:
+            sys.setrecursionlimit(limit)
+
+    monkeypatch.setattr(handler, "canonical", canonical_with_lower_recursion_limit)
+    s3 = FakeS3()
+    s3.add(message, data=gzip.compress(body.encode()))
+    assert run(s3, [message]) == {"batchItemFailures": []}
+    rows, rejects, receipts = decoded(s3)
+    assert sum(map(len, rows.values())) == 1
+    assert len(rejects) == 1
+    reject = rejects[0]
+    assert (reject["reason"], reject["index"]) == (reason, 0)
+    nested = reject["record"].pop(nested_field)
+    for _ in range(300):
+        assert isinstance(nested, list) and len(nested) == 1
+        nested = nested[0]
+    assert nested == 0
+    assert reject["record"] == valid
+    assert receipts[0]["source_record_count"] == 2
+    assert receipts[0]["rejects_by_reason"] == {reason: 1}
+    assert s3.puts[-1]["Key"].startswith("landing/_receipts/")
+
+
 @pytest.mark.parametrize(
     "failure", ["get", "gzip", "parquet", "rejects", "receipt", "body", "etag"]
 )
@@ -350,8 +489,9 @@ def test_failures_retry_only_failed_message_and_receipt_is_last(failure, capsys)
     logs = capsys.readouterr().out
     assert "private" not in logs
     log = json.loads(logs)
-    assert set(log) == {"action", "key", "reason"}
+    assert set(log) == {"action", "messageId", "key", "reason"}
     assert log["action"] == "failed"
+    assert log["messageId"] == "failure"
     assert len(s3.puts) == 6 + {"rejects": 1, "receipt": 2}.get(failure, 0)
     assert all(body.closed for body in s3.bodies)
 

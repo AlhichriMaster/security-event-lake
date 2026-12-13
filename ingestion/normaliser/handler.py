@@ -116,6 +116,31 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def reject_json(reject):
+    """Preserve deep raw JSON in rejects without using the Python call stack."""
+    parts = []
+    pending = [(reject, False)]
+    while pending:
+        value, literal = pending.pop()
+        if literal:
+            parts.append(value)
+        elif isinstance(value, (dict, list)):
+            is_object = isinstance(value, dict)
+            parts.append("{" if is_object else "[")
+            pending.append(("}" if is_object else "]", True))
+            entries = sorted(value.items()) if is_object else list(enumerate(value))
+            for index in range(len(entries) - 1, -1, -1):
+                key, item = entries[index]
+                pending.append((item, False))
+                if is_object:
+                    pending.append((canonical(key) + ":", True))
+                if index:
+                    pending.append((",", True))
+        else:
+            parts.append(canonical(value))
+    return "".join(parts)
+
+
 def text(value):
     return value if isinstance(value, str) and value else None
 
@@ -319,11 +344,15 @@ def parse_records(payload, source_kind):
         return [(record, None) for record in document["Records"]]
     records = []
     parseable = False
-    for line in payload.decode("utf-8").splitlines():
+    lines = payload.decode("utf-8").split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    for line in lines:
+        line = line.removesuffix("\r")
         try:
             records.append((json.loads(line, parse_constant=invalid_json_constant), None))
             parseable = True
-        except ValueError:
+        except (ValueError, RecursionError):
             records.append((line, "unparseable_line"))
     if not parseable:
         raise ValueError("no_parseable_guardduty_line")
@@ -337,6 +366,8 @@ def process_batch(event, *, s3, landing_bucket, now, run_id):
         key = None
         message_id = message["messageId"]
         try:
+            data_origin = os.environ["DATA_ORIGIN"]
+            normaliser_version = os.environ["NORMALISER_VERSION"]
             detail = json.loads(message["body"])["detail"]
             obj = detail["object"]
             key = obj["key"]
@@ -370,12 +401,22 @@ def process_batch(event, *, s3, landing_bucket, now, run_id):
                     if not isinstance(record, dict):
                         reason = "not_an_object"
                     else:
-                        result, reason = mapper(record)
+                        try:
+                            result, reason = mapper(record)
+                            if reason is None:
+                                record_hash = hashlib.sha256(
+                                    canonical(record).encode("utf-8")
+                                ).hexdigest()
+                        except RecursionError:
+                            reason = (
+                                "record_too_deep"
+                                if source_kind == "cloudtrail"
+                                else "unparseable_line"
+                            )
                 if reason:
                     rejects.append({"reason": reason, "index": index, "record": record})
                     continue
                 table_name, row = result
-                record_hash = hashlib.sha256(canonical(record).encode("utf-8")).hexdigest()
                 row["_record_hash"] = record_hash
                 row["event_uid"] = row["event_uid"] or record_hash
                 rows[table_name].append(row)
@@ -386,7 +427,7 @@ def process_batch(event, *, s3, landing_bucket, now, run_id):
                 "_source_file": source_file,
                 "_run_id": run_id,
                 "_ingested_at": t,
-                "data_origin": os.environ["DATA_ORIGIN"],
+                "data_origin": data_origin,
             }
             for table_name, table_rows in rows.items():
                 if not table_rows:
@@ -402,7 +443,7 @@ def process_batch(event, *, s3, landing_bucket, now, run_id):
                     Body=output.getvalue(),
                 )
             if rejects:
-                data = "".join(canonical(reject) + "\n" for reject in rejects).encode("utf-8")
+                data = "".join(reject_json(reject) + "\n" for reject in rejects).encode("utf-8")
                 s3.put_object(
                     Bucket=landing_bucket,
                     Key=f"landing/_rejects/{partition}/{object_hash}.jsonl.gz",
@@ -424,7 +465,7 @@ def process_batch(event, *, s3, landing_bucket, now, run_id):
                 "_ingested_at": t.isoformat().replace("+00:00", "Z"),
                 "_run_id": run_id,
                 "data_origin": provenance["data_origin"],
-                "normaliser_version": os.environ["NORMALISER_VERSION"],
+                "normaliser_version": normaliser_version,
             }
             # The receipt is the completion marker and must always be written last.
             s3.put_object(
@@ -435,7 +476,16 @@ def process_batch(event, *, s3, landing_bucket, now, run_id):
             )
         except Exception as exc:
             # Exception messages may contain raw input (gzip/JSON/Arrow); omit them.
-            print(json.dumps({"action": "failed", "key": key, "reason": type(exc).__name__}))
+            print(
+                json.dumps(
+                    {
+                        "action": "failed",
+                        "messageId": message_id,
+                        "key": key,
+                        "reason": type(exc).__name__,
+                    }
+                )
+            )
             failures.append({"itemIdentifier": message_id})
     return {"batchItemFailures": failures}
 

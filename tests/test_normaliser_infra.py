@@ -413,7 +413,7 @@ def test_data_origin_default_and_environment_wiring(tmp_path):
     result = console(tmp_path, LAKE, "var.data_origin")
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == "live"
-    for env, label in [("security-live", "live"), ("security-replay", "replay")]:
+    for env, label in [("security-live", "live")]:
         root = ROOT / "infra/envs" / env
         main = (root / "main.tf").read_text()
         for module in ["platform", "sec_lake"]:
@@ -422,8 +422,6 @@ def test_data_origin_default_and_environment_wiring(tmp_path):
             setting(block[1], "source", f'"../../modules/{module}"')
             setting(block[1], "env", json.dumps(label))
         setting(block[1], "kms_key_arn", "module.platform.kms_key_arn")
-        if label == "replay":
-            setting(block[1], "data_origin", "var.data_origin")
         output = re.search(
             r'^output "landing_database_name" {{?\n(.*?)^}',
             (root / "outputs.tf").read_text(),

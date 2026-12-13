@@ -216,7 +216,7 @@ These are operational records with no OCSF mapping.
 
 | Source | Reject reasons, in validation order |
 | --- | --- |
-| CloudTrail | not_an_object; missing_event_time; unparseable_event_time; missing_event_name; missing_event_source |
+| CloudTrail | not_an_object; missing_event_time; unparseable_event_time; missing_event_name; missing_event_source; record_too_deep |
 | GuardDuty | unparseable_line; not_an_object; missing_finding_id; missing_updated_at; unparseable_updated_at |
 
 A required timestamp must carry an explicit zone. Missing/null/empty required
@@ -225,6 +225,14 @@ GuardDuty timestamps that cannot be parsed become null. Blank GuardDuty lines
 count as unparseable_line when another line parses; a terminal newline does
 not add a record. A parseable scalar is not_an_object. Missing eventID uses the
 canonical hash and is never a reject.
+
+GuardDuty lines split only on LF, with one trailing CR removed per line; only
+the single empty element from a terminal LF is ignored. Unicode line separators
+inside JSON strings stay in the same record. A GuardDuty line that exceeds the
+JSON parser's recursion limit is `unparseable_line`. Records that exceed the
+recursion limit during mapping or canonical hashing are rejected as
+`record_too_deep` for CloudTrail or `unparseable_line` for GuardDuty. Parsed raw
+JSON is preserved in these rejects using serialization without recursion.
 
 ## Object processing and catalog
 

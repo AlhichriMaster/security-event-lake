@@ -17,14 +17,3 @@ variable "security_account_id" {
     error_message = "security_account_id must be a 12-digit AWS account ID."
   }
 }
-
-variable "data_origin" {
-  description = "Replay provenance; set to capture, synthetic, or import when configuring replay."
-  type        = string
-  default     = "live"
-
-  validation {
-    condition     = contains(["live", "capture", "synthetic", "import"], var.data_origin)
-    error_message = "data_origin must be live, capture, synthetic, or import."
-  }
-}
