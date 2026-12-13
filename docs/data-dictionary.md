@@ -304,6 +304,7 @@ Terraform owns the Iceberg v2 tables under
 `s3://<platform bucket>/warehouse/<staged db>/<table>`, partitioned by
 `day(event_time)`. The merge Lambda owns their data and uses the platform writer
 workgroup. Only security-live enables these resources; there is no schedule yet.
+Reserved concurrency is one, serializing manual and cycle invocations.
 
 | Table | Natural key |
 | --- | --- |
@@ -318,10 +319,17 @@ predicates use strings and retain partition projection pruning. Bounded runs
 (`make merge ENV=security-live START=<ISO-8601> END=<ISO-8601>`) include the hours
 containing both endpoints, add no overlap and never read or advance the marker.
 Both endpoints must include a timezone. Normal runs use `make merge ENV=security-live`.
+Every landing read uses the same `_ingested_at <= cycle start - READ_SETTLE_SECONDS`
+cutoff. Terraform sets this lag to `normaliser_timeout_seconds + 60`, allowing
+in-flight writes to settle. The cutoff can precede the window start; an empty
+read still succeeds. `_staged_at` and the marker retain the cycle start, and the
+two-hour overlap picks up excluded rows on subsequent cycles.
 
 The source is deduplicated with `row_number()` over the natural key ordered by
 `_ingested_at, _source_file`; matching target rows are preserved. A source min/max
-`event_time` query supplies literal target pruning bounds. Empty sources skip
+`event_time` query supplies literal target pruning bounds. The MERGE source also
+uses these bounds, retaining null event times for the blocking null check while
+excluding out-of-bounds rows that appear after the pre-query. Empty sources skip
 MERGE, but still undergo receipt checks. Rows without receipts are merged too.
 
 All three merges finish before the blocking quality checks:
@@ -336,6 +344,11 @@ All three merges finish before the blocking quality checks:
   expected rows are checked even for empty tables. Every distinct source natural
   key must exist in the target.
 
+Null-key and uniqueness checks use literal event-day bounds from the pre-query
+as outer AND predicates, alongside the exact touched-day filter. Null event
+times inserted this cycle are checked in a separate `UNION ALL` branch limited
+to the null partition.
+
 A failure raises a sanitized operational error, attempts a failed `run_log` row
 and an ops SNS summary containing only check/table/counts/window, and leaves the
 marker untouched. Athena errors never copy SQL or record values into alerts.
@@ -345,10 +358,12 @@ cannot be guaranteed; safe log messages identify those secondary failures.
 
 Success writes `run_log` (`job='cycle'`, `step='merge'`) before conditionally moving
 `STATE/STATE.merged_through` forward. A stale conditional update is a successful
-no-op. `rows_in` counts all window source rows; `rows_out` uses Athena's DML update
+no-op. Other marker-update failures write a failed row with `step='merge_marker'`
+under the same run ID; the successful `step='merge'` row remains unambiguous.
+`rows_in` counts all window source rows; `rows_out` uses Athena's DML update
 count, falling back to counts of `_staged_at` equal to this cycle. Bytes and duration
 cover completed work up to the audit write, excluding the audit query itself.
-The cycle's non-overlap guard remains the responsibility of #17.
+The cycle's guard and orphaned Athena query fencing remain the responsibility of #17.
 
 Repeated rendering with the same window, source bounds and cycle timestamp is
 byte-identical. Separate invocations necessarily change the `_staged_at` literal;

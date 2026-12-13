@@ -5,7 +5,7 @@
 # ruff: noqa: S608
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 SCHEMAS = json.loads(
@@ -51,31 +51,41 @@ def window_predicate(start, end):
     return "(" + " OR ".join(predicates) + ")"
 
 
-def landing_predicate(predicate, cycle):
+def landing_predicate(predicate, cutoff):
     # Event Parquet and JSON receipts both expose timestamp columns in Glue.
-    return f'{predicate} AND "_ingested_at" <= {timestamp(cycle)}'
+    # The shared cutoff allows in-flight normaliser writes to settle before reads.
+    return f'{predicate} AND "_ingested_at" <= {timestamp(cutoff)}'
 
 
-def source(db, name, predicate, cycle):
-    return f"SELECT * FROM {table(db, name)} WHERE {landing_predicate(predicate, cycle)}"
+def source(db, name, predicate, cutoff):
+    return f"SELECT * FROM {table(db, name)} WHERE {landing_predicate(predicate, cutoff)}"
 
 
-def bounds_sql(db, name, predicate, cycle):
+def bounds_sql(db, name, predicate, cutoff):
     return (
         "SELECT count(*) AS rows_in, min(event_time) AS min_time, "
-        f"max(event_time) AS max_time FROM ({source(db, name, predicate, cycle)})"
+        f"max(event_time) AS max_time FROM ({source(db, name, predicate, cutoff)})"
     )
 
 
-def target_bounds(minimum, maximum):
+def event_bounds(minimum, maximum, alias):
     return (
-        f"target.event_time BETWEEN {timestamp(minimum)} AND {timestamp(maximum)}"
+        f"{alias}.event_time BETWEEN {timestamp(minimum)} AND {timestamp(maximum)}"
         if minimum is not None and maximum is not None
         else "FALSE"
     )
 
 
-def merge_sql(landing, staged, name, predicate, minimum, maximum, cycle):
+def day_bounds(minimum, maximum):
+    if minimum is None or maximum is None:
+        return "FALSE"
+    first = datetime.fromisoformat(minimum).replace(hour=0, minute=0, second=0, microsecond=0)
+    end = datetime.fromisoformat(maximum).replace(hour=0, minute=0, second=0, microsecond=0)
+    end += timedelta(days=1)
+    return f"event_time >= {timestamp(first)} AND event_time < {timestamp(end)}"
+
+
+def merge_sql(landing, staged, name, predicate, minimum, maximum, cycle, cutoff):
     columns = [field["name"] for field in SCHEMAS[name]]
     values = [
         f"CAST(source.{ident(f['name'])} AS timestamp(6))"
@@ -87,7 +97,7 @@ def merge_sql(landing, staged, name, predicate, minimum, maximum, cycle):
     match = " AND ".join(f"target.{ident(k)} = source.{ident(k)}" for k in KEYS[name])
     # A source consisting entirely of null times still inserts and fails the
     # blocking null check. Never silently drop invalid rows at the bounds step.
-    pruning = target_bounds(minimum, maximum)
+    pruning = event_bounds(minimum, maximum, "target")
     return f"""MERGE INTO {table(staged, name)} AS target
 USING (
   SELECT {", ".join(ident(c) for c in columns)}
@@ -95,8 +105,9 @@ USING (
     SELECT *, row_number() OVER (
       PARTITION BY {keys} ORDER BY "_ingested_at", "_source_file"
     ) AS rn
-    FROM {table(landing, name)}
-    WHERE {landing_predicate(predicate, cycle)}
+    FROM {table(landing, name)} AS source
+    WHERE {landing_predicate(predicate, cutoff)}
+      AND ({event_bounds(minimum, maximum, "source")} OR source.event_time IS NULL)
   ) deduplicated
   WHERE rn = 1
 ) AS source
@@ -109,9 +120,9 @@ WHEN NOT MATCHED THEN INSERT (
 )"""
 
 
-def checks_sql(landing, staged, name, predicate, minimum, maximum, cycle):
-    window = source(landing, name, predicate, cycle)
-    cutoff_predicate = landing_predicate(predicate, cycle)
+def checks_sql(landing, staged, name, predicate, minimum, maximum, cycle, cutoff):
+    window = source(landing, name, predicate, cutoff)
+    cutoff_predicate = landing_predicate(predicate, cutoff)
     target = table(staged, name)
     touched = (
         f"CAST(event_time AS date) IN (SELECT DISTINCT CAST(event_time AS date) FROM ({window}))"
@@ -121,12 +132,21 @@ def checks_sql(landing, staged, name, predicate, minimum, maximum, cycle):
     keys = ", ".join(ident(k) for k in KEYS[name])
     match = " AND ".join(f"target.{ident(k)} = source.{ident(k)}" for k in KEYS[name])
     return {
-        "null_keys": f"""SELECT count(*) AS violations FROM {target}
-WHERE ("_staged_at" = {timestamp(cycle)} OR {touched})
-  AND ({nulls})""",
+        # Separate null event times so both branches have a partition domain.
+        # The branches are disjoint; UNION ALL cannot double-count violations.
+        "null_keys": f"""SELECT count(*) AS violations FROM (
+  SELECT 1 FROM {target}
+  WHERE {day_bounds(minimum, maximum)}
+    AND ("_staged_at" = {timestamp(cycle)} OR {touched})
+    AND ({nulls})
+  UNION ALL
+  SELECT 1 FROM {target}
+  WHERE event_time IS NULL AND "_staged_at" = {timestamp(cycle)}
+) invalid_rows""",
         "unique_keys": f"""SELECT count(*) AS violations FROM (
   SELECT {keys} FROM {target}
-  WHERE {touched}
+  WHERE {day_bounds(minimum, maximum)}
+    AND {touched}
   GROUP BY {keys} HAVING count(*) > 1
 ) duplicates""",
         # Match the hash in the file basename, not source_file alone: different
@@ -154,7 +174,7 @@ WHERE receipts.expected IS NULL OR receipts.expected <> coalesce(landed.actual, 
   SELECT DISTINCT {keys} FROM ({window})
 ) source
 WHERE NOT EXISTS (SELECT 1 FROM {target} target WHERE {match}
-  AND {target_bounds(minimum, maximum)})""",
+  AND {event_bounds(minimum, maximum, "target")})""",
     }
 
 
@@ -165,7 +185,7 @@ def inserted_sql(staged, name, cycle):
     )
 
 
-def run_log_sql(config, run_id, cycle, finished, window, status, counts, error):
+def run_log_sql(config, run_id, cycle, finished, window, status, counts, error, *, step="merge"):
     db, name = config.run_log_table.split(".")
     columns = (
         "run_id, job, step, status, started_at, finished_at, window_start, window_end, "
@@ -174,7 +194,7 @@ def run_log_sql(config, run_id, cycle, finished, window, status, counts, error):
     values = [
         literal(run_id),
         "'cycle'",
-        "'merge'",
+        literal(step),
         literal(status),
         timestamp(cycle),
         timestamp(finished),

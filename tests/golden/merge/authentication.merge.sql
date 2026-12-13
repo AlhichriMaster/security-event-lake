@@ -5,8 +5,9 @@ USING (
     SELECT *, row_number() OVER (
       PARTITION BY "event_uid" ORDER BY "_ingested_at", "_source_file"
     ) AS rn
-    FROM "sec_live_landing"."authentication"
-    WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01')) AND "_ingested_at" <= CAST(TIMESTAMP '2026-12-13 01:23:45.000000' AS timestamp(6))
+    FROM "sec_live_landing"."authentication" AS source
+    WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01')) AND "_ingested_at" <= CAST(TIMESTAMP '2026-12-13 01:17:45.000000' AS timestamp(6))
+      AND (source.event_time BETWEEN CAST(TIMESTAMP '2026-12-12 23:00:00.000' AS timestamp(6)) AND CAST(TIMESTAMP '2026-12-13 01:00:00.000' AS timestamp(6)) OR source.event_time IS NULL)
   ) deduplicated
   WHERE rn = 1
 ) AS source

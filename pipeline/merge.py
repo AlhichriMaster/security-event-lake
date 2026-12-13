@@ -35,6 +35,7 @@ class Config:
     staged_db: str
     run_log_table: str
     ops_topic_arn: str
+    read_settle_seconds: int
     initial_start: str = "2026-12-13T00:00:00Z"
 
 
@@ -141,6 +142,7 @@ class Athena:
 
 def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.monotonic):
     cycle = now().astimezone(UTC).replace(microsecond=0)
+    cutoff = cycle - timedelta(seconds=config.read_settle_seconds)
     started = monotonic()
     # Validate bounded events before doing any state IO.
     if not isinstance(event, dict) or set(event) not in (set(), {"start", "end"}):
@@ -158,9 +160,9 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
         counts["bytes_scanned"] = athena.bytes_scanned
         counts["duration_ms"] = int((monotonic() - started) * 1000)
 
-    def audit(status, error=None):
+    def audit(status, error=None, *, step="merge"):
         athena.execute(
-            sql.run_log_sql(config, run_id, cycle, now(), window, status, counts, error),
+            sql.run_log_sql(config, run_id, cycle, now(), window, status, counts, error, step=step),
             table="run_log",
             check="run_log",
             audit=True,
@@ -179,7 +181,7 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
         for current_table in sql.SCHEMAS:
             current_check = "source_bounds"
             result = athena.execute(
-                sql.bounds_sql(config.landing_db, current_table, predicate, cycle),
+                sql.bounds_sql(config.landing_db, current_table, predicate, cutoff),
                 table=current_table,
                 check=current_check,
             )
@@ -198,6 +200,7 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
                     minimum,
                     maximum,
                     cycle,
+                    cutoff,
                 ),
                 table=current_table,
                 check=current_check,
@@ -222,6 +225,7 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
                 predicate,
                 *bounds[current_table],
                 cycle,
+                cutoff,
             ).items():
                 result = athena.execute(statement, table=current_table, check=current_check)
                 violations = int(result.rows[0][0])
@@ -271,7 +275,11 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
             "window_end": iso(window.end),
         }
         try:
-            audit("failed", json.dumps(summary, sort_keys=True))
+            audit(
+                "failed",
+                json.dumps(summary, sort_keys=True),
+                step="merge_marker" if current_check == "marker" else "merge",
+            )
         except Exception:
             LOG.error("merge failed run_log write failed")
         try:
@@ -294,6 +302,7 @@ def lambda_handler(event, context):
         staged_db=os.environ["STAGED_DB"],
         run_log_table=os.environ["RUN_LOG_TABLE"],
         ops_topic_arn=os.environ["OPS_TOPIC_ARN"],
+        read_settle_seconds=int(os.environ["READ_SETTLE_SECONDS"]),
         initial_start=os.environ["MERGE_INITIAL_START"],
     )
     return run_merge(

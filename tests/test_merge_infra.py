@@ -78,6 +78,7 @@ def test_function_settings_environment_and_no_schedule():
         "runtime": '"python3.13"',
         "architectures": '["arm64"]',
         "timeout": "300",
+        "reserved_concurrent_executions": "1",
         "memory_size": "256",
         "filename": "data.archive_file.merge[0].output_path",
         "source_code_hash": "data.archive_file.merge[0].output_base64sha256",
@@ -88,6 +89,7 @@ def test_function_settings_environment_and_no_schedule():
         "STATE_TABLE": "aws_dynamodb_table.state[0].name",
         "OPS_TOPIC_ARN": "aws_sns_topic.ops.arn",
         "MERGE_INITIAL_START": "var.merge_initial_start",
+        "READ_SETTLE_SECONDS": "tostring(var.normaliser_timeout_seconds + 60)",
     }.items():
         setting(body, name, value)
     assert not re.search(r"\blayers\s*=", body)

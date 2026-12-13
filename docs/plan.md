@@ -352,6 +352,8 @@ Rule-specific cases:
 - Athena scan near the workgroup limit
 
 Every cycle step appends to `run_log` with its time window, rows, bytes scanned, duration and status.
+Merge completion uses `step='merge'`; a subsequent marker-update failure uses
+`step='merge_marker'` under the same run ID, preserving the successful merge status.
 
 ### 9.2 Latency
 

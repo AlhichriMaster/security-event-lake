@@ -3,6 +3,8 @@
 import json
 import re
 import sqlite3
+import sys
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,7 +17,7 @@ from pipeline.merge import Athena, Config, MergeFailure, iso, run_merge, window_
 
 CYCLE = datetime(2026, 12, 13, 1, 23, 45, tzinfo=UTC)
 CONFIG = Config(
-    "sec-live-writer", "sec_live_landing", "sec_live_staged", "sec_live_ops.run_log", "ops"
+    "sec-live-writer", "sec_live_landing", "sec_live_staged", "sec_live_ops.run_log", "ops", 360
 )
 GOLDEN = Path(__file__).parent / "golden/merge"
 
@@ -137,14 +139,14 @@ class FakeSNS:
         self.messages.append(request)
 
 
-def execute(client=None, state=None, sns=None, event=None, now=None, remaining=None):
+def execute(client=None, state=None, sns=None, event=None, now=None, remaining=None, config=CONFIG):
     client = client or FakeAthena()
     state = state or FakeState()
     sns = sns or FakeSNS()
     runner = Athena(client, CONFIG.workgroup, remaining or (lambda: 300000), sleep=lambda _: None)
     result = run_merge(
         {} if event is None else event,
-        config=CONFIG,
+        config=config,
         athena=runner,
         state=state,
         sns=sns,
@@ -246,6 +248,9 @@ def test_marker_error_fails_safely():
         execute(client, state, sns)
     assert state.marker is None
     assert "'succeeded'" in client.statements[-2] and "'failed'" in client.statements[-1]
+    assert "'offline-run', 'cycle', 'merge', 'succeeded'" in client.statements[-2]
+    assert "'offline-run', 'cycle', 'merge_marker', 'failed'" in client.statements[-1]
+    assert len([s for s in client.statements if "'cycle', 'merge'," in s]) == 1
     assert sns.messages
 
 
@@ -361,8 +366,9 @@ def test_invalid_windows_rejected(event):
 def rendered(name, cycle=CYCLE):
     window = window_for({}, None, CYCLE, CONFIG.initial_start)
     predicate = sql.window_predicate(window.start, window.end)
+    cutoff = cycle - timedelta(seconds=CONFIG.read_settle_seconds)
     return {
-        "bounds": sql.bounds_sql(CONFIG.landing_db, name, predicate, cycle),
+        "bounds": sql.bounds_sql(CONFIG.landing_db, name, predicate, cutoff),
         "merge": sql.merge_sql(
             CONFIG.landing_db,
             CONFIG.staged_db,
@@ -371,6 +377,7 @@ def rendered(name, cycle=CYCLE):
             "2026-12-12 23:00:00.000",
             "2026-12-13 01:00:00.000",
             cycle,
+            cutoff,
         ),
         **sql.checks_sql(
             CONFIG.landing_db,
@@ -380,6 +387,7 @@ def rendered(name, cycle=CYCLE):
             "2026-12-12 23:00:00.000",
             "2026-12-13 01:00:00.000",
             cycle,
+            cutoff,
         ),
     }
 
@@ -400,29 +408,44 @@ def test_rerender_and_rerun_sql_idempotence():
         assert rendered(name)["merge"] == rendered(name)["merge"]
         later = CYCLE + timedelta(minutes=5)
         assert (
-            rendered(name, later)["merge"].replace(sql.timestamp(later), sql.timestamp(CYCLE))
+            rendered(name, later)["merge"]
+            .replace(sql.timestamp(later), sql.timestamp(CYCLE))
+            .replace(
+                sql.timestamp(later - timedelta(seconds=CONFIG.read_settle_seconds)),
+                sql.timestamp(CYCLE - timedelta(seconds=CONFIG.read_settle_seconds)),
+            )
             == rendered(name)["merge"]
         )
 
 
 def test_null_source_times_are_not_skipped():
-    statement = sql.merge_sql("landing", "staged", "api_activity", "TRUE", None, None, CYCLE)
+    statement = sql.merge_sql("landing", "staged", "api_activity", "TRUE", None, None, CYCLE, CYCLE)
     assert "AND FALSE" in statement
+    assert "AND (FALSE OR source.event_time IS NULL)" in statement
     assert "WHEN NOT MATCHED THEN INSERT" in statement
 
 
 @pytest.mark.parametrize(
     "event", [{}, {"start": "2026-12-01T00:00:00Z", "end": "2026-12-02T00:00:00Z"}]
 )
-def test_every_landing_read_has_the_same_cycle_cutoff(event):
-    _, client, _, _ = execute(event=event, now=lambda: CYCLE.replace(microsecond=123456))
+@pytest.mark.parametrize("settle_seconds", [360, 720])
+def test_every_landing_read_has_the_same_lagged_cutoff(event, settle_seconds):
+    _, client, state, _ = execute(
+        event=event,
+        now=lambda: CYCLE.replace(microsecond=123456),
+        config=replace(CONFIG, read_settle_seconds=settle_seconds),
+    )
+    cutoff = CYCLE - timedelta(seconds=settle_seconds)
     statements = [s for s in client.statements if CONFIG.landing_db in s]
     assert len(statements) == 18
     for statement in statements:
         # Receipts read two landing tables; all other statements read one.
-        assert statement.count(f'"_ingested_at" <= {sql.timestamp(CYCLE)}') == statement.count(
+        assert statement.count(f'"_ingested_at" <= {sql.timestamp(cutoff)}') == statement.count(
             f'FROM "{CONFIG.landing_db}".'
         )
+        if statement.startswith("MERGE"):
+            assert statement.endswith(f", {sql.timestamp(CYCLE)}\n)")
+    assert state.marker == (None if event else iso(CYCLE))
     for name in sql.SCHEMAS:
         coverage = next(s for s in statements if "WHERE NOT EXISTS" in s and f'"{name}"' in s)
         assert (
@@ -432,11 +455,174 @@ def test_every_landing_read_has_the_same_cycle_cutoff(event):
         ) in coverage.split("WHERE NOT EXISTS", 1)[1]
 
 
+def test_cutoff_before_initial_window_still_succeeds_and_advances_to_cycle():
+    cycle = datetime(2026, 12, 13, 0, 1, tzinfo=UTC)
+    result, client, state, sns = execute(FakeAthena(empty=True), now=lambda: cycle)
+    assert result["status"] == "succeeded" and state.marker == iso(cycle)
+    assert result["rows_in"] == result["rows_out"] == 0
+    assert not sns.messages
+    assert "arrival_date = '2026-12-13'" in client.statements[0]
+    assert sql.timestamp("2026-12-12 23:55:00.000000") in client.statements[0]
+
+
+def test_handler_loads_settle_seconds_from_environment(monkeypatch):
+    from pipeline import merge
+
+    env = {
+        "WORKGROUP": CONFIG.workgroup,
+        "LANDING_DB": CONFIG.landing_db,
+        "STAGED_DB": CONFIG.staged_db,
+        "RUN_LOG_TABLE": CONFIG.run_log_table,
+        "OPS_TOPIC_ARN": CONFIG.ops_topic_arn,
+        "MERGE_INITIAL_START": CONFIG.initial_start,
+        "STATE_TABLE": "offline-state",
+        "READ_SETTLE_SECONDS": "721",
+    }
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setitem(
+        sys.modules,
+        "boto3",
+        SimpleNamespace(
+            client=lambda *args, **kwargs: None,
+            resource=lambda *args, **kwargs: SimpleNamespace(Table=lambda name: FakeState()),
+        ),
+    )
+    monkeypatch.setitem(sys.modules, "botocore.config", SimpleNamespace(Config=lambda **kw: kw))
+    monkeypatch.setattr(merge, "run_merge", lambda event, **kwargs: kwargs["config"])
+    config = merge.lambda_handler(
+        {}, SimpleNamespace(aws_request_id="offline", get_remaining_time_in_millis=lambda: 300000)
+    )
+    assert config.read_settle_seconds == 721
+
+
 def test_empty_bounds_never_allow_an_unpruned_coverage_scan():
     _, client, _, _ = execute(FakeAthena(empty=True))
     coverage = [s for s in client.statements if "WHERE NOT EXISTS" in s]
     assert len(coverage) == 3
     assert all("AND FALSE" in s.split("WHERE NOT EXISTS", 1)[1] for s in coverage)
+
+
+def sqlite_statement(statement):
+    """Adapt timestamp/date syntax only; execute the actual rendered predicates."""
+    statement = re.sub(r"CAST\(TIMESTAMP ('[^']*') AS timestamp\(6\)\)", r"\1", statement)
+    return statement.replace("CAST(event_time AS date)", "date(event_time)")
+
+
+def test_merge_source_excludes_late_out_of_bounds_rows_but_retains_null_times():
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.execute(f"ATTACH DATABASE ':memory:' AS {CONFIG.landing_db}")
+        columns = ", ".join(sql.ident(field["name"]) for field in sql.SCHEMAS["api_activity"])
+        connection.execute(
+            f"CREATE TABLE {CONFIG.landing_db}.api_activity ({columns}, arrival_date, arrival_hour)"
+        )
+        for key, event_time in [
+            ("before", "2026-12-12 22:59:59.999"),
+            ("minimum", "2026-12-12 23:00:00.000"),
+            ("maximum", "2026-12-13 01:00:00.000"),
+            ("after", "2026-12-13 01:00:00.001"),
+            ("null-time", None),
+        ]:
+            connection.execute(
+                f"INSERT INTO {CONFIG.landing_db}.api_activity "  # noqa: S608 -- fixed test database
+                "(event_uid, event_time, _ingested_at, _source_file, arrival_date, arrival_hour) "
+                "VALUES (?, ?, '2026-12-13 00:00:00', 'offline', '2026-12-13', '00')",
+                (key, event_time),
+            )
+        statement = rendered("api_activity")["merge"].split("USING (\n", 1)[1]
+        statement = statement.split("\n) AS source\nON", 1)[0]
+        cursor = connection.execute(sqlite_statement(statement))
+        key_index = [column[0] for column in cursor.description].index("event_uid")
+        assert {row[key_index] for row in cursor} == {"minimum", "maximum", "null-time"}
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("name", sql.SCHEMAS)
+def test_quality_checks_use_literal_day_bounds_and_separate_null_partition(name):
+    checks = rendered(name)
+    pruning = (
+        f"WHERE event_time >= {sql.timestamp('2026-12-12 00:00:00.000000')} "
+        f"AND event_time < {sql.timestamp('2026-12-14 00:00:00.000000')}\n    AND "
+    )
+    assert pruning in checks["null_keys"]
+    assert pruning in checks["unique_keys"]
+    null_branch = checks["null_keys"].split("UNION ALL", 1)[1]
+    assert f'WHERE event_time IS NULL AND "_staged_at" = {sql.timestamp(CYCLE)}' in null_branch
+    assert " OR " not in null_branch
+
+
+@pytest.mark.parametrize(
+    ("minimum", "maximum", "expected"),
+    [
+        (None, None, "FALSE"),
+        (
+            "2026-12-31 23:59:59.999999",
+            "2027-01-01 00:00:00.000001",
+            f"event_time >= {sql.timestamp('2026-12-31 00:00:00.000000')} "
+            f"AND event_time < {sql.timestamp('2027-01-02 00:00:00.000000')}",
+        ),
+    ],
+)
+def test_day_bounds_empty_and_year_boundary(minimum, maximum, expected):
+    assert sql.day_bounds(minimum, maximum) == expected
+
+
+@pytest.mark.parametrize("empty_bounds", [False, True])
+def test_null_and_unique_checks_respect_touched_days_and_cycle_nulls(empty_bounds):
+    connection = sqlite3.connect(":memory:")
+    try:
+        for db in (CONFIG.landing_db, CONFIG.staged_db):
+            connection.execute(f"ATTACH DATABASE ':memory:' AS {db}")
+        connection.execute(
+            f"CREATE TABLE {CONFIG.landing_db}.api_activity "
+            "(event_time, _ingested_at, arrival_date, arrival_hour)"
+        )
+        connection.execute(
+            f"INSERT INTO {CONFIG.landing_db}.api_activity VALUES "  # noqa: S608 -- fixed test database
+            "('2026-12-12 23:00:00', '2026-12-13 00:00:00', '2026-12-13', '00')"
+        )
+        connection.execute(
+            f"CREATE TABLE {CONFIG.staged_db}.api_activity (event_uid, event_time, _staged_at)"
+        )
+        cycle = CYCLE.strftime("%Y-%m-%d %H:%M:%S.%f")
+        rows = [
+            ("null-time", None, cycle),  # Current-cycle null partition must still fail.
+            ("old-null-time", None, "2026-12-11"),  # Outside this cycle and touched days.
+            (None, "2026-12-12 23:00:00", "2026-12-11"),  # Historical invalid key, touched.
+            (None, "2026-12-13 00:00:00", cycle),  # Current-cycle invalid key, bounded.
+            (None, "2026-12-13 00:00:00", "2026-12-11"),  # Untouched day, older row.
+            (None, "2026-12-14 00:00:00", "2026-12-11"),  # Exclusive upper day bound.
+            ("duplicate", "2026-12-12 23:00:00", "2026-12-11"),
+            ("duplicate", "2026-12-12 23:01:00", "2026-12-11"),
+            ("ignored", "2026-12-14 00:00:00", "2026-12-11"),
+            ("ignored", "2026-12-14 00:01:00", "2026-12-11"),
+        ]
+        connection.executemany(
+            f"INSERT INTO {CONFIG.staged_db}.api_activity VALUES (?, ?, ?)",  # noqa: S608 -- fixed test database
+            rows,
+        )
+        checks = rendered("api_activity")
+        if empty_bounds:
+            checks = sql.checks_sql(
+                CONFIG.landing_db,
+                CONFIG.staged_db,
+                "api_activity",
+                "TRUE",
+                None,
+                None,
+                CYCLE,
+                CYCLE - timedelta(seconds=CONFIG.read_settle_seconds),
+            )
+        assert connection.execute(sqlite_statement(checks["null_keys"])).fetchone() == (
+            1 if empty_bounds else 3,
+        )
+        assert connection.execute(sqlite_statement(checks["unique_keys"])).fetchone() == (
+            0 if empty_bounds else 1,
+        )
+    finally:
+        connection.close()
 
 
 @pytest.mark.parametrize("first_receipt", [False, True])
@@ -509,10 +695,7 @@ def test_receipts_reconcile_retries_per_arrival_partition(first_receipt, missing
                 if not statement.startswith("WITH receipts"):
                     yield from super().paginate(QueryExecutionId)
                     return
-                statement = statement.replace(
-                    sql.timestamp(CYCLE), sql.literal(CYCLE.strftime("%Y-%m-%d %H:%M:%S.%f"))
-                )
-                row = connection.execute(statement).fetchone()
+                row = connection.execute(sqlite_statement(statement)).fetchone()
                 yield {
                     "ResultSet": {
                         "Rows": [

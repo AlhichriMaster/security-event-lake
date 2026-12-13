@@ -144,16 +144,18 @@ data "archive_file" "merge" {
 }
 
 resource "aws_lambda_function" "merge" {
-  count            = var.enable_merge ? 1 : 0
-  function_name    = "${var.name_prefix}-${var.env}-merge"
-  role             = aws_iam_role.merge[0].arn
-  handler          = "pipeline.merge.lambda_handler"
-  runtime          = "python3.13"
-  architectures    = ["arm64"]
-  memory_size      = 256
-  timeout          = 300
-  filename         = data.archive_file.merge[0].output_path
-  source_code_hash = data.archive_file.merge[0].output_base64sha256
+  count         = var.enable_merge ? 1 : 0
+  function_name = "${var.name_prefix}-${var.env}-merge"
+  role          = aws_iam_role.merge[0].arn
+  handler       = "pipeline.merge.lambda_handler"
+  runtime       = "python3.13"
+  architectures = ["arm64"]
+  memory_size   = 256
+  timeout       = 300
+  # Serialize manual and cycle invocations to preserve one writer per staged table.
+  reserved_concurrent_executions = 1
+  filename                       = data.archive_file.merge[0].output_path
+  source_code_hash               = data.archive_file.merge[0].output_base64sha256
   environment {
     variables = {
       WORKGROUP           = var.writer_workgroup
@@ -163,6 +165,8 @@ resource "aws_lambda_function" "merge" {
       STATE_TABLE         = aws_dynamodb_table.state[0].name
       OPS_TOPIC_ARN       = aws_sns_topic.ops.arn
       MERGE_INITIAL_START = var.merge_initial_start
+      # Wait for the normaliser's maximum runtime plus a write-visibility margin.
+      READ_SETTLE_SECONDS = tostring(var.normaliser_timeout_seconds + 60)
     }
   }
   depends_on = [aws_cloudwatch_log_group.merge, aws_iam_role_policy.merge, aws_glue_catalog_table.staged]

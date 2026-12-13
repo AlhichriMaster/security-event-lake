@@ -1,12 +1,12 @@
 WITH receipts AS (
   SELECT arrival_date, arrival_hour, object_hash, source_file,
     element_at(rows_per_table, 'api_activity') AS expected
-  FROM "sec_live_landing"."receipts" WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01')) AND "_ingested_at" <= CAST(TIMESTAMP '2026-12-13 01:23:45.000000' AS timestamp(6))
+  FROM "sec_live_landing"."receipts" WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01')) AND "_ingested_at" <= CAST(TIMESTAMP '2026-12-13 01:17:45.000000' AS timestamp(6))
 ), landed AS (
   SELECT arrival_date, arrival_hour,
     regexp_extract("$path", '/([0-9a-f]{64})[.]parquet$', 1) AS object_hash,
     "_source_file" AS source_file, count(*) AS actual
-  FROM "sec_live_landing"."api_activity" WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01')) AND "_ingested_at" <= CAST(TIMESTAMP '2026-12-13 01:23:45.000000' AS timestamp(6))
+  FROM "sec_live_landing"."api_activity" WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01')) AND "_ingested_at" <= CAST(TIMESTAMP '2026-12-13 01:17:45.000000' AS timestamp(6))
   GROUP BY 1, 2, 3, 4
 )
 SELECT count(*) AS violations,
