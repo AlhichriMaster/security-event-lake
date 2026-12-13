@@ -67,12 +67,19 @@ class States:
             raise self.describe_errors[kwargs["executionArn"]]
         return {"status": self.statuses[kwargs["executionArn"]]}
 
+    # Step Functions STANDARD: a repeated name raises, except an identical name and
+    # input while that execution still runs, which returns the existing execution.
+    running_duplicates = False
+    start_date = NOW
+
     def start_execution(self, **kwargs):
         self.calls.append(kwargs)
         if kwargs["name"] in self.started:
+            if self.running_duplicates and self.started[kwargs["name"]]["input"] == kwargs["input"]:
+                return {"startDate": self.started[kwargs["name"]]["startDate"]}
             raise Duplicate
-        self.started[kwargs["name"]] = kwargs
-        return {}
+        self.started[kwargs["name"]] = kwargs | {"startDate": self.start_date}
+        return {"startDate": self.start_date}
 
     def get_paginator(self, name):
         assert name == "list_executions"
@@ -289,14 +296,37 @@ def test_duplicate_is_success_with_only_one_execution():
     assert cycle.start({"scheduled_time": cycle.iso(NOW)}, **args) == {
         "started": False,
         "reason": "duplicate",
+        "name": "slot-20261213T1405Z",
     }
     assert len(states.started) == 1
     assert len(states.calls) == 2  # one attempt per delivery, no fallback name/retry
     assert states.calls[0] == states.calls[1]
 
 
+@pytest.mark.parametrize(
+    "later,started", [(timedelta(minutes=3), False), (timedelta(milliseconds=500), True)]
+)
+def test_running_duplicate_returned_without_error_is_reported_as_duplicate(later, started):
+    states = States()
+    states.running_duplicates = True
+    event = {"scheduled_time": cycle.iso(NOW)}
+    first = cycle.start(event, states=states, state_machine_arn="machine", now=lambda: NOW)
+    assert first == {"started": True, "name": "slot-20261213T1405Z"}
+    # The second delivery gets the running execution back (no error); its
+    # startDate is that of the first start, which predates this call.
+    second = cycle.start(
+        event, states=states, state_machine_arn="machine", now=lambda: NOW + later
+    )
+    expected = {"started": started, "name": "slot-20261213T1405Z"}
+    if not started:
+        expected["reason"] = "duplicate"
+    assert second == expected
+    assert len(states.started) == 1
+
+
 def test_manual_name_and_trigger():
     states = States()
+    states.start_date = NOW.replace(second=37)  # started by this call
     result = cycle.start(
         {"manual": True},
         states=states,

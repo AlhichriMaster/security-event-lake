@@ -32,6 +32,7 @@ CYCLE_BINDINGS = BINDINGS | {
     "local.cycle_arn": MACHINE,
     "aws_lambda_function.cycle[0].arn": FUNCTION + "cycle",
     "aws_lambda_function.merge[0].arn": FUNCTION + "merge",
+    "aws_lambda_function.detect[0].arn": FUNCTION + "detect",
     "aws_lambda_function.cycle_start[0].arn": FUNCTION + "cycle-start",
     "data.aws_caller_identity.current.account_id": ACCOUNT,
     **{
@@ -114,13 +115,13 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Notify",
         "MarkSuccess",
     }
-    for name in ["Detect", "Reconcile", "AssignAlerts", "Project", "Maintain", "Notify"]:
+    for name in ["AssignAlerts", "Project", "Maintain", "Notify"]:
         assert states[name]["Type"] == "Pass"
         assert set(states[name]) == {"Type", "Next"}  # preserve all state data
     assert states["Busy"] == {"Type": "Succeed"}
     assert states["MarkSuccess"]["End"] is True
     tasks = {name: task for name, task in states.items() if task["Type"] == "Task"}
-    assert set(tasks) == {"Guard", "Merge", "Decide", "MarkSuccess"}
+    assert set(tasks) == {"Guard", "Merge", "Decide", "Detect", "Reconcile", "MarkSuccess"}
     common = {
         "slot.$": "$.slot",
         "execution_arn.$": "$$.Execution.Id",
@@ -131,6 +132,8 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Merge": {},
         "Decide": common
         | {"step": "decide", "guard.$": "$.guard_result.value", "merge.$": "$.merge_result.value"},
+        "Detect": common | {"step": "detect"},
+        "Reconcile": common | {"step": "reconcile", "detect.$": "$.detect_result.value"},
         "MarkSuccess": common
         | {
             "step": "mark_success",
@@ -142,12 +145,15 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Guard": "$.guard_result",
         "Merge": "$.merge_result",
         "Decide": "$.decision_result",
+        "Detect": "$.detect_result",
+        "Reconcile": "$.reconcile_result",
         "MarkSuccess": "$.success",
     }
     for name, task in tasks.items():
         assert task["Resource"] == "arn:aws:states:::lambda:invoke"
         assert task["Parameters"] == {
-            "FunctionName": FUNCTION + ("merge" if name == "Merge" else "cycle"),
+            "FunctionName": FUNCTION
+            + {"Merge": "merge", "Detect": "detect", "Reconcile": "detect"}.get(name, "cycle"),
             "Payload": payloads[name],
         }
         assert task["ResultSelector"] == {"value.$": "$.Payload"}
@@ -239,6 +245,11 @@ def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, ho
                     "guard": data["guard_result"]["value"],
                 }
             )
+        elif name == "Detect":
+            value = {"queries": {"fixture_rule": "query-1"}, "skipped": []}
+        elif name == "Reconcile":
+            assert data["detect_result"]["value"]["queries"] == {"fixture_rule": "query-1"}
+            value = {"rules": {}}
         elif name == "MarkSuccess":
             assert data["decision_result"]["value"]["detection_ran"] is not skip
             value = {"status": "succeeded"}

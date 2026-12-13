@@ -134,8 +134,9 @@ resource "aws_iam_role_policy" "cycle_machine" {
   name  = "${local.cycle_name}-machine"
   role  = aws_iam_role.cycle_machine[0].id
   policy = templatefile("${path.module}/policies/cycle-machine.json.tftpl", {
-    cycle_function_arn = aws_lambda_function.cycle[0].arn
-    merge_function_arn = aws_lambda_function.merge[0].arn
+    cycle_function_arn  = aws_lambda_function.cycle[0].arn
+    merge_function_arn  = aws_lambda_function.merge[0].arn
+    detect_function_arn = aws_lambda_function.detect[0].arn
   })
 }
 
@@ -145,8 +146,9 @@ resource "aws_sfn_state_machine" "cycle" {
   type     = "STANDARD"
   role_arn = aws_iam_role.cycle_machine[0].arn
   definition = templatefile("${path.module}/cycle.asl.json.tftpl", {
-    cycle_function_arn = aws_lambda_function.cycle[0].arn
-    merge_function_arn = aws_lambda_function.merge[0].arn
+    cycle_function_arn  = aws_lambda_function.cycle[0].arn
+    merge_function_arn  = aws_lambda_function.merge[0].arn
+    detect_function_arn = aws_lambda_function.detect[0].arn
   })
   depends_on = [aws_iam_role_policy.cycle_machine]
 }

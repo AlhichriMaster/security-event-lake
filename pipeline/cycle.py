@@ -41,18 +41,24 @@ def start_input(event, now):
     raise ValueError('event must be exactly {"scheduled_time": "<timestamp>"} or {"manual": true}')
 
 
+DUPLICATE_TOLERANCE = timedelta(seconds=1)
+
+
 def start(event, *, states, state_machine_arn, now):
     name, payload = start_input(event, now)
+    called = now()
     try:
-        states.start_execution(
+        response = states.start_execution(
             stateMachineArn=state_machine_arn,
             name=name,
             input=json.dumps(payload, sort_keys=True),
         )
     except states.exceptions.ExecutionAlreadyExists:
-        return {"started": False, "reason": "duplicate"}
-    # STANDARD also returns success for identical input/name while still running;
-    # that response accepts the request but does not create another execution.
+        return {"started": False, "reason": "duplicate", "name": name}
+    # STANDARD returns the existing execution, without error, for an identical
+    # name and input while it still runs. Its startDate then predates this call.
+    if response["startDate"] < called - DUPLICATE_TOLERANCE:
+        return {"started": False, "reason": "duplicate", "name": name}
     return {"started": True, "name": name}
 
 
