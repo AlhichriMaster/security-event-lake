@@ -382,18 +382,41 @@ live idempotence (the second run inserts zero rows) remains a host acceptance te
 ## Cycle state and audit rows (#17)
 
 The standard Step Functions cycle uses the existing DynamoDB `STATE/STATE` item.
-All timestamps below are UTC ISO-8601 strings ending in `Z`; each update is
-conditional and forward-only. An older or equal slot is a logged no-op.
+All timestamps below are UTC ISO-8601 strings ending in `Z`. Progress markers
+are conditional and forward-only; an older or equal value is a logged no-op.
+The admission claim instead uses compare-and-swap and owner-only removal.
 
 | Attribute | Meaning |
 | --- | --- |
 | `last_started_at` | Slot admitted by Guard after execution and writer checks. Busy exits leave it untouched. |
 | `last_success_at` | Slot that reached MarkSuccess after Notify. |
-| `last_success_staged_at` | Successful cycle's slot, retained for downstream work. The existing merge stamps `_staged_at` at its own invocation time, which can differ from this slot. |
+| `last_success_staged_at` | Successful merge's `window_end`, exactly its `_staged_at` for the normal window used by the cycle. This is the merge invocation timestamp, not the scheduled slot. |
 | `last_full_eval_at` | Slot that completed the detection branch, including its current Pass placeholders. A skipped branch leaves this unchanged. |
+| `active_execution` | Execution ARN holding the atomic admission claim. MarkSuccess removes it only if it still owns the claim. |
+| `active_since` | Slot of the execution holding the claim; set and removed with `active_execution`. |
 
-Guard first lists running executions, excluding itself. It scans writer queries
-newest first, stopping at submissions older than 24 hours. A `QUEUED` or `RUNNING`
+Guard first lists running executions, excluding itself, as a cheap busy filter.
+It then consistently reads STATE and claims `active_execution` and `active_since`
+only if the observed owner is unchanged (or the attribute is still absent).
+An existing different owner is checked with `DescribeExecution`: RUNNING means
+busy; a finished execution's claim can be replaced. A lost compare-and-swap also
+means busy. This admits only one of two Guards racing on the same observation.
+Failed or busy executions can leave a claim for a later Guard to reclaim.
+Unlike the DynamoDB read and conditional write, AWS documents
+[`DescribeExecution` as eventually consistent](https://docs.aws.amazon.com/step-functions/latest/apireference/API_DescribeExecution.html),
+not strongly consistent. A stale RUNNING response delays takeover; errors fail
+closed. This contract does not cover concurrent redrives of finished executions.
+
+After claiming admission, Guard scans writer queries newest first, stopping at
+submissions older than `FENCE_LOOKBACK_SECONDS` (default and Terraform: 7200).
+The two-hour lookback exceeds Athena's default 30-minute DML execution timeout:
+a query cannot continue running beyond that timeout. This assumes the default
+timeout and queue delays within the lookback; increase the lookback if those
+bounds change. At 15–20 queries per five-minute cycle, roughly 360–480 query IDs
+fall within two hours, requiring about 16–22 List/BatchGet calls including the
+cutoff page, instead of scanning a whole day. Guard's Athena client uses adaptive
+SDK retries with ten total attempts to tolerate control-plane throttling.
+A `QUEUED` or `RUNNING`
 query older than the merge timeout plus 60 seconds (currently 360 seconds) is
 stopped and polled until `SUCCEEDED`, `FAILED` or `CANCELLED`, within the Lambda's
 remaining time. A query aged at most that threshold is never cancelled; Guard
@@ -405,22 +428,23 @@ advancing `last_started_at`; the previous cycle succeeded if no start exists or
 Detection is skipped only when merge inserted zero rows, the previous cycle
 succeeded, and the last full evaluation is between zero and strictly less than
 one hour before the slot. The detection branch contains Detect, Reconcile,
-AssignAlerts and Project placeholders, followed by Maintain only at minute `00`.
-Both branches pass through Notify and MarkSuccess. These placeholders do not yet
-perform detection or notifications.
+AssignAlerts and Project placeholders. Both branches evaluate Maintain: minute
+`00` runs Maintain even when detection was skipped. Both then pass through Notify
+and MarkSuccess. These placeholders do not yet perform detection or notifications.
 
-No `run_log` columns are added. The existing string `error` column also carries
-small JSON operational summaries on successful or skipped rows:
+No `run_log` columns are added. The existing `step` column records whether cycle
+detection ran or was skipped; successful cycle rows keep `error` null:
 
 - `step='guard'`: one `skipped` row on a busy exit with `reason` and `fenced`, or
   one `succeeded` row with `fenced` after cancelling old queries. Ordinary proceed
   writes no row. Guard window endpoints are the slot; row and byte counts are zero.
-- `step='cycle'`: one `succeeded` row with `{"detection":"ran"}` or
-  `{"detection":"skipped"}`, the merge's actual window and row/byte counts, and
+  Guard operational summaries continue to use JSON in `error`.
+- `step='cycle'` when detection ran, or `step='cycle_detection_skipped'` when it
+  was skipped: one `succeeded` row with the merge's actual window and row/byte counts, and
   duration from execution start to MarkSuccess (excluding its audit INSERT).
 
 The execution ARN is the run ID for these rows. Success markers advance before
-the cycle audit INSERT, as specified by the cycle work order. Merge's own audit
+the cycle audit INSERT, then MarkSuccess releases its admission claim. Merge's own audit
 and marker behavior is unchanged. Scheduled names are `slot-YYYYMMDDTHHMMZ`;
 manual names are `manual-YYYYMMDDTHHMMSSZ`. Duplicate names cannot start another
 execution within Step Functions' name-retention window. `ExecutionAlreadyExists`

@@ -8,7 +8,12 @@
         "Service": "events.amazonaws.com"
       },
       "Action": "sns:Publish",
-      "Resource": "arn:aws:sns:us-east-1:111111111111:sec-live-ops"
+      "Resource": "arn:aws:sns:us-east-1:111111111111:sec-live-ops",
+      "Condition": {
+        "ArnEquals": {
+          "aws:SourceArn": "arn:aws:events:us-east-1:111111111111:rule/sec-live-cycle-failed"
+        }
+      }
     },
     {
       "Sid": "CloudWatchPublish",

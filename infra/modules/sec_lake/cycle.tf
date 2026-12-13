@@ -39,6 +39,7 @@ resource "aws_iam_role_policy" "cycle" {
   role  = aws_iam_role.cycle[0].id
   policy = templatefile("${path.module}/policies/cycle.json.tftpl", {
     state_machine_arn = local.cycle_arn
+    execution_arn     = "arn:aws:states:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:execution:${local.cycle_name}:*"
     workgroup_arn     = "arn:aws:athena:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:workgroup/${var.writer_workgroup}"
     glue_arn          = local.glue_arn
     ops_database      = local.ops_database
@@ -86,11 +87,12 @@ resource "aws_lambda_function" "cycle" {
   source_code_hash = data.archive_file.cycle[0].output_base64sha256
   environment {
     variables = {
-      STATE_MACHINE_ARN  = local.cycle_arn
-      WORKGROUP          = var.writer_workgroup
-      RUN_LOG_TABLE      = var.run_log_table
-      STATE_TABLE        = aws_dynamodb_table.state[0].name
-      ORPHAN_AGE_SECONDS = tostring(aws_lambda_function.merge[0].timeout + 60)
+      STATE_MACHINE_ARN      = local.cycle_arn
+      WORKGROUP              = var.writer_workgroup
+      RUN_LOG_TABLE          = var.run_log_table
+      STATE_TABLE            = aws_dynamodb_table.state[0].name
+      ORPHAN_AGE_SECONDS     = tostring(aws_lambda_function.merge[0].timeout + 60)
+      FENCE_LOOKBACK_SECONDS = "7200"
     }
   }
   depends_on = [aws_iam_role_policy.cycle, aws_cloudwatch_log_group.cycle]

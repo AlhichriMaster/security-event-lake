@@ -141,6 +141,7 @@ def test_ops_policy_is_scoped_and_tls_only(tmp_path):
         {
             "aws_sns_topic.ops.arn": TOPIC_ARN,
             "data.aws_caller_identity.current.account_id": ACCOUNT,
+            "data.aws_region.current.region": "us-east-1",
         },
     )
     assert_policy(

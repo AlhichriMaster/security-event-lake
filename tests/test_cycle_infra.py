@@ -19,6 +19,15 @@ from tools import cycle as cli
 MACHINE = f"arn:aws:states:us-east-1:{ACCOUNT}:stateMachine:sec-live-cycle"
 FUNCTION = f"arn:aws:lambda:us-east-1:{ACCOUNT}:function:sec-live-"
 CYCLE_BINDINGS = BINDINGS | {
+    (
+        '"arn:aws:states:${data.aws_region.current.region}:'
+        '${data.aws_caller_identity.current.account_id}:execution:${local.cycle_name}:*"'
+    ): f"arn:aws:states:us-east-1:{ACCOUNT}:execution:sec-live-cycle:*",
+    (
+        '"arn:aws:events:${data.aws_region.current.region}:'
+        "${data.aws_caller_identity.current.account_id}:rule/"
+        '${var.name_prefix}-${var.env}-cycle-failed"'
+    ): f"arn:aws:events:us-east-1:{ACCOUNT}:rule/sec-live-cycle-failed",
     "local.cycle_arn": MACHINE,
     "aws_lambda_function.cycle[0].arn": FUNCTION + "cycle",
     "aws_lambda_function.merge[0].arn": FUNCTION + "merge",
@@ -67,6 +76,15 @@ def test_exact_ops_topic_permissions_with_and_without_cycle(tmp_path, enabled):
     if not enabled:
         expected["Statement"] = expected["Statement"][1:]
     assert policy == expected
+    statements = {row["Sid"]: row for row in policy["Statement"]}
+    if enabled:
+        assert statements["CycleFailurePublish"]["Condition"] == {
+            "ArnEquals": {
+                "aws:SourceArn": f"arn:aws:events:us-east-1:{ACCOUNT}:rule/sec-live-cycle-failed"
+            }
+        }
+    else:
+        assert "CycleFailurePublish" not in statements
 
 
 @pytest.fixture
@@ -218,9 +236,10 @@ def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, ho
     else:
         expected += ["Merge", "Decide", "Skip?"]
         if not skip:
-            expected += ["Detect", "Reconcile", "AssignAlerts", "Project", "Maintain?"]
-            if hourly:
-                expected += ["Maintain"]
+            expected += ["Detect", "Reconcile", "AssignAlerts", "Project"]
+        expected += ["Maintain?"]
+        if hourly:
+            expected += ["Maintain"]
         expected += ["Notify", "MarkSuccess"]
     assert visited == expected
     assert data["trigger"] == "schedule"
@@ -275,6 +294,7 @@ def test_lambda_settings_and_derived_fence_age():
         )
     for key, value in {
         "ORPHAN_AGE_SECONDS": "tostring(aws_lambda_function.merge[0].timeout + 60)",
+        "FENCE_LOOKBACK_SECONDS": '"7200"',
         "WORKGROUP": "var.writer_workgroup",
         "RUN_LOG_TABLE": "var.run_log_table",
         "STATE_TABLE": "aws_dynamodb_table.state[0].name",

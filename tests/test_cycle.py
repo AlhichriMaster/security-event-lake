@@ -1,6 +1,7 @@
 """Offline cycle proofs using stateful service fakes; no AWS SDK required."""
 
 import json
+import sys
 from datetime import timedelta
 from itertools import product
 from types import SimpleNamespace
@@ -47,6 +48,12 @@ class States:
         self.executions = Pages(executions or [{"executions": [{"executionArn": "self"}]}])
         self.calls = []
         self.started = {}
+        self.described = []
+        self.statuses = {}
+
+    def describe_execution(self, **kwargs):
+        self.described.append(kwargs)
+        return {"status": self.statuses[kwargs["executionArn"]]}
 
     def start_execution(self, **kwargs):
         self.calls.append(kwargs)
@@ -81,6 +88,27 @@ class State:
     def update_item(self, **kwargs):
         self.updates.append(kwargs)
         assert kwargs["Key"] == {"PK": "STATE", "SK": "STATE"}
+        values = kwargs["ExpressionAttributeValues"]
+        expression = kwargs["UpdateExpression"]
+        condition = kwargs["ConditionExpression"]
+        if expression == "SET active_execution = :owner, active_since = :since":
+            if ":observed" in values:
+                assert condition == "active_execution = :observed"
+                if self.item.get("active_execution") != values[":observed"]:
+                    raise Stale
+            else:
+                assert condition == "attribute_not_exists(active_execution)"
+                if "active_execution" in self.item:
+                    raise Stale
+            self.item.update(active_execution=values[":owner"], active_since=values[":since"])
+            return
+        if expression == "REMOVE active_execution, active_since":
+            assert condition == "active_execution = :owner"
+            if self.item.get("active_execution") != values[":owner"]:
+                raise Stale
+            del self.item["active_execution"]
+            self.item.pop("active_since", None)
+            return
         attribute = kwargs["UpdateExpression"].split()[1]
         assert kwargs["ConditionExpression"] == (
             f"attribute_not_exists({attribute}) OR {attribute} < :new"
@@ -143,9 +171,11 @@ class Writer:
         self.logs.append(statement)
 
 
-def run_guard(*, state=None, writer=None, states=None, remaining_ms=lambda: 300000, config=CONFIG):
+def run_guard(
+    *, state=None, writer=None, states=None, remaining_ms=lambda: 300000, config=CONFIG, event=EVENT
+):
     return cycle.guard(
-        EVENT,
+        event,
         config=config,
         states=states or States(),
         athena=writer or Writer(),
@@ -252,6 +282,73 @@ def test_busy_execution_on_later_page_exits_without_state_or_query_io():
     assert '"reason": "busy_execution"' in writer.logs[0]
 
 
+def test_running_claim_blocks_even_when_list_executions_misses_it():
+    states, writer = States(), Writer()
+    states.statuses["other"] = "RUNNING"
+    state = State(active_execution="other", active_since="2026-12-13T14:00:00Z")
+    assert run_guard(states=states, state=state, writer=writer) == {
+        "proceed": False,
+        "reason": "busy_execution",
+    }
+    assert states.described == [{"executionArn": "other"}]
+    assert not state.updates and not writer.batches
+    assert len(writer.logs) == 1 and "'guard', 'skipped'" in writer.logs[0]
+
+
+@pytest.mark.parametrize("status", ["SUCCEEDED", "FAILED", "TIMED_OUT", "ABORTED"])
+def test_terminal_claim_is_reclaimed(status):
+    states = States()
+    states.statuses["old"] = status
+    state = State(active_execution="old", active_since="2026-12-13T14:00:00Z")
+    assert run_guard(states=states, state=state)["proceed"]
+    assert state.item["active_execution"] == "self"
+    assert state.item["active_since"] == EVENT["slot"]
+    assert state.updates[0]["ExpressionAttributeValues"][":observed"] == "old"
+
+
+@pytest.mark.parametrize("prior_owner", [None, "finished"])
+def test_two_guards_racing_on_same_observation_only_one_claims(prior_owner):
+    states = States([{"executions": []}])  # eventual list omits both executions
+    states.statuses["finished"] = "FAILED"
+    winner_results = []
+
+    class RacingState(State):
+        def get_item(self, **kwargs):
+            snapshot = super().get_item(**kwargs)
+            if len(self.reads) == 1:
+                # Both Guards read the same claim; the second Guard wins its CAS
+                # before the first Guard attempts to use its earlier observation.
+                winner_results.append(
+                    run_guard(state=self, states=states, event=EVENT | {"execution_arn": "winner"})
+                )
+            return snapshot
+
+    state = RacingState(**({"active_execution": prior_owner} if prior_owner else {}))
+    writer = Writer()
+    assert run_guard(state=state, states=states, writer=writer) == {
+        "proceed": False,
+        "reason": "busy_execution",
+    }
+    assert len(winner_results) == 1 and winner_results[0]["proceed"]
+    assert state.item["active_execution"] == "winner"
+    assert state.item["active_since"] == EVENT["slot"]
+    assert not writer.batches and len(writer.logs) == 1
+
+
+def test_guard_can_reenter_own_claim_without_describing_it():
+    state, states = State(active_execution="self"), States()
+    assert run_guard(state=state, states=states)["proceed"]
+    assert not states.described
+
+
+def test_claim_describe_failure_fails_closed():
+    state = State(active_execution="unknown")
+    # Fake has no status for this ARN: simulate an unanswerable Describe request.
+    with pytest.raises(KeyError):
+        run_guard(state=state)
+    assert not state.updates
+
+
 @pytest.mark.parametrize("terminal", ["SUCCEEDED", "FAILED", "CANCELLED"])
 def test_old_orphan_is_stopped_polled_and_logged(terminal):
     writer = Writer([query("old", 361)], poll=("RUNNING", terminal))
@@ -273,7 +370,8 @@ def test_old_orphan_is_stopped_polled_and_logged(terminal):
 def test_young_query_including_threshold_is_never_cancelled(age, status):
     writer, state = Writer([query("young", age, status)]), State()
     assert run_guard(writer=writer, state=state) == {"proceed": False, "reason": "busy_query"}
-    assert not writer.stopped and not writer.polled and not state.reads and not state.updates
+    assert not writer.stopped and not writer.polled
+    assert state.item == {"active_execution": "self", "active_since": EVENT["slot"]}
     assert len(writer.logs) == 1 and '"reason": "busy_query"' in writer.logs[0]
 
 
@@ -288,12 +386,13 @@ def test_configured_orphan_threshold():
     assert not writer.stopped
 
 
-def test_pagination_stops_at_24h_preserving_list_order_and_skips_terminal():
+@pytest.mark.parametrize("lookback", [7200, 3600])
+def test_pagination_stops_at_lookback_preserving_list_order_and_skips_terminal(lookback):
     writer = Writer(
         [
             query("recent", 20, "SUCCEEDED"),
-            query("edge", 86400, "FAILED"),
-            query("expired", 86401),
+            query("edge", lookback, "FAILED"),
+            query("expired", lookback + 1),
             query("unvisited", 90000),
         ],
         pages=[
@@ -302,7 +401,8 @@ def test_pagination_stops_at_24h_preserving_list_order_and_skips_terminal():
             {"QueryExecutionIds": ["unvisited"]},
         ],
     )
-    assert run_guard(writer=writer)["proceed"]
+    config = cycle.Config("machine", "writer", "ops.run_log", fence_lookback_seconds=lookback)
+    assert run_guard(writer=writer, config=config)["proceed"]
     assert writer.pages.visited == 2
     assert writer.pages.calls == [{"WorkGroup": "writer", "PaginationConfig": {"PageSize": 50}}]
     assert not writer.stopped and not writer.logs
@@ -313,7 +413,7 @@ def test_partial_batch_fails_closed():
     writer.unprocessed = [{"QueryExecutionId": "old"}]
     with pytest.raises(RuntimeError, match="inspect every"):
         run_guard(writer=writer, state=state)
-    assert not state.updates
+    assert state.item == {"active_execution": "self", "active_since": EVENT["slot"]}
 
 
 def test_fence_deadline_never_proceeds_without_terminal_confirmation():
@@ -322,7 +422,8 @@ def test_fence_deadline_never_proceeds_without_terminal_confirmation():
     with pytest.raises(TimeoutError, match="fence before deadline"):
         run_guard(writer=writer, state=state, remaining_ms=lambda: next(remaining))
     assert writer.stopped == ["old"] and writer.polled == ["old"]
-    assert not state.updates and not writer.logs
+    assert state.item == {"active_execution": "self", "active_since": EVENT["slot"]}
+    assert not writer.logs
 
 
 @pytest.mark.parametrize(
@@ -346,7 +447,7 @@ def test_previous_success_truth_table_and_ordinary_proceed_has_no_audit(started,
     result = run_guard(state=state, writer=writer)
     assert result["previous_succeeded"] is expected
     assert result["last_full_eval_at"] == "2026-12-13T13:40:00Z"
-    assert state.reads == [{"Key": {"PK": "STATE", "SK": "STATE"}, "ConsistentRead": True}]
+    assert state.reads == [{"Key": {"PK": "STATE", "SK": "STATE"}, "ConsistentRead": True}] * 2
     assert state.item["last_started_at"] == EVENT["slot"]
     assert not writer.logs
 
@@ -415,7 +516,12 @@ def success_event(ran):
 
 @pytest.mark.parametrize("ran", [False, True])
 def test_success_markers_and_run_log_content(ran):
-    state, writer = State(last_full_eval_at="2026-12-13T13:00:00Z"), Writer()
+    state = State(
+        last_full_eval_at="2026-12-13T13:00:00Z",
+        active_execution="self",
+        active_since=EVENT["slot"],
+    )
+    writer = Writer()
     result = cycle.mark_success(
         success_event(ran),
         config=CONFIG,
@@ -426,18 +532,19 @@ def test_success_markers_and_run_log_content(ran):
     assert result == {"status": "succeeded"}
     assert state.item == {
         "last_success_at": EVENT["slot"],
-        "last_success_staged_at": EVENT["slot"],
+        "last_success_staged_at": success_event(ran)["merge"]["window_end"],
         "last_full_eval_at": EVENT["slot"] if ran else "2026-12-13T13:00:00Z",
     }
-    assert len(state.updates) == (3 if ran else 2)
+    assert len(state.updates) == (4 if ran else 3)
     assert len(writer.logs) == 1
     statement = writer.logs[0]
     assert 'INSERT INTO "ops"."run_log"' in statement
-    assert "'self', 'cycle', 'cycle', 'succeeded'" in statement
+    step = "cycle" if ran else "cycle_detection_skipped"
+    assert f"'self', 'cycle', '{step}', 'succeeded'" in statement
     assert "TIMESTAMP '2026-12-13 11:00:00.000000'" in statement
     assert "TIMESTAMP '2026-12-13 14:05:08.000000'" in statement
     assert "12, 3, 4096, 28000" in statement
-    assert json.dumps({"detection": "ran" if ran else "skipped"}) in statement
+    assert statement.endswith(", NULL)")
 
 
 @pytest.mark.parametrize(
@@ -454,7 +561,13 @@ def test_success_each_marker_forward_only_stale_is_noop(attribute, caplog):
         now=lambda: NOW + timedelta(seconds=30),
     )
     assert state.item[attribute] == "2026-12-13T14:10:00Z"
-    assert all(value == EVENT["slot"] for key, value in state.item.items() if key != attribute)
+    expected = {
+        "last_success_at": EVENT["slot"],
+        "last_full_eval_at": EVENT["slot"],
+        "last_success_staged_at": success_event(True)["merge"]["window_end"],
+    }
+    expected[attribute] = "2026-12-13T14:10:00Z"
+    assert state.item == expected
     assert "unchanged" in caplog.text
     assert len(writer.logs) == 1
 
@@ -465,6 +578,49 @@ def test_skip_does_not_create_full_eval_marker():
         success_event(False), config=CONFIG, athena=Writer(), state=state, now=lambda: NOW
     )
     assert "last_full_eval_at" not in state.item
+
+
+def test_mark_success_never_releases_another_executions_claim(caplog):
+    state = State(active_execution="newer", active_since="2026-12-13T14:10:00Z")
+    cycle.mark_success(
+        success_event(True), config=CONFIG, athena=Writer(), state=state, now=lambda: NOW
+    )
+    assert state.item["active_execution"] == "newer"
+    assert state.item["active_since"] == "2026-12-13T14:10:00Z"
+    assert "claim no longer owned" in caplog.text
+
+
+@pytest.mark.parametrize("lookback", [None, "3600"])
+def test_guard_handler_uses_adaptive_athena_retries_and_lookback(monkeypatch, lookback):
+    clients = {}
+
+    def client(service, *, config):
+        clients[service] = config
+        return SimpleNamespace()
+
+    monkeypatch.setitem(sys.modules, "botocore.config", SimpleNamespace(Config=SimpleNamespace))
+    monkeypatch.setitem(
+        sys.modules,
+        "boto3",
+        SimpleNamespace(
+            client=client,
+            resource=lambda *args, **kwargs: SimpleNamespace(Table=lambda name: State()),
+        ),
+    )
+    for name in ["STATE_MACHINE_ARN", "WORKGROUP", "RUN_LOG_TABLE", "STATE_TABLE"]:
+        monkeypatch.setenv(name, "offline")
+    if lookback is None:
+        monkeypatch.delenv("FENCE_LOOKBACK_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("FENCE_LOOKBACK_SECONDS", lookback)
+    monkeypatch.setattr(cycle, "guard", lambda event, **kwargs: kwargs["config"])
+    config = cycle.lambda_handler(
+        EVENT | {"step": "guard"}, SimpleNamespace(get_remaining_time_in_millis=lambda: 300000)
+    )
+    assert config.fence_lookback_seconds == int(lookback or "7200")
+    assert clients["athena"].retries == {"total_max_attempts": 10, "mode": "adaptive"}
+    assert clients["athena"].connect_timeout == 2 and clients["athena"].read_timeout == 5
+    assert clients["stepfunctions"].retries == {"total_max_attempts": 2, "mode": "standard"}
 
 
 def test_shared_athena_completion_only_does_not_read_results():

@@ -8,6 +8,12 @@
       "Resource": "${state_machine_arn}"
     },
     {
+      "Sid": "ClaimedExecution",
+      "Effect": "Allow",
+      "Action": "states:DescribeExecution",
+      "Resource": "${execution_arn}"
+    },
+    {
       "Sid": "WriterQueries",
       "Effect": "Allow",
       "Action": [

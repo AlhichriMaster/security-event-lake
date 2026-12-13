@@ -7,7 +7,8 @@
       "Effect": "Allow",
       "Principal": {"Service": "events.amazonaws.com"},
       "Action": "sns:Publish",
-      "Resource": "${topic_arn}"
+      "Resource": "${topic_arn}",
+      "Condition": {"ArnEquals": {"aws:SourceArn": "${cycle_failed_rule_arn}"}}
     },
 %{ endif ~}
     {
