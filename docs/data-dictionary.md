@@ -1,0 +1,283 @@
+# Normaliser landing data dictionary
+
+Issue #15; code complete, not deployed. The normaliser owns external landing files
+and their receipts/rejects in `<prefix>_<env>_landing`. The cycle owns staged
+Iceberg tables (#16); this change creates none of those staged tables.
+
+The three event tables contain only flat snake_case scalar columns. The OCSF
+paths below describe their semantic mapping; these files are not nested OCSF
+JSON. `unmapped.*` identifies project/source extensions without a direct OCSF
+attribute, and is not a new standard OCSF field. Authentication uses the subject
+`user.*` paths where API activity uses `actor.user.*`.
+
+All Parquet timestamps, including provenance, are `timestamp[us, UTC]` and have
+Hive type `timestamp`. There is no `event_time_us`. CloudTrail eventTime has
+whole-second resolution and GuardDuty times have millisecond resolution: Hive's
+millisecond read loses none of those source times. `_ingested_at` can contain
+microseconds in the file; Hive reads that provenance time at millisecond precision.
+Golden timestamps and JSON receipt timestamps use ISO-8601 UTC with `Z`.
+
+Other Arrow/Hive pairs are string/string, bool/boolean, int32/int,
+int64/bigint and float64/double. Missing optional scalars are null. Malformed
+optional text or containers become null/empty mappings rather than record rejects.
+JSON-valued CloudTrail columns retain their values as compact sorted-key UTF-8
+JSON strings. `arrival_date` and `arrival_hour` are virtual string columns on
+all five Glue tables, sourced from the UTC landing partition, not event time.
+
+## api_activity
+
+Every CloudTrail event except exact `ConsoleLogin`, including other sign-in events.
+
+| Column | Hive type | Source / rule | OCSF attribute path | Notes |
+| --- | --- | --- | --- | --- |
+| `event_uid` | `string` | eventID; canonical record hash if absent | `metadata.uid` | Never null; missing IDs are accepted. |
+| `event_time` | `timestamp` | eventTime | `time` | Required; Z or explicit UTC offset, converted to UTC. |
+| `account_id` | `string` | recipientAccountId, else userIdentity.accountId | `cloud.account.uid` | Recipient account, distinct from the principal account. |
+| `principal_account_id` | `string` | userIdentity.accountId | `actor.user.account.uid` | Principal account; may differ on cross-account calls. |
+| `region` | `string` | awsRegion | `cloud.region` | — |
+| `event_source` | `string` | eventSource | `api.service.name` | Required. |
+| `event_name` | `string` | eventName | `api.operation` | Required; routing uses this exact name. |
+| `event_type` | `string` | eventType | `unmapped.event_type` | CloudTrail event type, not OCSF type_uid. |
+| `principal_type` | `string` | userIdentity.type | `unmapped.principal_type` | Original identity type; not an OCSF type enum. |
+| `principal_key` | `string` | userIdentity; see identity rules below | `actor.user.uid` | Stable key; never null. |
+| `principal_arn` | `string` | userIdentity.arn | `actor.user.uid_alt` | Original ARN; assumed-role session suffix is retained here. |
+| `user_name` | `string` | userIdentity.userName; Root → root; AssumedRole → sessionContext.sessionIssuer.userName | `actor.user.name` | Assumed roles use the issuer role name. |
+| `user_known` | `boolean` | derived from user_name | `unmapped.user_known` | False for missing or HIDDEN_DUE_TO_SECURITY_REASONS; true otherwise, including root. |
+| `access_key_id` | `string` | userIdentity.accessKeyId | `actor.user.credential_uid` | — |
+| `src_ip` | `string` | sourceIPAddress | `src_endpoint.ip` | Only values accepted by ipaddress.ip_address; IPv4 and IPv6. |
+| `src_endpoint_name` | `string` | sourceIPAddress | `src_endpoint.name` | Only non-IP values, including service names; otherwise null. |
+| `user_agent` | `string` | userAgent | `http_request.user_agent` | — |
+| `error_code` | `string` | errorCode | `api.response.error` | Null when absent. |
+| `error_message` | `string` | errorMessage | `api.response.message` | — |
+| `request_parameters` | `string` | requestParameters | `unmapped.request_parameters` | Compact sorted-key JSON string; absent or JSON null → null. |
+| `response_elements` | `string` | responseElements | `unmapped.response_elements` | Compact sorted-key JSON string; absent or JSON null → null. |
+| `additional_event_data` | `string` | additionalEventData | `unmapped.additional_event_data` | Compact sorted-key JSON string; absent or JSON null → null. |
+| `read_only` | `boolean` | readOnly | `unmapped.read_only` | Boolean; true/false strings accepted case-insensitively; absent or invalid → null. |
+| `class_uid` | `int` | constant 6003 | `class_uid` | — |
+| `category_uid` | `int` | constant 6 | `category_uid` | — |
+| `activity_id` | `int` | eventName prefix; see activity table below | `activity_id` | — |
+| `type_uid` | `int` | class_uid × 100 + activity_id | `type_uid` | — |
+| `status_id` | `int` | errorCode → 2 Failure; otherwise 1 Success | `status_id` | — |
+| `_source_file` | `string` | notification bucket/key/version-id | `metadata.log_name` | s3://bucket/key with ?versionId=<id> when supplied. |
+| `_record_hash` | `string` | canonical raw record JSON | `unmapped._record_hash` | SHA256 hex of UTF-8 json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False). |
+| `_run_id` | `string` | Lambda context.aws_request_id | `unmapped._run_id` | Request ID, shared by rows and receipt. |
+| `_ingested_at` | `timestamp` | one injected now() reading per object | `unmapped._ingested_at` | UTC landing write time; also determines both arrival partitions. |
+| `data_origin` | `string` | DATA_ORIGIN environment variable | `unmapped.data_origin` | live (default), capture, synthetic, or import; not inferred from key. |
+
+## authentication
+
+CloudTrail `ConsoleLogin` only.
+
+| Column | Hive type | Source / rule | OCSF attribute path | Notes |
+| --- | --- | --- | --- | --- |
+| `event_uid` | `string` | eventID; canonical record hash if absent | `metadata.uid` | Never null; missing IDs are accepted. |
+| `event_time` | `timestamp` | eventTime | `time` | Required; Z or explicit UTC offset, converted to UTC. |
+| `account_id` | `string` | recipientAccountId, else userIdentity.accountId | `cloud.account.uid` | Recipient account, distinct from the principal account. |
+| `principal_account_id` | `string` | userIdentity.accountId | `user.account.uid` | Principal account; may differ on cross-account calls. |
+| `region` | `string` | awsRegion | `cloud.region` | — |
+| `event_source` | `string` | eventSource | `api.service.name` | Required. |
+| `event_name` | `string` | eventName | `api.operation` | Required; routing uses this exact name. |
+| `event_type` | `string` | eventType | `unmapped.event_type` | CloudTrail event type, not OCSF type_uid. |
+| `principal_type` | `string` | userIdentity.type | `unmapped.principal_type` | Original identity type; not an OCSF type enum. |
+| `principal_key` | `string` | userIdentity; see identity rules below | `user.uid` | Stable key; never null. |
+| `principal_arn` | `string` | userIdentity.arn | `user.uid_alt` | Original ARN; assumed-role session suffix is retained here. |
+| `user_name` | `string` | userIdentity.userName; Root → root; AssumedRole → sessionContext.sessionIssuer.userName | `user.name` | Assumed roles use the issuer role name. |
+| `user_known` | `boolean` | derived from user_name | `unmapped.user_known` | False for missing or HIDDEN_DUE_TO_SECURITY_REASONS; true otherwise, including root. |
+| `access_key_id` | `string` | userIdentity.accessKeyId | `user.credential_uid` | — |
+| `src_ip` | `string` | sourceIPAddress | `src_endpoint.ip` | Only values accepted by ipaddress.ip_address; IPv4 and IPv6. |
+| `src_endpoint_name` | `string` | sourceIPAddress | `src_endpoint.name` | Only non-IP values, including service names; otherwise null. |
+| `user_agent` | `string` | userAgent | `http_request.user_agent` | — |
+| `error_code` | `string` | errorCode | `api.response.error` | Null when absent. |
+| `error_message` | `string` | errorMessage | `api.response.message` | — |
+| `request_parameters` | `string` | requestParameters | `unmapped.request_parameters` | Compact sorted-key JSON string; absent or JSON null → null. |
+| `response_elements` | `string` | responseElements | `unmapped.response_elements` | Compact sorted-key JSON string; absent or JSON null → null. |
+| `additional_event_data` | `string` | additionalEventData | `unmapped.additional_event_data` | Compact sorted-key JSON string; absent or JSON null → null. |
+| `read_only` | `boolean` | readOnly | `unmapped.read_only` | Boolean; true/false strings accepted case-insensitively; absent or invalid → null. |
+| `outcome` | `string` | responseElements.ConsoleLogin | `status` | Success or Failure; anything else → null. |
+| `mfa_used` | `boolean` | additionalEventData.MFAUsed | `is_mfa` | Yes → true; No → false; otherwise null. |
+| `login_to` | `string` | additionalEventData.LoginTo | `unmapped.login_to` | Login destination URL. |
+| `class_uid` | `int` | constant 3002 | `class_uid` | — |
+| `category_uid` | `int` | constant 3 | `category_uid` | — |
+| `activity_id` | `int` | constant 1 Logon | `activity_id` | — |
+| `type_uid` | `int` | class_uid × 100 + activity_id | `type_uid` | — |
+| `status_id` | `int` | errorCode or Failure outcome → 2 Failure; otherwise Success → 1 Success; otherwise 0 Unknown | `status_id` | — |
+| `_source_file` | `string` | notification bucket/key/version-id | `metadata.log_name` | s3://bucket/key with ?versionId=<id> when supplied. |
+| `_record_hash` | `string` | canonical raw record JSON | `unmapped._record_hash` | SHA256 hex of UTF-8 json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False). |
+| `_run_id` | `string` | Lambda context.aws_request_id | `unmapped._run_id` | Request ID, shared by rows and receipt. |
+| `_ingested_at` | `timestamp` | one injected now() reading per object | `unmapped._ingested_at` | UTC landing write time; also determines both arrival partitions. |
+| `data_origin` | `string` | DATA_ORIGIN environment variable | `unmapped.data_origin` | live (default), capture, synthetic, or import; not inferred from key. |
+
+## detection_finding
+
+One accepted GuardDuty finding version per source JSONL line.
+
+| Column | Hive type | Source / rule | OCSF attribute path | Notes |
+| --- | --- | --- | --- | --- |
+| `finding_id` | `string` | id | `finding_info.uid` | Required; preserved across finding updates. |
+| `updated_at` | `timestamp` | updatedAt | `finding_info.modified_time` | Required; converted to UTC. |
+| `created_at` | `timestamp` | createdAt | `finding_info.created_time` | Invalid or absent → null. |
+| `account_id` | `string` | accountId | `cloud.account.uid` | — |
+| `region` | `string` | region | `cloud.region` | — |
+| `type` | `string` | type | `unmapped.type` | GuardDuty finding type, not OCSF type_uid. |
+| `severity` | `double` | severity | `unmapped.severity` | Original finite numeric GuardDuty score; not OCSF severity_id. |
+| `title` | `string` | title | `finding_info.title` | — |
+| `resource_type` | `string` | resource.resourceType | `resources[].type` | Original GuardDuty resource type; flattened single resource. |
+| `access_key_id` | `string` | resource.accessKeyDetails.accessKeyId | `actor.user.credential_uid` | Optional; non-AccessKey findings are retained. |
+| `principal_id` | `string` | resource.accessKeyDetails.principalId | `actor.user.uid` | Optional; no identity fallback. |
+| `user_name` | `string` | resource.accessKeyDetails.userName | `actor.user.name` | — |
+| `activity_first_seen` | `timestamp` | service.eventFirstSeen | `finding_info.first_seen_time` | Invalid or absent → null. |
+| `activity_last_seen` | `timestamp` | service.eventLastSeen | `finding_info.last_seen_time` | Invalid or absent → null. |
+| `count` | `bigint` | service.count | `count` | 64-bit integer; invalid or absent → null. |
+| `archived` | `boolean` | service.archived | `unmapped.archived` | Boolean; true/false strings accepted; invalid or absent → null. |
+| `event_uid` | `string` | id | `metadata.uid` | Same as finding_id. |
+| `event_time` | `timestamp` | updatedAt | `time` | Same as updated_at. |
+| `class_uid` | `int` | constant 2004 | `class_uid` | — |
+| `category_uid` | `int` | constant 2 | `category_uid` | — |
+| `activity_id` | `int` | createdAt == updatedAt (UTC instants) → 1 Create; otherwise 2 Update | `activity_id` | — |
+| `type_uid` | `int` | class_uid × 100 + activity_id | `type_uid` | — |
+| `status_id` | `int` | null | `status_id` | — |
+| `_source_file` | `string` | notification bucket/key/version-id | `metadata.log_name` | s3://bucket/key with ?versionId=<id> when supplied. |
+| `_record_hash` | `string` | canonical raw record JSON | `unmapped._record_hash` | SHA256 hex of UTF-8 json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False). |
+| `_run_id` | `string` | Lambda context.aws_request_id | `unmapped._run_id` | Request ID, shared by rows and receipt. |
+| `_ingested_at` | `timestamp` | one injected now() reading per object | `unmapped._ingested_at` | UTC landing write time; also determines both arrival partitions. |
+| `data_origin` | `string` | DATA_ORIGIN environment variable | `unmapped.data_origin` | live (default), capture, synthetic, or import; not inferred from key. |
+
+## Identity and API activity rules
+
+`principal_key` never returns null. Incomplete identities use ARN, then
+principalId, then `unknown:<type>` (or `unknown:none`) unless a rule below
+specifies a synthetic key. Missing components of those synthetic keys use
+`unknown`.
+
+| Identity type | principal_key |
+| --- | --- |
+| AssumedRole | sessionContext.sessionIssuer.arn; otherwise remove the last session component from `arn:<partition>:sts::<account>:assumed-role/<role>/<session>` and rewrite to `arn:<partition>:iam::<account>:role/<role>`; otherwise generic fallback |
+| IAMUser | arn; generic fallback if absent |
+| Root | `root:<principal account>` |
+| FederatedUser | session issuer ARN, otherwise own ARN, then generic fallback |
+| AWSService | `service:<invokedBy>` |
+| AWSAccount | `account:<accountId>:<principalId>` |
+| Other or missing | ARN, else principalId, else `unknown:<type or none>` |
+
+SSO `AWSReservedSSO_*` roles follow AssumedRole rules with the full issuer ARN.
+For AssumedRole, a missing issuer userName means an unknown user even if the
+assumed-role session ARN is present.
+
+| API eventName prefix (case sensitive) | activity_id |
+| --- | --- |
+| Create, Run, Start | 1 Create |
+| Get, List, Describe, Head, Lookup | 2 Read |
+| Update, Put, Modify, Attach, Set, Enable, Stop | 3 Update |
+| Delete, Detach, Remove, Disable | 4 Delete |
+| Anything else | 99 Other |
+
+## receipts
+
+One compact JSON object, written **last** at
+`landing/_receipts/arrival_date=YYYY-MM-DD/arrival_hour=HH/<object_hash>.json`.
+Receipt fields are operational metadata, with no OCSF attribute paths. The two
+count maps retain the mandated JSON shape; there are no nested event structs.
+
+| Column | Hive type | Source / rule | OCSF path / notes |
+| --- | --- | --- | --- |
+| `object_hash` | string | SHA256 hex of UTF-8 `(key + etag)` | —; names all outputs |
+| `source_file` | string | Same as row _source_file | —; includes version when supplied |
+| `source_bucket` | string | Notification detail.bucket.name | — |
+| `source_key` | string | Notification detail.object.key | — |
+| `source_version_id` | string | Notification detail.object.version-id | —; null if absent |
+| `etag` | string | Notification detail.object.etag | —; used verbatim |
+| `source_kind` | string | Key dispatch | —; cloudtrail or guardduty |
+| `source_record_count` | bigint | CloudTrail Records length or GuardDuty physical line count | — |
+| `rows_per_table` | map<string,bigint> | Written row counts | —; all three event tables, including zeros |
+| `rejected_count` | bigint | Number of rejected records/lines | — |
+| `rejects_by_reason` | map<string,bigint> | Reject counts by reason | —; only reasons that occur |
+| `_ingested_at` | timestamp | Same object landing clock as rows | —; ISO-8601 UTC JSON string |
+| `_run_id` | string | Lambda request ID | — |
+| `data_origin` | string | DATA_ORIGIN | —; same as rows |
+| `normaliser_version` | string | NORMALISER_VERSION | —; Terraform archive output_base64sha256 |
+
+Reconciliation: `source_record_count = sum(rows_per_table) + rejected_count`;
+`rejected_count = sum(rejects_by_reason)`. Empty CloudTrail lists produce a
+zero-count receipt and no event files. An all-rejected but parseable object
+produces rejects and a receipt.
+
+## rejects
+
+Gzip JSON Lines at
+`landing/_rejects/arrival_date=YYYY-MM-DD/arrival_hour=HH/<object_hash>.jsonl.gz`.
+Each line has the exact shape `{"reason": ..., "index": ..., "record": ...}`.
+These are operational records with no OCSF mapping.
+
+| Column | Hive type | Source / rule | OCSF path / notes |
+| --- | --- | --- | --- |
+| `reason` | string | Fixed reason below | — |
+| `index` | bigint | Zero-based record position | —; physical line position for GuardDuty |
+| `record` | string | Raw JSON value or unparseable line text | —; JSON SerDe exposes objects/arrays as JSON text, scalars as text, null as null; original typed JSON is preserved in S3 |
+
+| Source | Reject reasons, in validation order |
+| --- | --- |
+| CloudTrail | not_an_object; missing_event_time; unparseable_event_time; missing_event_name; missing_event_source |
+| GuardDuty | unparseable_line; not_an_object; missing_finding_id; missing_updated_at; unparseable_updated_at |
+
+A required timestamp must carry an explicit zone. Missing/null/empty required
+values are missing; invalid nonempty timestamps are unparseable. Optional
+GuardDuty timestamps that cannot be parsed become null. Blank GuardDuty lines
+count as unparseable_line when another line parses; a terminal newline does
+not add a record. A parseable scalar is not_an_object. Missing eventID uses the
+canonical hash and is never a reject.
+
+## Object processing and catalog
+
+Dispatch accepts `cloudtrail/AWSLogs/*/CloudTrail/*.json.gz` and
+`guardduty/AWSLogs/*/GuardDuty/*.jsonl.gz`; CloudTrail-Digest and all other keys
+are logged as skipped without reading S3. The gzip CloudTrail body must be a
+JSON object with a Records list. GuardDuty bodies are gzip JSON Lines; this
+layout is provisional until checked against real export samples in week 3.
+
+S3 read errors, bad gzip/encoding/CloudTrail JSON or envelopes, and GuardDuty
+objects with no parseable line write nothing and fail their SQS message. Other
+messages continue. Failed writes also fail the message; a partial write has no
+new receipt and is completed on retry. Logs contain keys and fixed reasons,
+never source records or exception messages.
+
+Each nonempty event table is written in source order as Snappy Parquet at
+`landing/<table>/arrival_date=YYYY-MM-DD/arrival_hour=HH/<object_hash>.parquet`.
+Rejects follow event files; the receipt is last. Keys are deterministic within
+an arrival hour. Retries in another hour use that hour's partition, as required
+by the per-object clock; downstream natural-key merges handle those duplicates.
+Row content differs between retries only in _ingested_at and _run_id when the
+code/configuration is unchanged. S3 versioned reads use the notification's
+VersionId. No output uses the retired `landing/_skeleton/` prefix; the host
+removes old objects after deployment.
+
+All five tables use external storage and partition projection, with
+arrival_date type date, format yyyy-MM-dd, range `2026-12-01,NOW`, daily interval;
+arrival_hour type integer, range `0,23`, digits 2. Both partition columns are
+Hive strings. Each storage.location.template expands to its own landing prefix
+and `arrival_date=${arrival_date}/arrival_hour=${arrival_hour}/`. Parquet uses
+ParquetHiveSerDe; JSON uses OpenX JsonSerDe with UTC timestamp formats, TextInputFormat
+and HiveIgnoreKeyTextOutputFormat. Rejects use gzip; receipts are uncompressed.
+No crawler, partition registration, Glue calls from Lambda, or IAM expansion is
+needed for this catalog.
+
+The live and replay roots use sec_lake and expose landing_database_name. Replay
+now wires the existing platform/sec_lake modules and exposes data_origin;
+its default remains live until replay configuration sets capture, synthetic or
+import. No synthetic data is sent to live. The frozen normaliser IAM policy
+still reads only cloudtrail/*: D5 must add guardduty/* read scope alongside the
+GuardDuty export and EventBridge configuration before live GuardDuty processing.
+Those D5 resources are not part of this issue.
+
+## Offline proofs
+
+`tests/test_normaliser.py` runs every golden directory through process_batch
+using in-memory S3, checks exact decoded schemas, Snappy compression, rows,
+rejects, receipts, privacy, write order and reconciliation. Cases cover identity
+fallbacks, SSO, service/IPv6 addresses, ConsoleLogin outcomes and MFA, every API
+activity prefix, all reject reasons and empty/mixed objects. It also processes
+both committed Stratus captures and checks denied tampering, deterministic
+same-hour retries, versioned reads, arrival boundaries and partial failures.
+`tests/test_normaliser_infra.py` derives Hive columns from the Arrow schemas,
+checks JSON contracts, projection, environment wiring and frozen permissions.
+Live Glue/Athena JSON SerDe reads remain a host deployment check; offline tests
+do not execute Athena.

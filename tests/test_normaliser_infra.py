@@ -9,6 +9,8 @@ import pytest
 from test_raw_landing import render_binding, setting
 from test_sec_lake_policies import LAKE, LAKE_HCL, LIVE_HCL, ROOT, console, resources
 
+from ingestion.normaliser.handler import SCHEMAS
+
 ACCOUNT = "111111111111"
 RAW_ARN = "arn:aws:s3:::sec-live-raw-offline"
 LANDING_ARN = "arn:aws:s3:::sec-live-landing-offline"
@@ -105,11 +107,14 @@ def test_function_configuration_and_log_group():
         "source_code_hash": "data.archive_file.normaliser.output_base64sha256",
     }.items():
         setting(function, name, value)
-    assert re.search(
-        r"environment\s*{\s*variables\s*=\s*{\s*"
-        r"LANDING_BUCKET\s*=\s*aws_s3_bucket.landing.id\s*}\s*}",
-        function,
-    )
+    environment = re.search(r"environment\s*{\s*variables\s*=\s*{([^}]+)}\s*}", function)
+    assert environment
+    for name, value in {
+        "LANDING_BUCKET": "aws_s3_bucket.landing.id",
+        "DATA_ORIGIN": "var.data_origin",
+        "NORMALISER_VERSION": "data.archive_file.normaliser.output_base64sha256",
+    }.items():
+        setting(environment[1], name, value)
     dependencies = re.search(r"depends_on\s*=\s*\[([^]]+)\]", function)
     assert dependencies
     assert "aws_cloudwatch_log_group.normaliser" in dependencies[1]
@@ -265,8 +270,164 @@ def test_resources_exist_in_every_lake_env_and_outputs_are_wired():
     for name, reference in {
         "landing_bucket": "aws_s3_bucket.landing.id",
         "normaliser_function_name": "aws_lambda_function.normaliser.function_name",
+        "landing_database_name": "aws_glue_catalog_database.landing.name",
     }.items():
         for hcl, value in [(LAKE_HCL, reference), (LIVE_HCL, f"module.sec_lake.{name}")]:
             output = re.search(rf'^output "{name}" {{\n(.*?)^}}', hcl, re.MULTILINE | re.DOTALL)
             assert output
             setting(output[1], "value", value)
+
+
+@pytest.fixture
+def landing_tables(tmp_path):
+    # Evaluate the actual HCL literal with Terraform, without loading providers.
+    catalog = (LAKE / "landing-catalog.tf").read_text()
+    tables = re.search(r"^  landing_tables\s*=\s*(\{.*?^  })", catalog, re.M | re.S)
+    assert tables
+    result = console(tmp_path, LAKE, f"jsonencode({tables[1]})")
+    assert result.returncode == 0, result.stderr
+    assert not result.stderr
+    return json.loads(json.loads(result.stdout))
+
+
+def test_catalog_columns_match_arrow_schemas_and_json_contracts(landing_tables):
+    assert set(landing_tables) == {*SCHEMAS, "receipts", "rejects"}
+    hive_types = {
+        "string": "string",
+        "bool": "boolean",
+        "int32": "int",
+        "int64": "bigint",
+        "double": "double",
+        "timestamp[us, tz=UTC]": "timestamp",
+    }
+    for name, schema in SCHEMAS.items():
+        assert landing_tables[name] == {
+            "prefix": name,
+            "format": "parquet",
+            "columns": [{"name": f.name, "type": hive_types[str(f.type)]} for f in schema],
+        }
+    receipt_columns = {
+        "object_hash": "string",
+        "source_file": "string",
+        "source_bucket": "string",
+        "source_key": "string",
+        "source_version_id": "string",
+        "etag": "string",
+        "source_kind": "string",
+        "source_record_count": "bigint",
+        "rows_per_table": "map<string,bigint>",
+        "rejected_count": "bigint",
+        "rejects_by_reason": "map<string,bigint>",
+        "_ingested_at": "timestamp",
+        "_run_id": "string",
+        "data_origin": "string",
+        "normaliser_version": "string",
+    }
+    for name, columns in {
+        "receipts": receipt_columns,
+        "rejects": {"reason": "string", "index": "bigint", "record": "string"},
+    }.items():
+        assert landing_tables[name] == {
+            "prefix": f"_{name}",
+            "format": "json",
+            "columns": [{"name": name, "type": kind} for name, kind in columns.items()],
+        }
+
+
+def test_every_catalog_table_uses_projection_and_correct_storage(landing_tables):
+    database = resources("aws_glue_catalog_database")["landing"]
+    setting(database, "name", '"${var.name_prefix}_${var.env}_landing"')
+    assert set(resources("aws_glue_catalog_table")) == {"landing"}
+    table = resources("aws_glue_catalog_table")["landing"]
+    setting(table, "for_each", "local.landing_tables")
+    setting(table, "name", "each.key")
+    setting(table, "database_name", "aws_glue_catalog_database.landing.name")
+    setting(table, "table_type", '"EXTERNAL_TABLE"')
+    for name, value in {
+        "EXTERNAL": "TRUE",
+        "projection.enabled": "true",
+        "projection.arrival_date.type": "date",
+        "projection.arrival_date.format": "yyyy-MM-dd",
+        "projection.arrival_date.range": "2026-12-01,NOW",
+        "projection.arrival_date.interval": "1",
+        "projection.arrival_date.interval.unit": "DAYS",
+        "projection.arrival_hour.type": "integer",
+        "projection.arrival_hour.range": "0,23",
+        "projection.arrival_hour.digits": "2",
+        "storage.location.template": (
+            "s3://${aws_s3_bucket.landing.id}/landing/${each.value.prefix}/"
+            "arrival_date=$${arrival_date}/arrival_hour=$${arrival_hour}/"
+        ),
+    }.items():
+        setting(table, re.escape(f'"{name}"'), json.dumps(value))
+    assert re.findall(
+        r'partition_keys\s*{\s*name\s*=\s*"(.*?)"\s*type\s*=\s*"string"\s*}', table
+    ) == ["arrival_date", "arrival_hour"]
+    setting(table, "location", '"s3://${aws_s3_bucket.landing.id}/landing/${each.value.prefix}/"')
+    for attr, parquet, json_format in [
+        (
+            "input_format",
+            "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat",
+            "org.apache.hadoop.mapred.TextInputFormat",
+        ),
+        (
+            "output_format",
+            "org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat",
+            "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+        ),
+        (
+            "serialization_library",
+            "org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe",
+            "org.openx.data.jsonserde.JsonSerDe",
+        ),
+    ]:
+        setting(table, attr, f'each.value.format == "parquet" ? "{parquet}" : "{json_format}"')
+    setting(
+        table,
+        '"compressionType"',
+        'each.key == "rejects" ? "gzip" : each.value.format == "parquet" ? "snappy" : "none"',
+    )
+    setting(table, "compressed", 'each.value.format == "parquet" || each.key == "rejects"')
+    assert re.search(
+        r'dynamic "columns"\s*{\s*for_each\s*=\s*each.value.columns\s*content\s*{'
+        r"\s*name\s*=\s*columns.value.name\s*type\s*=\s*columns.value.type",
+        table,
+    )
+    assert "timestamp.formats" in table
+    assert "open_table_format_input" not in table
+    assert len(landing_tables) == 5
+
+
+@pytest.mark.parametrize("origin", ["live", "capture", "synthetic", "import", "invalid"])
+def test_data_origin_validation(tmp_path, origin):
+    result = console(tmp_path, LAKE, "var.data_origin", {"data_origin": origin})
+    if origin == "invalid":
+        assert "data_origin must be live, capture, synthetic, or import" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert not result.stderr
+        assert json.loads(result.stdout) == origin
+
+
+def test_data_origin_default_and_environment_wiring(tmp_path):
+    result = console(tmp_path, LAKE, "var.data_origin")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == "live"
+    for env, label in [("security-live", "live"), ("security-replay", "replay")]:
+        root = ROOT / "infra/envs" / env
+        main = (root / "main.tf").read_text()
+        for module in ["platform", "sec_lake"]:
+            block = re.search(rf'^module "{module}" {{\n(.*?)^}}', main, re.M | re.S)
+            assert block
+            setting(block[1], "source", f'"../../modules/{module}"')
+            setting(block[1], "env", json.dumps(label))
+        setting(block[1], "kms_key_arn", "module.platform.kms_key_arn")
+        if label == "replay":
+            setting(block[1], "data_origin", "var.data_origin")
+        output = re.search(
+            r'^output "landing_database_name" {{?\n(.*?)^}',
+            (root / "outputs.tf").read_text(),
+            re.M | re.S,
+        )
+        assert output
+        setting(output[1], "value", "module.sec_lake.landing_database_name")

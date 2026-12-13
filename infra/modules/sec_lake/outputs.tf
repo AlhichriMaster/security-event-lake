@@ -52,3 +52,8 @@ output "raw_cloudtrail_rule_name" {
   description = "Default-bus rule forwarding raw CloudTrail objects."
   value       = aws_cloudwatch_event_rule.raw_cloudtrail.name
 }
+
+output "landing_database_name" {
+  description = "Glue database containing projected normaliser landing tables."
+  value       = aws_glue_catalog_database.landing.name
+}

@@ -6,8 +6,8 @@ import inspect
 import io
 import json
 import sys
-from pathlib import Path
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -85,8 +85,11 @@ def run(s3, records, now=None):
 
 
 GOLDEN = Path(__file__).parent / "golden/normaliser"
-VALID = {"eventTime": "2026-12-01T01:02:03Z", "eventName": "GetObject",
-         "eventSource": "s3.amazonaws.com"}
+VALID = {
+    "eventTime": "2026-12-01T01:02:03Z",
+    "eventName": "GetObject",
+    "eventSource": "s3.amazonaws.com",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -100,8 +103,13 @@ def json_rows(path):
 
 
 def iso_rows(rows):
-    return [{key: value.isoformat().replace("+00:00", "Z") if isinstance(value, datetime)
-             else value for key, value in row.items()} for row in rows]
+    return [
+        {
+            key: value.isoformat().replace("+00:00", "Z") if isinstance(value, datetime) else value
+            for key, value in row.items()
+        }
+        for row in rows
+    ]
 
 
 def decoded(s3):
@@ -158,7 +166,11 @@ def test_golden_objects(case):
     assert all(body.closed for body in s3.bodies)
 
 
-@pytest.mark.parametrize("fixture", sorted((Path(__file__).parent / "fixtures/cloudtrail/stratus").glob("*/records.json")), ids=lambda path: path.parent.name)
+@pytest.mark.parametrize(
+    "fixture",
+    sorted((Path(__file__).parent / "fixtures/cloudtrail/stratus").glob("*/records.json")),
+    ids=lambda path: path.parent.name,
+)
 def test_stratus_fixtures_reconcile_and_preserve_tampering_errors(fixture):
     records = json.loads(fixture.read_text())
     message, s3 = notification(fixture.parent.name), FakeS3()
@@ -167,7 +179,11 @@ def test_stratus_fixtures_reconcile_and_preserve_tampering_errors(fixture):
     rows, rejects, receipts = decoded(s3)
     assert not rejects
     assert receipts[0]["source_record_count"] == len(records)
-    tampering = [r for r in records if r["eventName"] in {"StopLogging", "DeleteTrail", "UpdateTrail", "DeleteDetector"}]
+    tampering = [
+        r
+        for r in records
+        if r["eventName"] in {"StopLogging", "DeleteTrail", "UpdateTrail", "DeleteDetector"}
+    ]
     assert tampering
     by_id = {row["event_uid"]: row for row in rows["api_activity"]}
     for raw in tampering:
@@ -184,13 +200,19 @@ def test_same_notification_overwrites_same_keys_and_preserves_content(case_name)
     for offset in (0, 1):
         s3 = FakeS3()
         s3.add(message, data=gzip.compress((case / "input.json").read_bytes()))
-        assert process_batch({"Records": [message]}, s3=s3, landing_bucket=LANDING,
-                             now=lambda: ARRIVAL + timedelta(seconds=offset),
-                             run_id=f"run-{offset}") == {"batchItemFailures": []}
+        assert process_batch(
+            {"Records": [message]},
+            s3=s3,
+            landing_bucket=LANDING,
+            now=lambda offset=offset: ARRIVAL + timedelta(seconds=offset),
+            run_id=f"run-{offset}",
+        ) == {"batchItemFailures": []}
         rows, rejects, receipts = decoded(s3)
         for row in [r for values in rows.values() for r in values] + receipts:
             assert row.pop("_run_id") == f"run-{offset}"
-            assert row.pop("_ingested_at") == (ARRIVAL + timedelta(seconds=offset)).isoformat().replace("+00:00", "Z")
+            assert row.pop("_ingested_at") == (
+                ARRIVAL + timedelta(seconds=offset)
+            ).isoformat().replace("+00:00", "Z")
         runs.append(([p["Key"] for p in s3.puts], rows, rejects, receipts))
     assert runs[0] == runs[1]
 
@@ -227,23 +249,41 @@ def test_backfill_uses_utc_landing_clock_without_version():
     assert decoded(s3)[2][0]["source_version_id"] is None
 
 
-@pytest.mark.parametrize("key, reason", [
-    ("cloudtrail/AWSLogs/111111111111/CloudTrail-Digest/x.json.gz", "cloudtrail_digest"),
-    ("cloudtrail/AWSLogs/111111111111/CloudTrail/", "non_matching_key"),
-    ("guardduty/AWSLogs/111111111111/GuardDuty/x.json.gz", "non_matching_key"),
-    ("cloudtrail/AWSLogs/111111111111/CloudTrail/xXjsonYgz", "non_matching_key"),
-    ("cloudtrail/AWSLogs/111111111111/CloudTrail/x.json.gz.extra", "non_matching_key"),
-    ("prefix/cloudtrail/AWSLogs/111111111111/CloudTrail/x.json.gz", "non_matching_key"),
-])
+@pytest.mark.parametrize(
+    "key, reason",
+    [
+        ("cloudtrail/AWSLogs/111111111111/CloudTrail-Digest/x.json.gz", "cloudtrail_digest"),
+        ("cloudtrail/AWSLogs/111111111111/CloudTrail/", "non_matching_key"),
+        ("guardduty/AWSLogs/111111111111/GuardDuty/x.json.gz", "non_matching_key"),
+        ("cloudtrail/AWSLogs/111111111111/CloudTrail/xXjsonYgz", "non_matching_key"),
+        ("cloudtrail/AWSLogs/111111111111/CloudTrail/x.json.gz.extra", "non_matching_key"),
+        ("prefix/cloudtrail/AWSLogs/111111111111/CloudTrail/x.json.gz", "non_matching_key"),
+    ],
+)
 def test_filtered_keys_are_successful_without_io(key, reason, capsys):
     s3 = FakeS3()
     clock = Mock(side_effect=AssertionError("Skipped keys must not read the clock"))
     assert run(s3, [notification("skip", key=key)], clock) == {"batchItemFailures": []}
     assert s3.gets == s3.puts == []
-    assert json.loads(capsys.readouterr().out) == {"action": "skipped", "reason": reason, "key": key}
+    assert json.loads(capsys.readouterr().out) == {
+        "action": "skipped",
+        "reason": reason,
+        "key": key,
+    }
 
 
-@pytest.mark.parametrize("body", [b"invalid JSON", b"{}", b"[]", b'{"Records":null}', b'{"Records":{}}', b'{"Records":"text"}', b'{"Records":1}'])
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"invalid JSON",
+        b"{}",
+        b"[]",
+        b'{"Records":null}',
+        b'{"Records":{}}',
+        b'{"Records":"text"}',
+        b'{"Records":1}',
+    ],
+)
 def test_invalid_cloudtrail_envelopes_write_nothing(body):
     s3, message = FakeS3(), notification("bad")
     s3.add(message, data=gzip.compress(body))
@@ -271,7 +311,9 @@ def test_parseable_guardduty_scalar_is_a_record_reject():
     assert receipts[0]["source_record_count"] == 1
 
 
-@pytest.mark.parametrize("failure", ["get", "gzip", "parquet", "rejects", "receipt", "body", "etag"])
+@pytest.mark.parametrize(
+    "failure", ["get", "gzip", "parquet", "rejects", "receipt", "body", "etag"]
+)
 def test_failures_retry_only_failed_message_and_receipt_is_last(failure, capsys):
     s3 = FakeS3()
     before, message, after = [notification(n) for n in ("before", "failure", "after")]
@@ -286,10 +328,12 @@ def test_failures_retry_only_failed_message_and_receipt_is_last(failure, capsys)
         suffix = {"parquet": ".parquet", "rejects": ".jsonl.gz", "receipt": ".json"}[failure]
         original_put = s3.put_object
         digest = hashlib.sha256((key + "etag-failure").encode()).hexdigest()
+
         def fail_one(**request):
             if request["Key"].endswith(digest + suffix):
                 raise OSError("private exception details")
             original_put(**request)
+
         s3.put_object = fail_one
     elif failure == "etag":
         body = json.loads(message["body"])
@@ -297,7 +341,9 @@ def test_failures_retry_only_failed_message_and_receipt_is_last(failure, capsys)
         message["body"] = json.dumps(body)
     else:
         message["body"] = "private raw data"
-    assert run(s3, [before, message, after]) == {"batchItemFailures": [{"itemIdentifier": "failure"}]}
+    assert run(s3, [before, message, after]) == {
+        "batchItemFailures": [{"itemIdentifier": "failure"}]
+    }
     receipts = decoded(s3)[2]
     assert len(receipts) == 2
     assert [r["etag"] for r in receipts] == ["etag-before", "etag-after"]
@@ -325,7 +371,9 @@ def test_lambda_adapter_uses_env_request_id_and_lazy_client(monkeypatch):
     core = Mock(return_value={"batchItemFailures": []})
     monkeypatch.setattr(handler, "process_batch", core)
     event = {"Records": []}
-    assert lambda_handler(event, SimpleNamespace(aws_request_id=RUN_ID)) == {"batchItemFailures": []}
+    assert lambda_handler(event, SimpleNamespace(aws_request_id=RUN_ID)) == {
+        "batchItemFailures": []
+    }
     client.assert_called_once_with("s3")
     assert core.call_args.args == (event,)
     kwargs = core.call_args.kwargs
@@ -333,3 +381,37 @@ def test_lambda_adapter_uses_env_request_id_and_lazy_client(monkeypatch):
     assert kwargs["landing_bucket"] == LANDING
     assert kwargs["run_id"] == RUN_ID
     assert kwargs["now"]().tzinfo == UTC
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_non_json_constants_fail_cloudtrail_object_but_reject_guardduty_line(constant):
+    cloudtrail, findings = (
+        notification("bad-json"),
+        notification("bad-line", key="guardduty/AWSLogs/111111111111/GuardDuty/bad-line.jsonl.gz"),
+    )
+    s3 = FakeS3()
+    s3.add(cloudtrail, data=gzip.compress(('{"Records":[' + constant + "]}").encode()))
+    s3.add(findings, data=gzip.compress(("{}\n" + constant + "\n").encode()))
+    assert run(s3, [cloudtrail, findings]) == {
+        "batchItemFailures": [{"itemIdentifier": "bad-json"}]
+    }
+    rows, rejects, receipts = decoded(s3)
+    assert not any(rows.values())
+    assert rejects == [
+        {"reason": "missing_finding_id", "index": 0, "record": {}},
+        {"reason": "unparseable_line", "index": 1, "record": constant},
+    ]
+    assert len(receipts) == 1
+    assert receipts[0]["source_kind"] == "guardduty"
+    assert receipts[0]["source_record_count"] == 2
+
+
+def test_all_parquet_timestamps_have_the_frozen_utc_microsecond_type():
+    import pyarrow as pa
+
+    for schema in handler.SCHEMAS.values():
+        assert "event_time_us" not in schema.names
+        for field in schema:
+            assert not pa.types.is_nested(field.type)
+            if pa.types.is_timestamp(field.type):
+                assert field.type == pa.timestamp("us", tz="UTC")
