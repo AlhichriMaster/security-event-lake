@@ -6,6 +6,7 @@ import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from pipeline.merge import STATE_KEY, Athena, Window, iso, parse_time
 from pipeline.merge_sql import run_log_sql
@@ -147,6 +148,17 @@ def audit_key(event, step):
     return {"PK": "STATE", "SK": f"AUDIT#{event['execution_arn']}#{step}"}
 
 
+def plain(value):
+    """Undo boto3's Decimal numbers so stored results can be returned as JSON."""
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    if isinstance(value, dict):
+        return {key: plain(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [plain(item) for item in value]
+    return value
+
+
 def read_audit(state, event, step):
     receipt = state.get_item(Key=audit_key(event, step), ConsistentRead=True).get("Item", {})
     if receipt and not receipt.get("completed_at"):
@@ -224,14 +236,14 @@ def guard(event, *, config, states, athena, state, now, remaining_ms, sleep=time
 
     receipt = read_audit(state, event, "guard")
     if receipt:
-        return receipt["guard_result"]
+        return plain(receipt["guard_result"])
     markers = state.get_item(Key=STATE_KEY, ConsistentRead=True).get("Item", {})
     slot = iso(parse_time(event["slot"]))
     if (
         markers.get("last_started_at") == slot
         and markers.get("last_started_by") == event["execution_arn"]
     ):
-        return proceed(markers["guard_result"])
+        return proceed(plain(markers["guard_result"]))
 
     def check_time():
         # SDK calls have short timeouts; leave room for an in-flight call and audit.

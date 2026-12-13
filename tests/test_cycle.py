@@ -3,6 +3,7 @@
 import json
 import sys
 from datetime import timedelta
+from decimal import Decimal
 from itertools import product
 from types import SimpleNamespace
 
@@ -78,6 +79,18 @@ class States:
         return self.executions
 
 
+def as_dynamodb(value):
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, int | float):
+        return Decimal(str(value))
+    if isinstance(value, dict):
+        return {key: as_dynamodb(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [as_dynamodb(item) for item in value]
+    return value
+
+
 class State:
     meta = SimpleNamespace(
         client=SimpleNamespace(
@@ -97,7 +110,8 @@ class State:
         self.reads.append(kwargs)
         key = kwargs["Key"]
         item = self.item if key["SK"] == "STATE" else self.receipts.get(key["SK"], {})
-        return {"Item": item.copy()}
+        # boto3's resource API returns every DynamoDB number as Decimal.
+        return {"Item": as_dynamodb(item)}
 
     def update_item(self, **kwargs):
         self.updates.append(kwargs)
@@ -224,7 +238,7 @@ class CloudWatch:
 def run_guard(
     *, state=None, writer=None, states=None, remaining_ms=lambda: 300000, config=CONFIG, event=EVENT
 ):
-    return cycle.guard(
+    result = cycle.guard(
         event,
         config=config,
         states=states or States(),
@@ -234,6 +248,8 @@ def run_guard(
         remaining_ms=remaining_ms,
         sleep=lambda _: None,
     )
+    json.dumps(result)  # The Lambda runtime must be able to marshal every Guard result.
+    return result
 
 
 @pytest.mark.parametrize(
