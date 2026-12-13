@@ -130,19 +130,87 @@ def test_repository_checks_beyond_the_schema(tmp_path):
 # ---------------------------------------------------------------- packaging
 
 
-def test_terraform_rules_json_matches_the_python_loader(tmp_path):
+def terraform_rules(tmp_path, directory):
+    """detect.tf's rules.json expression, evaluated by Terraform for <directory>."""
     hcl = (LAKE / "detect.tf").read_text()
     expression = re.search(r"^  detection_rules = (\[.*?^  \])", hcl, re.M | re.S)[1]
-    expression = expression.replace("local.detection_dir", json.dumps(str(FIXTURES)))
+    expression = expression.replace("local.detection_dir", json.dumps(str(directory)))
+    tmp_path.mkdir(parents=True, exist_ok=True)
     result = console(tmp_path, LAKE, f"jsonencode({expression})")
     assert result.returncode == 0, result.stderr
-    built = json.loads(json.loads(result.stdout))
-    assert built == load_directory(FIXTURES)
+    return json.loads(json.loads(result.stdout))
+
+
+def schema_errors(rule):
+    validator = jsonschema.Draft202012Validator(SCHEMA)
+    return [error.message for error in validator.iter_errors(rule)]
+
+
+@pytest.mark.parametrize("directory", [ROOT / "detections", FIXTURES], ids=["repo", "fixtures"])
+def test_the_lambda_receives_exactly_the_rules_ci_validated(tmp_path, directory):
+    built = terraform_rules(tmp_path / "tf", directory)
+    # CI validates PyYAML's reading; Terraform's YAML 1.2 reading is what ships.
+    assert built == load_directory(directory)
+    for rule in built:
+        assert schema_errors({k: v for k, v in rule.items() if k != "sql_text"}) == []
     path = tmp_path / "rules.json"
     path.write_text(json.dumps(built))
+    assert set(detect.load_rules(path)) == {rule["id"] for rule in built}
+
+
+def test_terraform_packages_the_fixture_rule_with_its_sql(tmp_path):
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps(terraform_rules(tmp_path / "tf", FIXTURES)))
     loaded = detect.load_rules(path)
     assert list(loaded) == ["fixture_root_use"]
     assert loaded["fixture_root_use"]["sql_text"].startswith("-- Root calls")
+
+
+@pytest.mark.parametrize(
+    "line,terraform,pyyaml",
+    [
+        # Each scalar decodes differently in Terraform 1.15 and PyYAML.
+        ("requires_baseline: n", False, "n"),
+        ("params: {min_calls: 1_000}", {"min_calls": "1_000"}, {"min_calls": 1000}),
+        ("params: {min_calls: 1e3}", {"min_calls": 1000}, {"min_calls": "1e3"}),
+    ],
+)
+def test_a_yaml_scalar_the_parsers_disagree_on_is_caught(tmp_path, line, terraform, pyyaml):
+    directory = tmp_path / "rules-dir"
+    field = line.split(":")[0]
+    write_rule(directory, "fixture_root_use", {k: v for k, v in VALID.items() if k != field})
+    path = directory / "rules/fixture_root_use.yaml"
+    path.write_text(path.read_text() + line + "\n")
+    built = terraform_rules(tmp_path / "tf", directory)
+    assert built[0][field] == terraform
+    assert load_directory(directory)[0][field] == pyyaml
+    # The packaging check fails, so CI never validates one reading and ships another.
+    assert built != load_directory(directory)
+
+
+def test_the_loader_rejects_a_string_where_terraform_kept_one(tmp_path):
+    rules_json = tmp_path / "rules.json"
+    rules_json.write_text(json.dumps([load_directory(FIXTURES)[0] | {"requires_baseline": "n"}]))
+    with pytest.raises(detect.DetectionError, match="requires_baseline must be a bool"):
+        detect.load_rules(rules_json)
+
+
+@pytest.mark.parametrize(
+    "change,message",
+    [
+        ({"version": True}, "version must be a int"),
+        ({"version": "1"}, "version must be a int"),
+        ({"requires_baseline": "no"}, "requires_baseline must be a bool"),
+        ({"dedup_fields": "account_id"}, "dedup_fields must be a list"),
+        ({"dedup_fields": ["account_id", 1]}, "dedup_fields must be strings"),
+        ({"sql_text": None}, "sql_text must be a str"),
+    ],
+)
+def test_loader_rejects_wrongly_typed_fields(tmp_path, change, message):
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps([load_directory(FIXTURES)[0] | change]))
+    with pytest.raises(detect.DetectionError, match=message):
+        detect.load_rules(path)
 
 
 def test_loader_rejects_duplicate_ids_and_reserved_dedup_fields(tmp_path):
@@ -271,15 +339,49 @@ def as_dynamodb(value):
     return value
 
 
+class Cancelled(Exception):
+    def __init__(self, codes):
+        super().__init__(codes)
+        self.response = {"CancellationReasons": [{"Code": code} for code in codes]}
+
+
+def decode(value):
+    ((kind, inner),) = value.items()
+    if kind == "NULL":
+        return None
+    if kind == "N":
+        return int(inner)
+    if kind == "L":
+        return [decode(item) for item in inner]
+    if kind == "M":
+        return {key: decode(item) for key, item in inner.items()}
+    return inner  # S, BOOL
+
+
+def decoded(values):
+    return {key: decode(value) for key, value in (values or {}).items()}
+
+
 class FakeTable:
-    meta = SimpleNamespace(
-        client=SimpleNamespace(exceptions=SimpleNamespace(ConditionalCheckFailedException=Conflict))
-    )
+    """DynamoDB table with the conditions Reconcile uses; transactions are atomic."""
+
+    name = "sec-live-state"
 
     def __init__(self, markers=None, page_size=2):
         self.items = {("STATE", "STATE"): markers or {}}
         self.writes = []
+        self.transactions = []
         self.page_size = page_size
+        self.before_write = lambda: None  # lets a test interleave another writer
+        self.meta = SimpleNamespace(
+            client=SimpleNamespace(
+                exceptions=SimpleNamespace(
+                    ConditionalCheckFailedException=Conflict,
+                    TransactionCanceledException=Cancelled,
+                ),
+                transact_write_items=self.transact_write_items,
+            )
+        )
 
     def get_item(self, Key, ConsistentRead):  # noqa: N803
         assert ConsistentRead
@@ -304,33 +406,50 @@ class FakeTable:
             result["LastEvaluatedKey"] = {"PK": page[-1][0], "SK": page[-1][1]}
         return result
 
-    def put_item(self, Item, ConditionExpression, ExpressionAttributeValues=None):  # noqa: N803
-        key = (Item["PK"], Item["SK"])
-        if key[0].endswith("#ID"):  # anchor record: absent, or the same anchor
-            assert ConditionExpression == "attribute_not_exists(PK) OR anchor_time = :anchor"
-            anchor = ExpressionAttributeValues[":anchor"]
-            if key in self.items and self.items[key]["anchor_time"] != anchor:
-                raise Conflict
-            self.writes.append(("anchor", key))
-        else:
-            assert ConditionExpression == "attribute_not_exists(PK)"
-            assert ExpressionAttributeValues is None
-            if key in self.items:
-                raise Conflict
-            self.writes.append(("put", key))
-        self.items[key] = copy.deepcopy(Item)
+    def check(self, kind, body):
+        """(key, holds, write) for one transaction item."""
+        assert body["TableName"] == self.name
+        values = decoded(body.get("ExpressionAttributeValues"))
+        condition = body["ConditionExpression"]
+        if kind == "Put":
+            item = decoded(body["Item"])
+            key = (item["PK"], item["SK"])
+            old = self.items.get(key)
+            if key[0].endswith("#ID"):
+                assert condition == "attribute_not_exists(PK) OR anchor_time = :anchor"
+                holds = old is None or old["anchor_time"] == values[":anchor"]
+                return key, holds, ("anchor", item)
+            assert condition == "attribute_not_exists(PK)"
+            return key, old is None, ("put", item)
+        key = (decode(body["Key"]["PK"]), decode(body["Key"]["SK"]))
+        old = self.items.get(key)
+        if kind == "ConditionCheck":
+            assert key == ("STATE", "STATE")
+            assert condition == "active_execution = :owner"
+            return key, old.get("active_execution") == values[":owner"], None
+        assert kind == "Update" and condition == "updated_at = :read"
+        holds = old is not None and old["updated_at"] == values[":read"]
+        changed = copy.deepcopy(old)
+        if holds:
+            names = body["ExpressionAttributeNames"]
+            for assignment in body["UpdateExpression"].removeprefix("SET ").split(", "):
+                name, value = assignment.split(" = ")
+                changed[names.get(name, name)] = values[value]
+        return key, holds, ("update", changed)
 
-    def update_item(self, **kwargs):
-        key = (kwargs["Key"]["PK"], kwargs["Key"]["SK"])
-        values = kwargs["ExpressionAttributeValues"]
-        assert kwargs["ConditionExpression"] == "updated_at = :read"
-        if self.items[key]["updated_at"] != values[":read"]:
-            raise Conflict
-        names = kwargs["ExpressionAttributeNames"]
-        for assignment in kwargs["UpdateExpression"].removeprefix("SET ").split(", "):
-            name, value = assignment.split(" = ")
-            self.items[key][names.get(name, name)] = copy.deepcopy(values[value])
-        self.writes.append(("update", key))
+    def transact_write_items(self, TransactItems):  # noqa: N803
+        self.before_write()
+        checked = [self.check(*next(iter(entry.items()))) for entry in TransactItems]
+        assert len({key for key, _, _ in checked}) == len(checked)  # one action per item
+        if not all(holds for _, holds, _ in checked):
+            raise Cancelled(
+                ["None" if holds else "ConditionalCheckFailed" for _, holds, _ in checked]
+            )
+        self.transactions.append([next(iter(entry)) for entry in TransactItems])
+        for key, _, write in checked:
+            if write:
+                self.writes.append((write[0], key))
+                self.items[key] = write[1]
 
 
 class FakeSNS:
@@ -709,16 +828,46 @@ def test_a_concurrent_writer_fails_the_step():
     state, clock = FakeTable(), Clock()
     run_reconcile(state, [row("evt-1")], clock=clock)
     (key,) = occurrences(state)
-    state.items[key]["updated_at"] = "changed-elsewhere"
-    real = state.update_item
 
-    def stale(**kwargs):
-        kwargs["ExpressionAttributeValues"][":read"] = "read-before-change"
-        return real(**kwargs)
+    def elsewhere():
+        state.items[key]["updated_at"] = "changed-elsewhere"
 
-    state.update_item = stale
-    with pytest.raises(Conflict):
+    state.before_write = elsewhere
+    with pytest.raises(Cancelled):
         run_reconcile(state, [row("evt-1", severity="critical")], clock=clock)
+    assert state.items[key]["severity"] == "high"
+
+
+def test_every_write_is_fenced_on_the_cycle_claim():
+    state, clock = FakeTable(), Clock()
+    run_reconcile(state, [row("evt-1"), row("evt-2")], clock=clock)
+    run_reconcile(state, [row("evt-1", severity="critical")], clock=clock)  # update + retract
+    assert state.transactions == [
+        ["ConditionCheck", "Put", "Put"],
+        ["ConditionCheck", "Put", "Put"],
+        ["ConditionCheck", "Update"],
+        ["ConditionCheck", "Update"],
+    ]
+
+
+def test_a_claim_lost_mid_step_stops_the_remaining_writes():
+    """Execution aborted after the early check while its Lambda keeps running."""
+    state, clock = FakeTable(), Clock()
+    run_reconcile(state, [row("evt-1"), row("evt-2")], clock=clock)
+    before, writes = copy.deepcopy(state.items), len(state.writes)
+    lost = iter([False, True])  # the claim moves to a newer cycle after the first write
+
+    def takeover():
+        if next(lost):
+            state.items[("STATE", "STATE")]["active_execution"] = ARN.replace("1405Z", "1410Z")
+
+    state.before_write = takeover
+    rows = [row("evt-1", severity="critical"), row("evt-2", severity="critical")]
+    with pytest.raises(detect.DetectionError, match="superseded"):
+        run_reconcile(state, rows, clock=clock)
+    assert len(state.writes) == writes + 1  # only the write made while it held the claim
+    changed = [key for key in occurrences(state) if state.items[key] != before[key]]
+    assert len(changed) == 1
 
 
 def test_results_for_unknown_rules_fail():
@@ -826,11 +975,11 @@ def test_each_occurrence_records_its_anchor_once():
     assert [write[0] for write in state.writes] == ["anchor", "put"] * 2
 
 
-def test_a_create_interrupted_after_its_anchor_record_completes_on_retry():
+def test_an_anchor_record_with_the_same_anchor_does_not_block_a_create():
     state, clock = FakeTable(), Clock()
     run_reconcile(state, [row("evt-1")], clock=clock)
     (key,) = occurrences(state)
-    del state.items[key]  # the failure happened between the two puts
+    del state.items[key]  # e.g. an item removed by hand; its anchor record remains
     result = run_reconcile(state, [row("evt-1")], clock=clock)
     assert result["rules"]["fixture_root_use"]["created"] == 1
     assert len(occurrences(state)) == 1

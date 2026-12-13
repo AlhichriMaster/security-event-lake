@@ -87,9 +87,30 @@ def evaluation_digest(rules, config):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+# Fields whose type decides behaviour; checked again at load because YAML parsers
+# disagree on scalars such as `no` (a string to Terraform's YAML 1.2 decoder).
+FIELD_TYPES = {
+    "id": str,
+    "version": int,
+    "severity": str,
+    "sql_text": str,
+    "lookback": str,
+    "lookahead": str,
+    "requires_baseline": bool,
+    "dedup_fields": list,
+}
+
+
 def load_rules(path=RULES_PATH):
     """rules.json is built by Terraform from detections/rules/*.yaml (schema-checked in CI)."""
     rules = json.loads(Path(path).read_text())
+    for rule in rules:
+        for field, kind in FIELD_TYPES.items():
+            value = rule.get(field)
+            if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+                raise DetectionError(f"{rule.get('id')}: {field} must be a {kind.__name__}")
+        if not all(isinstance(field, str) for field in rule["dedup_fields"]):
+            raise DetectionError(f"{rule['id']}: dedup_fields must be strings")
     ids = [rule["id"] for rule in rules]
     if len(ids) != len(set(ids)):
         raise DetectionError("duplicate rule ids")
@@ -341,21 +362,91 @@ def anchor_key(rule_id, occurrence_id):
     return {"PK": f"OCC#{rule_id}#ID", "SK": occurrence_id}
 
 
-def update(state, item, changes, now):
+def attribute(value):
+    """DynamoDB's low-level encoding for the types an occurrence holds."""
+    if value is None:
+        return {"NULL": True}
+    if isinstance(value, bool):
+        return {"BOOL": value}
+    if isinstance(value, int | float):
+        return {"N": repr(value)}
+    if isinstance(value, str):
+        return {"S": value}
+    if isinstance(value, list):
+        return {"L": [attribute(item) for item in value]}
+    if isinstance(value, dict):
+        return {"M": {key: attribute(item) for key, item in value.items()}}
+    raise TypeError(f"cannot store {type(value).__name__}")
+
+
+def encode(values):
+    return {key: attribute(value) for key, value in values.items()}
+
+
+def create_operations(rule_id, item):
+    record = anchor_key(rule_id, item["occurrence_id"]) | {"anchor_time": item["anchor_time"]}
+    return [
+        # Absent or the same anchor, so a repeat of an interrupted create is harmless.
+        (
+            "Put",
+            {
+                "Item": encode(record),
+                "ConditionExpression": "attribute_not_exists(PK) OR anchor_time = :anchor",
+                "ExpressionAttributeValues": encode({":anchor": item["anchor_time"]}),
+            },
+        ),
+        ("Put", {"Item": encode(item), "ConditionExpression": "attribute_not_exists(PK)"}),
+    ]
+
+
+def update_operations(item, changes, now):
     """Conditional on the read updated_at: a concurrent writer fails this step."""
     names = {f"#a{index}": name for index, name in enumerate(changes)}
     values = {f":v{index}": value for index, value in enumerate(changes.values())}
     assignments = [f"#a{index} = :v{index}" for index in range(len(changes))]
-    state.update_item(
-        Key={"PK": item["PK"], "SK": item["SK"]},
-        UpdateExpression="SET " + ", ".join([*assignments, "updated_at = :now"]),
-        ConditionExpression="updated_at = :read",
-        ExpressionAttributeNames=names,
-        ExpressionAttributeValues=values | {":now": now, ":read": item["updated_at"]},
-    )
+    return [
+        (
+            "Update",
+            {
+                "Key": encode({"PK": item["PK"], "SK": item["SK"]}),
+                "UpdateExpression": "SET " + ", ".join([*assignments, "updated_at = :now"]),
+                "ConditionExpression": "updated_at = :read",
+                "ExpressionAttributeNames": names,
+                "ExpressionAttributeValues": encode(
+                    values | {":now": now, ":read": item["updated_at"]}
+                ),
+            },
+        )
+    ]
 
 
-def reconcile_rule(rule, header, rows, *, slot, config, state, now):
+def fenced_write(state, execution_arn, operations):
+    """One transaction that applies only while this execution holds the cycle claim,
+    so an execution that lost the claim mid-step (aborted while its Lambda still
+    runs) can never write after a newer cycle has taken over."""
+    table = state.name
+    fence = {
+        "ConditionCheck": {
+            "TableName": table,
+            "Key": encode(STATE_KEY),
+            "ConditionExpression": "active_execution = :owner",
+            "ExpressionAttributeValues": encode({":owner": execution_arn}),
+        }
+    }
+    items = [fence] + [{kind: {"TableName": table} | body} for kind, body in operations]
+    client = state.meta.client
+    try:
+        client.transact_write_items(TransactItems=items)
+    except client.exceptions.TransactionCanceledException as error:
+        reasons = error.response.get("CancellationReasons") or []
+        if reasons and reasons[0].get("Code") == "ConditionalCheckFailed":
+            raise DetectionError(
+                "superseded: this execution no longer holds the cycle claim"
+            ) from error
+        raise
+
+
+def reconcile_rule(rule, header, rows, *, slot, execution_arn, config, state, now):
     rule_id = rule["id"]
     if header != expected_columns(rule):
         raise DetectionError(f"{rule_id}: result columns do not match the contract")
@@ -397,23 +488,20 @@ def reconcile_rule(rule, header, rows, *, slot, config, state, now):
     ]
     written_at = iso(now())
     for item in creates:
-        # Idempotent, so a retry after a failure between the two puts succeeds.
-        state.put_item(
-            Item=anchor_key(rule_id, item["occurrence_id"]) | {"anchor_time": item["anchor_time"]},
-            ConditionExpression="attribute_not_exists(PK) OR anchor_time = :anchor",
-            ExpressionAttributeValues={":anchor": item["anchor_time"]},
-        )
-        state.put_item(
-            Item=item
-            | {"created_at": written_at, "updated_at": written_at, "last_produced_slot": slot},
-            ConditionExpression="attribute_not_exists(PK)",
-        )
+        created = item | {
+            "created_at": written_at,
+            "updated_at": written_at,
+            "last_produced_slot": slot,
+        }
+        fenced_write(state, execution_arn, create_operations(rule_id, created))
         counts["created"] += 1
     for old, changes in updates:
-        update(state, old, changes, written_at)
+        fenced_write(state, execution_arn, update_operations(old, changes, written_at))
         counts["updated"] += 1
     for old in retractions:
-        update(state, old, {"status": "retracted"}, written_at)
+        fenced_write(
+            state, execution_arn, update_operations(old, {"status": "retracted"}, written_at)
+        )
         counts["retracted"] += 1
     LOG.info("reconciled %s: %s", rule_id, counts)
     return counts
@@ -424,9 +512,8 @@ def reconcile(event, *, config, rules, athena, state, now):
         raise DetectionError(
             "rules or horizon changed between Detect and Reconcile; the next cycle re-evaluates"
         )
-    # Fence: only the execution holding the cycle claim may write occurrences. A
-    # redriven execution whose claim a later Guard took over is superseded, and
-    # Guard never takes over a claim whose execution is still running.
+    # Fence: only the execution holding the cycle claim may write occurrences.
+    # This early check saves the reads; every write repeats it atomically.
     markers = state.get_item(Key=STATE_KEY, ConsistentRead=True).get("Item", {})
     if markers.get("active_execution") != event["execution_arn"]:
         raise DetectionError("superseded: this execution no longer holds the cycle claim")
@@ -438,7 +525,14 @@ def reconcile(event, *, config, rules, athena, state, now):
     for rule_id in sorted(queries):
         header, rows = result_rows(athena, queries[rule_id])
         totals[rule_id] = reconcile_rule(
-            rules[rule_id], header, rows, slot=event["slot"], config=config, state=state, now=now
+            rules[rule_id],
+            header,
+            rows,
+            slot=event["slot"],
+            execution_arn=event["execution_arn"],
+            config=config,
+            state=state,
+            now=now,
         )
     return {"rules": totals}
 

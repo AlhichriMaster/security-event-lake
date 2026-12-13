@@ -40,7 +40,7 @@
     },
     {
       "Sid": "StateMarkers", "Effect": "Allow",
-      "Action": "dynamodb:GetItem", "Resource": "${state_table_arn}",
+      "Action": ["dynamodb:GetItem", "dynamodb:ConditionCheckItem"], "Resource": "${state_table_arn}",
       "Condition": {"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": ["STATE"]}, "Null": {"dynamodb:LeadingKeys": "false"}}
     },
     {

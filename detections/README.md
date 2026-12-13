@@ -3,6 +3,8 @@
 One rule is two files:
 
 - `rules/<id>.yaml`: metadata, validated in CI against [`rule.schema.json`](rule.schema.json).
+  Quote ambiguous scalars (`"y"`, `"1e3"`, `"1_000"`, dates): Terraform and
+  PyYAML read them differently, and CI fails when they disagree.
   The `id` must equal the file stem and be unique.
 - `sql/<id>.sql`: one Athena query returning one row per occurrence, with the
   columns of the [result contract](../docs/data-dictionary.md#detection-occurrences-18).

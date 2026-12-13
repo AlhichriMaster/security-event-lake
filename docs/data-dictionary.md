@@ -505,7 +505,10 @@ by more than a second, the starter reports that as the same duplicate result.
 `pipeline/detect.py` runs as the cycle's Detect and Reconcile tasks (Lambda
 `<prefix>-<env>-detect`). Rules come from `detections/rules/*.yaml`; Terraform
 decodes them, inlines each rule's SQL and packages the list as
-`detections/rules.json`, so the Lambda needs no YAML parser.
+`detections/rules.json`, so the Lambda needs no YAML parser. Terraform's YAML
+decoder and PyYAML disagree on some scalars (`y`, `1_000`, `1e3`, dates), so CI
+also requires Terraform's decoding of every rule to equal what it validated, and
+the Lambda rejects rules whose key fields have the wrong type.
 
 **Horizon.** `anchor_end` is the cycle slot and `anchor_start = anchor_end - H`
 (`detection_horizon_hours`, default 24). Each rule reads context
@@ -545,8 +548,9 @@ value fails Reconcile before any write. `anchor_time` must be a function of
 whose anchor comes back different is a contract violation that fails Reconcile
 before any write, never an in-place update. Each occurrence also has an anchor
 record, `PK=OCC#<rule_id>#ID`, `SK=<occurrence_id>`, holding its `anchor_time`,
-so the check holds even after the stored anchor has left the horizon. Reconcile
-writes the record (absent, or already holding the same anchor) before the item.
+so the check holds even after the stored anchor has left the horizon. The record
+is written in the item's create transaction (absent, or already holding the
+same anchor).
 
 **Identifiers.** Hash inputs are compact JSON arrays, so no field value can be
 confused with a separator:
@@ -571,10 +575,13 @@ confused with a separator:
 | `last_produced_slot` | Slot of the last create or change |
 | `alert_id` | Written by AssignAlerts (#19); Reconcile never removes it |
 
-**Reconcile** first requires that `STATE.active_execution` is its own execution,
-so only the execution holding the cycle claim writes occurrences. A failed
-execution redriven after a later Guard took over its claim is superseded and
-fails without writing; Guard never takes over the claim of a running execution.
+**Reconcile** writes only while `STATE.active_execution` is its own execution.
+It checks once before reading results, and every write is a DynamoDB transaction
+whose first item is a `ConditionCheck` on that claim. An execution that loses the
+claim (a failed execution redriven after a later Guard took over, or an aborted
+execution whose Lambda is still running) fails as superseded at its next write
+and writes nothing more. A create is one transaction holding the claim check,
+the anchor record and the item.
 Then, per rule, it reads every stored item whose anchor is in the horizon,
 checks every produced row against them, and only then:
 

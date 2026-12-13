@@ -32,7 +32,11 @@ def test_exact_frozen_execution_policy(tmp_path):
         "dynamodb:LeadingKeys": ["OCC#*"]
     }
     assert "dynamodb:GetItem" in statements["Occurrences"]["Action"]  # anchor records
-    assert statements["StateMarkers"]["Action"] == "dynamodb:GetItem"
+    # Reads markers and fences occurrence writes on the cycle claim; never writes STATE.
+    assert statements["StateMarkers"]["Action"] == [
+        "dynamodb:GetItem",
+        "dynamodb:ConditionCheckItem",
+    ]
 
 
 def _list(value):

@@ -97,7 +97,10 @@
       "Sid": "Occurrences"
     },
     {
-      "Action": "dynamodb:GetItem",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:ConditionCheckItem"
+      ],
       "Condition": {
         "ForAllValues:StringEquals": {
           "dynamodb:LeadingKeys": [
