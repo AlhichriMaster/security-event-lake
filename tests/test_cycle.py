@@ -24,6 +24,10 @@ class Duplicate(Exception):
     pass
 
 
+class MissingExecution(Exception):
+    pass
+
+
 class Stale(Exception):
     pass
 
@@ -42,17 +46,22 @@ class Pages:
 
 
 class States:
-    exceptions = SimpleNamespace(ExecutionAlreadyExists=Duplicate)
+    exceptions = SimpleNamespace(
+        ExecutionAlreadyExists=Duplicate, ExecutionDoesNotExist=MissingExecution
+    )
 
     def __init__(self, executions=None):
         self.executions = Pages(executions or [{"executions": [{"executionArn": "self"}]}])
         self.calls = []
         self.started = {}
         self.described = []
+        self.describe_errors = {}
         self.statuses = {}
 
     def describe_execution(self, **kwargs):
         self.described.append(kwargs)
+        if kwargs["executionArn"] in self.describe_errors:
+            raise self.describe_errors[kwargs["executionArn"]]
         return {"status": self.statuses[kwargs["executionArn"]]}
 
     def start_execution(self, **kwargs):
@@ -306,10 +315,25 @@ def test_terminal_claim_is_reclaimed(status):
     assert state.updates[0]["ExpressionAttributeValues"][":observed"] == "old"
 
 
-@pytest.mark.parametrize("prior_owner", [None, "finished"])
+def test_missing_execution_claim_is_reclaimed():
+    states, writer = States(), Writer()
+    states.describe_errors["missing"] = MissingExecution()
+    state = State(active_execution="missing", active_since="2026-12-13T14:00:00Z")
+    assert run_guard(states=states, state=state, writer=writer)["proceed"]
+    assert states.described == [{"executionArn": "missing"}]
+    assert state.item["active_execution"] == "self"
+    assert state.item["active_since"] == EVENT["slot"]
+    assert state.item["last_started_at"] == EVENT["slot"]
+    assert state.updates[0]["ConditionExpression"] == "active_execution = :observed"
+    assert state.updates[0]["ExpressionAttributeValues"][":observed"] == "missing"
+    assert not writer.logs
+
+
+@pytest.mark.parametrize("prior_owner", [None, "finished", "missing"])
 def test_two_guards_racing_on_same_observation_only_one_claims(prior_owner):
     states = States([{"executions": []}])  # eventual list omits both executions
     states.statuses["finished"] = "FAILED"
+    states.describe_errors["missing"] = MissingExecution()
     winner_results = []
 
     class RacingState(State):
@@ -341,12 +365,16 @@ def test_guard_can_reenter_own_claim_without_describing_it():
     assert not states.described
 
 
-def test_claim_describe_failure_fails_closed():
+@pytest.mark.parametrize("error", [KeyError, PermissionError, TimeoutError, RuntimeError])
+def test_claim_describe_failure_fails_closed(error):
     state = State(active_execution="unknown")
-    # Fake has no status for this ARN: simulate an unanswerable Describe request.
-    with pytest.raises(KeyError):
-        run_guard(state=state)
+    states, writer = States(), Writer()
+    states.describe_errors["unknown"] = error()
+    with pytest.raises(error):
+        run_guard(state=state, states=states, writer=writer)
     assert not state.updates
+    assert state.item == {"active_execution": "unknown"}
+    assert not writer.batches and not writer.logs
 
 
 @pytest.mark.parametrize("terminal", ["SUCCEEDED", "FAILED", "CANCELLED"])

@@ -73,14 +73,14 @@ def claim(event, *, states, state):
     """Atomically admit one execution, reclaiming a finished execution's claim."""
     markers = state.get_item(Key=STATE_KEY, ConsistentRead=True).get("Item", {})
     owner = markers.get("active_execution")
-    # DescribeExecution is eventually consistent. Errors fail closed; a stale
-    # RUNNING result only postpones takeover until a later cycle.
-    if (
-        owner
-        and owner != event["execution_arn"]
-        and states.describe_execution(executionArn=owner)["status"] == "RUNNING"
-    ):
-        return False
+    # A missing execution is a finished owner; all other errors fail closed.
+    # An eventually consistent RUNNING result only postpones takeover.
+    if owner and owner != event["execution_arn"]:
+        try:
+            if states.describe_execution(executionArn=owner)["status"] == "RUNNING":
+                return False
+        except states.exceptions.ExecutionDoesNotExist:
+            pass  # Reclaim below, only if the observed owner is still current.
     values = {":owner": event["execution_arn"], ":since": iso(parse_time(event["slot"]))}
     condition = "attribute_not_exists(active_execution)"
     if owner is not None:

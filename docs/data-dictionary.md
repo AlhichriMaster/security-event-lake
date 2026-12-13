@@ -399,20 +399,26 @@ Guard first lists running executions, excluding itself, as a cheap busy filter.
 It then consistently reads STATE and claims `active_execution` and `active_since`
 only if the observed owner is unchanged (or the attribute is still absent).
 An existing different owner is checked with `DescribeExecution`: RUNNING means
-busy; a finished execution's claim can be replaced. A lost compare-and-swap also
-means busy. This admits only one of two Guards racing on the same observation.
+busy; a finished execution's claim can be replaced. `ExecutionDoesNotExist` also
+allows takeover through the same compare-and-swap on the observed owner. This
+recovers claims whose execution history expired during a long idle period or
+whose state machine was deleted and recreated under the same name.
+A lost compare-and-swap also means busy. This admits only one of two Guards
+racing on the same observation.
 Failed or busy executions can leave a claim for a later Guard to reclaim.
 Unlike the DynamoDB read and conditional write, AWS documents
 [`DescribeExecution` as eventually consistent](https://docs.aws.amazon.com/step-functions/latest/apireference/API_DescribeExecution.html),
-not strongly consistent. A stale RUNNING response delays takeover; errors fail
-closed. This contract does not cover concurrent redrives of finished executions.
+not strongly consistent. A stale RUNNING response delays takeover; all errors
+other than `ExecutionDoesNotExist` fail closed. This contract does not cover
+concurrent redrives of finished executions.
 
 After claiming admission, Guard scans writer queries newest first, stopping at
 submissions older than `FENCE_LOOKBACK_SECONDS` (default and Terraform: 7200).
 The two-hour lookback exceeds Athena's default 30-minute DML execution timeout:
 a query cannot continue running beyond that timeout. This assumes the default
-timeout and queue delays within the lookback; increase the lookback if those
-bounds change. At 15–20 queries per five-minute cycle, roughly 360–480 query IDs
+timeout and queue delays within the lookback; any raised DML timeout quota must
+remain below the lookback. Increase the lookback if those bounds change.
+At 15–20 queries per five-minute cycle, roughly 360–480 query IDs
 fall within two hours, requiring about 16–22 List/BatchGet calls including the
 cutoff page, instead of scanning a whole day. Guard's Athena client uses adaptive
 SDK retries with ten total attempts to tolerate control-plane throttling.
@@ -443,6 +449,7 @@ detection ran or was skipped; successful cycle rows keep `error` null:
   was skipped: one `succeeded` row with the merge's actual window and row/byte counts, and
   duration from execution start to MarkSuccess (excluding its audit INSERT).
 
+Cycle-duration consumers select `step IN ('cycle','cycle_detection_skipped')`.
 The execution ARN is the run ID for these rows. Success markers advance before
 the cycle audit INSERT, then MarkSuccess releases its admission claim. Merge's own audit
 and marker behavior is unchanged. Scheduled names are `slot-YYYYMMDDTHHMMZ`;
