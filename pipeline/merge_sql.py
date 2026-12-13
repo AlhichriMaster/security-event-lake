@@ -154,6 +154,9 @@ def checks_sql(landing, staged, name, predicate, minimum, maximum, cycle, cutoff
         # Retries reuse the hash, but each arrival partition has its own receipt.
         # Read all landing generations in the window, including after the cutoff,
         # so an overwrite can defer its old receipt until the new receipt arrives.
+        # One attempt is identified by partition, object hash, source file and
+        # _run_id; _ingested_at is not joined on because JSON and Parquet reads
+        # need not agree below the millisecond. It only orders generations.
         "receipts": f"""WITH receipts AS (
   SELECT arrival_date, arrival_hour, object_hash, source_file, "_run_id", "_ingested_at",
     element_at(rows_per_table, '{name}') AS expected
@@ -161,9 +164,10 @@ def checks_sql(landing, staged, name, predicate, minimum, maximum, cycle, cutoff
 ), landed AS (
   SELECT arrival_date, arrival_hour,
     regexp_extract("$path", '/([0-9a-f]{{64}})[.]parquet$', 1) AS object_hash,
-    "_source_file" AS source_file, "_run_id", "_ingested_at", count(*) AS actual
+    "_source_file" AS source_file, "_run_id",
+    max("_ingested_at") AS "_ingested_at", count(*) AS actual
   FROM {table(landing, name)} WHERE {predicate}
-  GROUP BY 1, 2, 3, 4, 5, 6
+  GROUP BY 1, 2, 3, 4, 5
 )
 SELECT count(*) AS violations,
   coalesce(sum(receipts.expected), 0) AS expected,
@@ -172,7 +176,6 @@ FROM receipts LEFT JOIN landed
   ON receipts.arrival_date = landed.arrival_date AND receipts.arrival_hour = landed.arrival_hour
   AND receipts.object_hash = landed.object_hash AND receipts.source_file = landed.source_file
   AND receipts."_run_id" = landed."_run_id"
-  AND receipts."_ingested_at" = landed."_ingested_at"
 WHERE (receipts.expected IS NULL OR receipts.expected <> coalesce(landed.actual, 0))
   AND NOT EXISTS (
     SELECT 1 FROM landed newer

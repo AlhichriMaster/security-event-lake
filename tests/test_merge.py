@@ -794,6 +794,58 @@ def test_receipt_overwrite_race_defers_only_newer_attempts(
         connection.close()
 
 
+def test_receipt_matches_attempt_without_exact_ingested_at():
+    """JSON and Parquet reads may disagree below the millisecond; run ID decides."""
+    name = "api_activity"
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.execute(f"ATTACH DATABASE ':memory:' AS {CONFIG.landing_db}")
+        connection.create_function("element_at", 2, lambda value, key: json.loads(value).get(key))
+        connection.create_function(
+            "regexp_extract", 3, lambda value, pattern, group: re.search(pattern, value)[group]
+        )
+        connection.execute(
+            f"CREATE TABLE {CONFIG.landing_db}.receipts "
+            "(arrival_date, arrival_hour, object_hash, source_file, rows_per_table, "
+            "_ingested_at, _run_id)"
+        )
+        connection.execute(
+            f"CREATE TABLE {CONFIG.landing_db}.{name} "
+            '(arrival_date, arrival_hour, "$path", _source_file, _ingested_at, _run_id)'
+        )
+        connection.execute(
+            f"INSERT INTO {CONFIG.landing_db}.receipts VALUES (?, ?, ?, ?, ?, ?, ?)",  # noqa: S608
+            (
+                "2026-12-13",
+                "01",
+                "a" * 64,
+                "synthetic-object",
+                json.dumps({name: 2}),
+                "2026-12-13 01:00:00.123000",
+                "attempt",
+            ),
+        )
+        for _ in range(2):
+            connection.execute(
+                f"INSERT INTO {CONFIG.landing_db}.{name} VALUES (?, ?, ?, ?, ?, ?)",  # noqa: S608
+                (
+                    "2026-12-13",
+                    "01",
+                    f"landing/{'a' * 64}.parquet",
+                    "synthetic-object",
+                    "2026-12-13 01:00:00.124000",
+                    "attempt",
+                ),
+            )
+        assert connection.execute(sqlite_statement(rendered(name)["receipts"])).fetchone() == (
+            0,
+            0,
+            0,
+        )
+    finally:
+        connection.close()
+
+
 def test_schema_types_and_order_match_normaliser():
     arrow_types = {
         "string": "string",

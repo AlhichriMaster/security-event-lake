@@ -5,9 +5,10 @@ WITH receipts AS (
 ), landed AS (
   SELECT arrival_date, arrival_hour,
     regexp_extract("$path", '/([0-9a-f]{64})[.]parquet$', 1) AS object_hash,
-    "_source_file" AS source_file, "_run_id", "_ingested_at", count(*) AS actual
+    "_source_file" AS source_file, "_run_id",
+    max("_ingested_at") AS "_ingested_at", count(*) AS actual
   FROM "sec_live_landing"."authentication" WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01'))
-  GROUP BY 1, 2, 3, 4, 5, 6
+  GROUP BY 1, 2, 3, 4, 5
 )
 SELECT count(*) AS violations,
   coalesce(sum(receipts.expected), 0) AS expected,
@@ -16,7 +17,6 @@ FROM receipts LEFT JOIN landed
   ON receipts.arrival_date = landed.arrival_date AND receipts.arrival_hour = landed.arrival_hour
   AND receipts.object_hash = landed.object_hash AND receipts.source_file = landed.source_file
   AND receipts."_run_id" = landed."_run_id"
-  AND receipts."_ingested_at" = landed."_ingested_at"
 WHERE (receipts.expected IS NULL OR receipts.expected <> coalesce(landed.actual, 0))
   AND NOT EXISTS (
     SELECT 1 FROM landed newer
