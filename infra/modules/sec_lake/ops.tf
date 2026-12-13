@@ -9,8 +9,9 @@ resource "aws_sns_topic" "ops" {
 resource "aws_sns_topic_policy" "ops" {
   arn = aws_sns_topic.ops.arn
   policy = templatefile("${path.module}/policies/ops-topic.json.tftpl", {
-    topic_arn  = aws_sns_topic.ops.arn
-    account_id = data.aws_caller_identity.current.account_id
+    topic_arn    = aws_sns_topic.ops.arn
+    account_id   = data.aws_caller_identity.current.account_id
+    enable_cycle = var.enable_merge
   })
 }
 

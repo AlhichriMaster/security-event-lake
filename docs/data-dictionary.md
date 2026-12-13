@@ -373,8 +373,57 @@ under the same run ID; the successful `step='merge'` row remains unambiguous.
 `rows_in` counts all window source rows; `rows_out` uses Athena's DML update
 count, falling back to counts of `_staged_at` equal to this cycle. Bytes and duration
 cover completed work up to the audit write, excluding the audit query itself.
-The cycle's guard and orphaned Athena query fencing remain the responsibility of #17.
+The cycle's Guard fences orphaned Athena queries as described below (#17).
 
 Repeated rendering with the same window, source bounds and cycle timestamp is
 byte-identical. Separate invocations necessarily change the `_staged_at` literal;
 live idempotence (the second run inserts zero rows) remains a host acceptance test.
+
+## Cycle state and audit rows (#17)
+
+The standard Step Functions cycle uses the existing DynamoDB `STATE/STATE` item.
+All timestamps below are UTC ISO-8601 strings ending in `Z`; each update is
+conditional and forward-only. An older or equal slot is a logged no-op.
+
+| Attribute | Meaning |
+| --- | --- |
+| `last_started_at` | Slot admitted by Guard after execution and writer checks. Busy exits leave it untouched. |
+| `last_success_at` | Slot that reached MarkSuccess after Notify. |
+| `last_success_staged_at` | Successful cycle's slot, retained for downstream work. The existing merge stamps `_staged_at` at its own invocation time, which can differ from this slot. |
+| `last_full_eval_at` | Slot that completed the detection branch, including its current Pass placeholders. A skipped branch leaves this unchanged. |
+
+Guard first lists running executions, excluding itself. It scans writer queries
+newest first, stopping at submissions older than 24 hours. A `QUEUED` or `RUNNING`
+query older than the merge timeout plus 60 seconds (currently 360 seconds) is
+stopped and polled until `SUCCEEDED`, `FAILED` or `CANCELLED`, within the Lambda's
+remaining time. A query aged at most that threshold is never cancelled; Guard
+exits busy. Unverified cancellation fails the task rather than admitting Merge.
+Busy exits reach `Busy` (Succeed). Guard consistently reads the markers before
+advancing `last_started_at`; the previous cycle succeeded if no start exists or
+`last_success_at >= last_started_at`.
+
+Detection is skipped only when merge inserted zero rows, the previous cycle
+succeeded, and the last full evaluation is between zero and strictly less than
+one hour before the slot. The detection branch contains Detect, Reconcile,
+AssignAlerts and Project placeholders, followed by Maintain only at minute `00`.
+Both branches pass through Notify and MarkSuccess. These placeholders do not yet
+perform detection or notifications.
+
+No `run_log` columns are added. The existing string `error` column also carries
+small JSON operational summaries on successful or skipped rows:
+
+- `step='guard'`: one `skipped` row on a busy exit with `reason` and `fenced`, or
+  one `succeeded` row with `fenced` after cancelling old queries. Ordinary proceed
+  writes no row. Guard window endpoints are the slot; row and byte counts are zero.
+- `step='cycle'`: one `succeeded` row with `{"detection":"ran"}` or
+  `{"detection":"skipped"}`, the merge's actual window and row/byte counts, and
+  duration from execution start to MarkSuccess (excluding its audit INSERT).
+
+The execution ARN is the run ID for these rows. Success markers advance before
+the cycle audit INSERT, as specified by the cycle work order. Merge's own audit
+and marker behavior is unchanged. Scheduled names are `slot-YYYYMMDDTHHMMZ`;
+manual names are `manual-YYYYMMDDTHHMMSSZ`. Duplicate names cannot start another
+execution within Step Functions' name-retention window. `ExecutionAlreadyExists`
+returns `{"started":false,"reason":"duplicate"}`; identical input for a still
+running execution is accepted idempotently by Step Functions and returns the
+starter's normal success result.

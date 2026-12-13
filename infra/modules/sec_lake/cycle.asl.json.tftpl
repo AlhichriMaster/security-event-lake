@@ -1,0 +1,188 @@
+{
+  "StartAt": "Guard",
+  "States": {
+    "Guard": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${cycle_function_arn}",
+        "Payload": {
+          "slot.$": "$.slot",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime",
+          "step": "guard"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.guard_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        }
+      ],
+      "Next": "Proceed?"
+    },
+    "Proceed?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.guard_result.value.proceed",
+          "BooleanEquals": false,
+          "Next": "Busy"
+        }
+      ],
+      "Default": "Merge"
+    },
+    "Busy": {
+      "Type": "Succeed"
+    },
+    "Merge": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${merge_function_arn}",
+        "Payload": {}
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.merge_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        }
+      ],
+      "Next": "Decide"
+    },
+    "Decide": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${cycle_function_arn}",
+        "Payload": {
+          "slot.$": "$.slot",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime",
+          "step": "decide",
+          "guard.$": "$.guard_result.value",
+          "merge.$": "$.merge_result.value"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.decision_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        }
+      ],
+      "Next": "Skip?"
+    },
+    "Skip?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.decision_result.value.skip",
+          "BooleanEquals": true,
+          "Next": "Notify"
+        }
+      ],
+      "Default": "Detect"
+    },
+    "Detect": {
+      "Type": "Pass",
+      "Next": "Reconcile"
+    },
+    "Reconcile": {
+      "Type": "Pass",
+      "Next": "AssignAlerts"
+    },
+    "AssignAlerts": {
+      "Type": "Pass",
+      "Next": "Project"
+    },
+    "Project": {
+      "Type": "Pass",
+      "Next": "Maintain?"
+    },
+    "Maintain": {
+      "Type": "Pass",
+      "Next": "Notify"
+    },
+    "Notify": {
+      "Type": "Pass",
+      "Next": "MarkSuccess"
+    },
+    "Maintain?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.decision_result.value.maintain",
+          "BooleanEquals": true,
+          "Next": "Maintain"
+        }
+      ],
+      "Default": "Notify"
+    },
+    "MarkSuccess": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${cycle_function_arn}",
+        "Payload": {
+          "slot.$": "$.slot",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime",
+          "step": "mark_success",
+          "merge.$": "$.merge_result.value",
+          "decision.$": "$.decision_result.value"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.success",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        }
+      ],
+      "End": true
+    }
+  }
+}

@@ -26,7 +26,14 @@ A detection pipeline that turns AWS CloudTrail and GuardDuty data into deduplica
 
 Before deploying security-live, the host must check `aws lambda get-account-settings`:
 the account's Lambda concurrency quota must leave at least 10 unreserved after
-reserving one for merge. #17's cycle guard remains the real writer fence.
+reserving one for merge. The cycle Guard provides the writer fence.
+
+The five-minute standard Step Functions cycle is implemented for security-live,
+with a slot-naming starter, Guard, merge, skip logic and forward-only success
+markers. Guard fences old writer queries and exits successfully when busy.
+Detection through notification remain named Pass placeholders. Use
+`make cycle ENV=security-live` for a manual run; the schedule is enabled only in
+security-live. See the [cycle state and audit contract](docs/data-dictionary.md#cycle-state-and-audit-rows-17).
 
 ## Layout
 

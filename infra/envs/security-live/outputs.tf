@@ -90,3 +90,7 @@ output "staged_database_name" {
   description = "Glue database containing staged Iceberg tables."
   value       = module.sec_lake.staged_database_name
 }
+output "cycle_start_function_name" {
+  description = "Cycle starter Lambda function name for manual invocations."
+  value       = module.sec_lake.cycle_start_function_name
+}

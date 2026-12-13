@@ -72,3 +72,7 @@ output "staged_database_name" {
   description = "Glue database containing staged Iceberg tables."
   value       = one(aws_glue_catalog_database.staged[*].name)
 }
+output "cycle_start_function_name" {
+  description = "Cycle starter Lambda function name for manual invocations."
+  value       = one(aws_lambda_function.cycle_start[*].function_name)
+}
