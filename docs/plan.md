@@ -188,7 +188,7 @@ A thin state machine of Lambda steps, each of which drives its own Athena querie
 Guard → Merge → [skip?] → Detect → Reconcile → AssignAlerts → Project → Maintain(hourly) → Notify → MarkSuccess
 ```
 
-- **Guard.** Scheduler invokes the starter Lambda, which floors the scheduled time to a UTC 5-minute slot and starts `slot-YYYYMMDDTHHMMZ`, so a duplicate schedule delivery cannot start a second run. Manual triggers use the same starter with `manual-YYYYMMDDTHHMMSSZ`. If another execution of the state machine is `RUNNING`, this one exits. If any query is still `QUEUED` or `RUNNING` in the writer workgroup (for example, one orphaned by a Lambda timeout), Guard waits for it or cancels it before continuing. Nothing writes Iceberg outside this workgroup, except the daily dbt job, which writes only its own tables.
+- **Guard.** An EventBridge scheduled rule invokes the starter Lambda with the event's trigger time, which the starter floors to a UTC 5-minute slot and starts `slot-YYYYMMDDTHHMMZ`, so a duplicate schedule delivery cannot start a second run. Manual triggers use the same starter with `manual-YYYYMMDDTHHMMSSZ`. If another execution of the state machine is `RUNNING`, this one exits. If any query is still `QUEUED` or `RUNNING` in the writer workgroup (for example, one orphaned by a Lambda timeout), Guard waits for it or cancels it before continuing. Nothing writes Iceberg outside this workgroup, except the daily dbt job, which writes only its own tables.
 - **Skip.** Detection is skipped only if *all* of these hold:
   - no staged row has `_staged_at > last_success_staged_at`
   - the previous cycle succeeded

@@ -151,47 +151,42 @@ resource "aws_sfn_state_machine" "cycle" {
   depends_on = [aws_iam_role_policy.cycle_machine]
 }
 
-resource "aws_scheduler_schedule_group" "cycle" {
-  count = var.enable_merge ? 1 : 0
-  name  = local.cycle_name
-}
-
-resource "aws_iam_role" "cycle_schedule" {
-  count = var.enable_merge ? 1 : 0
-  name  = "${local.cycle_name}-schedule"
-  assume_role_policy = templatefile("${path.module}/policies/cycle-schedule-trust.json.tftpl", {
-    account_id         = data.aws_caller_identity.current.account_id
-    schedule_group_arn = aws_scheduler_schedule_group.cycle[0].arn
-  })
-}
-
-resource "aws_iam_role_policy" "cycle_schedule" {
-  count = var.enable_merge ? 1 : 0
-  name  = "${local.cycle_name}-schedule"
-  role  = aws_iam_role.cycle_schedule[0].id
-  policy = templatefile("${path.module}/policies/cycle-schedule.json.tftpl", {
-    starter_function_arn = aws_lambda_function.cycle_start[0].arn
-  })
-}
-
-resource "aws_scheduler_schedule" "cycle" {
+# An EventBridge scheduled rule, not EventBridge Scheduler: Scheduler delivered
+# its <aws.scheduler.scheduled-time> context attribute to this Lambda target
+# unsubstituted. A scheduled rule's event always carries the trigger time in
+# $.time, and retries of one event keep it, so duplicates map to the same slot.
+resource "aws_cloudwatch_event_rule" "cycle_schedule" {
   count               = var.enable_merge && var.cycle_schedule_enabled ? 1 : 0
-  name                = local.cycle_name
-  group_name          = aws_scheduler_schedule_group.cycle[0].name
+  name                = "${local.cycle_name}-schedule"
+  description         = "Starts one cycle per five-minute slot."
   schedule_expression = "rate(5 minutes)"
-  flexible_time_window {
-    mode = "OFF"
-  }
-  target {
-    arn      = aws_lambda_function.cycle_start[0].arn
-    role_arn = aws_iam_role.cycle_schedule[0].arn
-    input    = jsonencode({ scheduled_time = "<aws.scheduler.scheduled-time>" })
-    retry_policy {
-      maximum_event_age_in_seconds = 300
-      maximum_retry_attempts       = 3
+}
+
+resource "aws_cloudwatch_event_target" "cycle_schedule" {
+  count     = var.enable_merge && var.cycle_schedule_enabled ? 1 : 0
+  rule      = aws_cloudwatch_event_rule.cycle_schedule[0].name
+  target_id = "starter"
+  arn       = aws_lambda_function.cycle_start[0].arn
+  input_transformer {
+    input_paths = {
+      time = "$.time"
     }
+    input_template = "{\"scheduled_time\":<time>}"
   }
-  depends_on = [aws_sfn_state_machine.cycle, aws_iam_role_policy.cycle_schedule]
+  retry_policy {
+    maximum_event_age_in_seconds = 300
+    maximum_retry_attempts       = 3
+  }
+  depends_on = [aws_sfn_state_machine.cycle, aws_lambda_permission.cycle_schedule]
+}
+
+resource "aws_lambda_permission" "cycle_schedule" {
+  count         = var.enable_merge && var.cycle_schedule_enabled ? 1 : 0
+  statement_id  = "AllowCycleSchedule"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.cycle_start[0].function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.cycle_schedule[0].arn
 }
 
 resource "aws_cloudwatch_event_rule" "cycle_failed" {
