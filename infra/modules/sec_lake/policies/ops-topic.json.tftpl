@@ -1,6 +1,16 @@
 {
   "Version": "2012-10-17",
   "Statement": [
+%{ if enable_cycle ~}
+    {
+      "Sid": "CycleFailurePublish",
+      "Effect": "Allow",
+      "Principal": {"Service": "events.amazonaws.com"},
+      "Action": "sns:Publish",
+      "Resource": "${topic_arn}",
+      "Condition": {"ArnEquals": {"aws:SourceArn": "${cycle_failed_rule_arn}"}}
+    },
+%{ endif ~}
     {
       "Sid": "CloudWatchPublish",
       "Effect": "Allow",

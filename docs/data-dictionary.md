@@ -373,8 +373,128 @@ under the same run ID; the successful `step='merge'` row remains unambiguous.
 `rows_in` counts all window source rows; `rows_out` uses Athena's DML update
 count, falling back to counts of `_staged_at` equal to this cycle. Bytes and duration
 cover completed work up to the audit write, excluding the audit query itself.
-The cycle's guard and orphaned Athena query fencing remain the responsibility of #17.
+The cycle's Guard fences orphaned Athena queries as described below (#17).
 
 Repeated rendering with the same window, source bounds and cycle timestamp is
 byte-identical. Separate invocations necessarily change the `_staged_at` literal;
 live idempotence (the second run inserts zero rows) remains a host acceptance test.
+
+## Cycle state and audit rows (#17)
+
+The standard Step Functions cycle uses the existing DynamoDB `STATE/STATE` item.
+All timestamps below are UTC ISO-8601 strings ending in `Z`. Progress markers
+are conditional and forward-only; an older or equal value is a logged no-op.
+The admission claim instead uses compare-and-swap and owner-only removal.
+
+| Attribute | Meaning |
+| --- | --- |
+| `last_started_at` | Slot admitted by Guard after execution and writer checks. Busy exits leave it untouched. |
+| `last_started_by` | Execution ARN recorded atomically with `last_started_at`; identifies a retry of the same admission. |
+| `previous_succeeded` | Prior-cycle success decision recorded with the admission, preserved on retries. |
+| `guard_result` | Admitted Guard result, including the original full-evaluation timestamp and fenced count, returned unchanged for the same ARN and slot. |
+| `last_success_at` | Slot that reached MarkSuccess after Notify. |
+| `last_success_staged_at` | Successful merge's `window_end`, exactly its `_staged_at` for the normal window used by the cycle. This is the merge invocation timestamp, not the scheduled slot. |
+| `last_full_eval_at` | Slot that completed the detection branch, including its current Pass placeholders. A skipped branch leaves this unchanged. |
+| `active_execution` | Execution ARN holding the atomic admission claim. MarkSuccess removes it only if it still owns the claim. |
+| `active_since` | Slot of the execution holding the claim; set and removed with `active_execution`. |
+
+Guard first lists running executions, excluding itself, as a cheap busy filter.
+It then consistently reads STATE and claims `active_execution` and `active_since`
+only if the observed owner is unchanged (or the attribute is still absent).
+An existing different owner is checked with `DescribeExecution`: RUNNING means
+busy; a finished execution's claim can be replaced. `ExecutionDoesNotExist` also
+allows takeover through the same compare-and-swap on the observed owner. This
+recovers claims whose execution history expired during a long idle period or
+whose state machine was deleted and recreated under the same name.
+A lost compare-and-swap also means busy. This admits only one of two Guards
+racing on the same observation.
+Failed or busy executions can leave a claim for a later Guard to reclaim.
+Unlike the DynamoDB read and conditional write, AWS documents
+[`DescribeExecution` as eventually consistent](https://docs.aws.amazon.com/step-functions/latest/apireference/API_DescribeExecution.html),
+not strongly consistent. A stale RUNNING response delays takeover; all errors
+other than `ExecutionDoesNotExist` fail closed. This contract does not cover
+concurrent redrives of finished executions.
+
+After claiming admission, Guard scans writer queries newest first, stopping at
+submissions older than `FENCE_LOOKBACK_SECONDS` (default and Terraform: 7200).
+The two-hour lookback exceeds Athena's default 30-minute DML execution timeout:
+a query cannot continue running beyond that timeout. This assumes the default
+timeout and queue delays within the lookback; any raised DML timeout quota must
+remain below the lookback. Increase the lookback if those bounds change.
+At 15–20 queries per five-minute cycle, roughly 360–480 query IDs
+fall within two hours, requiring about 16–22 List/BatchGet calls including the
+cutoff page, instead of scanning a whole day. Guard's Athena client uses adaptive
+SDK retries with ten total attempts to tolerate control-plane throttling.
+A `QUEUED` or `RUNNING`
+query older than the merge timeout plus 60 seconds (currently 360 seconds) is
+stopped and polled until `SUCCEEDED`, `FAILED` or `CANCELLED`, within the Lambda's
+remaining time. A query aged at most that threshold is never cancelled; Guard
+exits busy. Unverified cancellation fails the task rather than admitting Merge.
+Busy exits reach `Busy` (Succeed). Guard consistently reads the markers before
+advancing `last_started_at`; the previous cycle succeeded if no start exists or
+`last_success_at >= last_started_at`.
+Guard records that decision, its result and `last_started_by` atomically with
+the forward-only start marker. Re-entry by the same ARN and slot returns the
+stored result without repeating the execution or query checks. Busy and fence
+audits use the execution-specific receipts described below to prevent duplicates.
+
+Detection is skipped only when merge inserted zero rows, the previous cycle
+succeeded, and the last full evaluation is between zero and strictly less than
+one hour before the slot. The detection branch contains Detect, Reconcile,
+AssignAlerts and Project placeholders. Both branches evaluate Maintain: minute
+`00` runs Maintain even when detection was skipped. Both then pass through Notify
+and MarkSuccess. These placeholders do not yet perform detection or notifications.
+Merge alone retries `Lambda.TooManyRequestsException` with a 10-second initial
+interval, 1.5 backoff and eight attempts (about 493 seconds total backoff), enough
+to outlast one 300-second manual merge invocation. Other retry errors and merge
+function-error handling are unchanged.
+
+No `run_log` columns are added. The existing `step` column records whether cycle
+detection ran or was skipped; successful cycle rows keep `error` null:
+
+- `step='guard'`: one `skipped` row on a busy exit with `reason` and `fenced`, or
+  one `succeeded` row with `fenced` after cancelling old queries. Ordinary proceed
+  writes no row. Guard window endpoints are the slot; row and byte counts are zero.
+  Guard operational summaries continue to use JSON in `error`.
+- `step='cycle'` when detection ran, or `step='cycle_detection_skipped'` when it
+  was skipped: one `succeeded` row with the merge's actual window and row/byte counts, and
+  duration from execution start to MarkSuccess (excluding its audit INSERT).
+
+Cycle-duration consumers select `step IN ('cycle','cycle_detection_skipped')`.
+The execution ARN is the run ID for these rows. Audits are attempted at most once
+per execution and step. In the existing state table, `PK=STATE` and
+`SK=AUDIT#<execution ARN>#<step>` hold `audit_reserved`, `guard_result` (null for
+cycle rows), and `completed_at`. These receipts are retained; they use the existing
+STATE-only IAM boundary. Separate sort keys keep concurrent busy exits from
+overwriting each other's receipts.
+
+Ordering is deliberate: success markers advance, a conditional update reserves
+the audit, the INSERT completes, and a second update records `completed_at`.
+A completed receipt suppresses another INSERT. An INSERT failure, or failure to
+record its completion, logs the execution and step and raises. A retry finding
+only a reservation also logs and fails; it never silently claims audit success
+or risks a duplicate row. A crash between reservation and INSERT can therefore
+leave a missing row requiring inspection of `run_log` before recovery. Guard's
+busy and fence audits follow the same reservation protocol; ordinary admission
+does not create an audit receipt.
+
+After markers and audit completion, MarkSuccess publishes `CycleSucceeded=1`
+(unit Count, no dimensions) in `SecurityEventLake/<prefix>-<env>`, then releases
+its admission claim. Metric publication errors propagate. A retry may republish
+the metric, always using the receipt's original completion timestamp so retries
+cannot move the heartbeat forward. The metric indicates success presence, not
+an exact execution count. Only MarkSuccess emits it; Busy does not.
+The schedule-gated no-success alarm watches its Sum over 1200 seconds, threshold
+less than one, with missing data breaching and the ops SNS action. This is the
+host-approved F1/A5 deviation from `AWS/States ExecutionsSucceeded`, which counted
+Busy exits and could hide a stalled cycle. `cloudwatch:PutMetricData` is restricted
+to this namespace using the
+[`cloudwatch:namespace` condition](https://docs.aws.amazon.com/service-authorization/latest/reference/list_cloudwatch.html).
+
+Merge's own audit and marker behavior is unchanged.
+Scheduled names are `slot-YYYYMMDDTHHMMZ`;
+manual names are `manual-YYYYMMDDTHHMMSSZ`. Duplicate names cannot start another
+execution within Step Functions' name-retention window. `ExecutionAlreadyExists`
+returns `{"started":false,"reason":"duplicate"}`; identical input for a still
+running execution is accepted idempotently by Step Functions and returns the
+starter's normal success result.

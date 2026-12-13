@@ -165,3 +165,8 @@ variable "state_deletion_protection_enabled" {
   type        = bool
   default     = true
 }
+variable "cycle_schedule_enabled" {
+  description = "Enable the five-minute cycle schedule and missing-success alarm."
+  type        = bool
+  default     = false
+}

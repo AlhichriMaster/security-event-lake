@@ -10,6 +10,7 @@ help:
 	@echo "make plan ENV=<env>         terraform plan for one environment"
 	@echo "make apply ENV=<env>        terraform apply for one environment (asks for approval)"
 	@echo "make merge ENV=security-live [START=… END=…]  invoke staging merge"
+	@echo "make cycle ENV=security-live  invoke a manual cycle through the starter"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -63,3 +64,8 @@ merge: export START := $(START)
 merge: export END := $(END)
 merge:
 	uv run --no-sync python -m tools.merge
+
+.PHONY: cycle
+cycle: export ENV := $(ENV)
+cycle:
+	@uv run --no-sync python -m tools.cycle

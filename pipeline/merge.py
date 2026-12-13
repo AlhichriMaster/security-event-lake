@@ -90,7 +90,7 @@ class Athena:
         self.sleep = sleep
         self.bytes_scanned = 0
 
-    def execute(self, statement, *, table, check, audit=False):
+    def execute(self, statement, *, table, check, audit=False, fetch_results=True):
         query_id = None
         try:
             reserve = 2000 if audit else 30000
@@ -116,6 +116,8 @@ class Athena:
                 if self.remaining_ms() <= reserve:
                     raise MergeFailure("query_timeout", table)
                 self.sleep(0.25)
+            if not fetch_results:
+                return QueryResult([], None)
             rows, updated = [], None
             first = True
             for page in self.client.get_paginator("get_query_results").paginate(
