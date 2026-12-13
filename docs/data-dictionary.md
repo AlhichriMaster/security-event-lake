@@ -321,7 +321,10 @@ starts at `merge_initial_start` (default `2026-12-13T00:00:00Z`). Date and hour
 predicates use strings and retain partition projection pruning. Bounded runs
 (`make merge ENV=security-live START=<ISO-8601> END=<ISO-8601>`) include the hours
 containing both endpoints, add no overlap and never read or advance the marker.
-Both endpoints must include a timezone. Normal runs use `make merge ENV=security-live`.
+Both endpoints must include a timezone, and every requested hour must have
+settled: a bounded run whose last hour ends after the read cutoff (below) is
+rejected before any query, with the time it can be retried, rather than merging
+part of an hour it would never revisit. Normal runs use `make merge ENV=security-live`.
 Source reads and receipts use the same `_ingested_at <= cycle start - READ_SETTLE_SECONDS`
 cutoff. Terraform sets this lag to `normaliser_timeout_seconds + 60`, allowing
 in-flight writes to settle. The cutoff can precede the window start; an empty

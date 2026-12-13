@@ -196,6 +196,28 @@ def test_bounded_run_does_not_read_or_write_marker():
     assert state.marker == "2026-12-14T00:00:00Z"
 
 
+@pytest.mark.parametrize(
+    "end",
+    [
+        "2026-12-13T01:00:00Z",  # Current hour: still filling.
+        "2026-12-13T00:59:59Z",  # Hour 00 ended at 01:00, before the cutoff: allowed.
+    ],
+)
+def test_bounded_run_rejects_unsettled_hours(end):
+    settled = CYCLE - timedelta(seconds=CONFIG.read_settle_seconds)
+    last_hour_end = datetime.fromisoformat(end).replace(minute=0, second=0) + timedelta(hours=1)
+    state = FakeState("2026-12-14T00:00:00Z")
+    event = {"start": "2026-12-13T00:00:00Z", "end": end}
+    if last_hour_end > settled:
+        with pytest.raises(ValueError, match="not settled; retry after"):
+            execute(state=state, event=event)
+        assert state.reads == state.updates == []
+    else:
+        result, client, _, _ = execute(state=state, event=event)
+        assert result["window_start"] == "2026-12-13T00:00:00Z"
+        assert any(statement.startswith("MERGE") for statement in client.statements)
+
+
 @pytest.mark.parametrize("marker", [iso(CYCLE), iso(CYCLE + timedelta(minutes=5))])
 def test_stale_marker_is_successful_noop(marker, caplog):
     result, _, state, _ = execute(state=FakeState(marker))

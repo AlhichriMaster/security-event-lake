@@ -150,6 +150,15 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
         raise ValueError("event must be {} or contain exactly start and end")
     if event:
         window = window_for(event, None, cycle, config.initial_start)
+        # Bounded runs have no overlap to pick up rows the read cutoff excludes,
+        # so every requested arrival hour must have settled before the run.
+        settled_at = floor_hour(window.end) + timedelta(hours=1)
+        if settled_at > cutoff:
+            retry_after = settled_at + timedelta(seconds=config.read_settle_seconds)
+            raise ValueError(
+                "bounded window includes arrival hours that have not settled; "
+                f"retry after {iso(retry_after)}"
+            )
     else:
         # Invocation-time placeholder for audit/alert if state cannot yield a window.
         window = Window(cycle, cycle, False)
