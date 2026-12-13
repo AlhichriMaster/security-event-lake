@@ -70,3 +70,8 @@ output "ci_plan_role_arn" {
   description = "GitHub OIDC role ARN for read-only Terraform plans."
   value       = aws_iam_role.ci_plan.arn
 }
+
+output "landing_database_name" {
+  description = "Glue database containing projected normaliser landing tables."
+  value       = module.sec_lake.landing_database_name
+}

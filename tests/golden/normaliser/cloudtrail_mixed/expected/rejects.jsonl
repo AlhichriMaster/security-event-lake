@@ -1,0 +1,6 @@
+{"index":21,"reason":"not_an_object","record":null}
+{"index":22,"reason":"not_an_object","record":"raw text"}
+{"index":23,"reason":"missing_event_time","record":{}}
+{"index":24,"reason":"unparseable_event_time","record":{"awsRegion":"us-east-1","eventName":"GetObject","eventSource":"s3.amazonaws.com","eventTime":"yesterday","eventType":"AwsApiCall","readOnly":true,"recipientAccountId":"111111111111","requestParameters":{"a":1,"z":"café"},"responseElements":null,"sourceIPAddress":"192.0.2.10","userAgent":"example-client/1.0"}}
+{"index":25,"reason":"missing_event_name","record":{"awsRegion":"us-east-1","eventName":null,"eventSource":"s3.amazonaws.com","eventTime":"2026-12-01T01:02:03Z","eventType":"AwsApiCall","readOnly":true,"recipientAccountId":"111111111111","requestParameters":{"a":1,"z":"café"},"responseElements":null,"sourceIPAddress":"192.0.2.10","userAgent":"example-client/1.0"}}
+{"index":26,"reason":"missing_event_source","record":{"awsRegion":"us-east-1","eventName":"GetObject","eventSource":null,"eventTime":"2026-12-01T01:02:03Z","eventType":"AwsApiCall","readOnly":true,"recipientAccountId":"111111111111","requestParameters":{"a":1,"z":"café"},"responseElements":null,"sourceIPAddress":"192.0.2.10","userAgent":"example-client/1.0"}}

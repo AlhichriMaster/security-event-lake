@@ -1,0 +1,21 @@
+{
+  "_ingested_at": "2026-12-08T23:59:58.123456Z",
+  "_run_id": "offline-request-id",
+  "data_origin": "synthetic",
+  "etag": "etag-cloudtrail_missing_id",
+  "normaliser_version": "offline-archive-sha256",
+  "object_hash": "b1ba4d516006ba8f6f1c85c3a95879a0a6f29cccc796473a6771014c14c504b4",
+  "rejected_count": 0,
+  "rejects_by_reason": {},
+  "rows_per_table": {
+    "api_activity": 1,
+    "authentication": 0,
+    "detection_finding": 0
+  },
+  "source_bucket": "sec-live-raw-offline",
+  "source_file": "s3://sec-live-raw-offline/cloudtrail/AWSLogs/o-exampleorg1/111111111111/CloudTrail/us-east-1/2026/12/01/cloudtrail_missing_id.json.gz?versionId=version-1",
+  "source_key": "cloudtrail/AWSLogs/o-exampleorg1/111111111111/CloudTrail/us-east-1/2026/12/01/cloudtrail_missing_id.json.gz",
+  "source_kind": "cloudtrail",
+  "source_record_count": 1,
+  "source_version_id": "version-1"
+}

@@ -101,10 +101,7 @@ FAILED: ParseException line 3:22 mismatched input '(' expecting ) near 'timestam
 The successful integer conversion was
 `CAST(from_unixtime_nanos(event_time_us * BIGINT '1000') AT TIME ZONE 'UTC' AS timestamp(6))`.
 Casting the baseline timestamp cannot restore the microseconds lost on read.
-For the week-2 normaliser, the schema remains an **open choice for the user**:
-recommend writing `event_time_us` int64 alongside or instead of the timestamp
-and converting in MERGE when microsecond preservation is required. This run
-does not select a production mapping. The runner now labels the baseline
+The week-2 decision is Parquet `timestamp[us, UTC]` with Hive `timestamp` and no `event_time_us`: CloudTrail whole-second and GuardDuty millisecond source times lose no precision in the millisecond Hive read. The runner now labels the baseline
 `mapping_used_for_q1_checks`; the supplied historical report used `selected_mapping`.
 
 **Cost and duration.** The following are per-query measurements from the run;
@@ -167,7 +164,7 @@ location are not part of cleanup.
 For the plan, section 6.3's MERGE design works as written on this fixture,
 including the midnight-crossing window and replay. Section 7.4's discovery-burst
 rule cannot use `count(DISTINCT) OVER` on the tested engine; it must use the array
-workaround or another formulation. The normaliser timestamp choice remains open.
+workaround or another formulation. The normaliser mapping is recorded in [the data dictionary](data-dictionary.md).
 
 ## Spike 2: Stratus tampering and SCP-denied attempts in CloudTrail (issue #13)
 

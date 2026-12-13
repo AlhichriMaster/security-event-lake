@@ -43,7 +43,9 @@ resource "aws_lambda_function" "normaliser" {
 
   environment {
     variables = {
-      LANDING_BUCKET = aws_s3_bucket.landing.id
+      LANDING_BUCKET     = aws_s3_bucket.landing.id
+      DATA_ORIGIN        = var.data_origin
+      NORMALISER_VERSION = data.archive_file.normaliser.output_base64sha256
     }
   }
 

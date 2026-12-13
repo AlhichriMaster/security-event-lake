@@ -114,3 +114,14 @@ variable "organization_trail" {
     error_message = "Use a valid 3-128 character CloudTrail name, without ARN wildcards or an IP address."
   }
 }
+
+variable "data_origin" {
+  description = "Provenance label for every normalised row and receipt."
+  type        = string
+  default     = "live"
+
+  validation {
+    condition     = contains(["live", "capture", "synthetic", "import"], var.data_origin)
+    error_message = "data_origin must be live, capture, synthetic, or import."
+  }
+}

@@ -1,0 +1,9 @@
+{"accountId":"111111111111","createdAt":"2026-12-01T01:02:03.123Z","id":"finding-access-key","region":"us-east-1","resource":{"accessKeyDetails":{"accessKeyId":"EXAMPLE_ACCESS_KEY","principalId":"example-principal","userName":"alice"},"resourceType":"AccessKey"},"service":{"archived":false,"count":2,"eventFirstSeen":"2026-12-01T01:00:00.001Z","eventLastSeen":"2026-12-01T01:02:00.999Z"},"severity":8.0,"title":"Synthetic AccessKey finding","type":"UnauthorizedAccess:IAMUser/Example","updatedAt":"2026-12-01T01:02:03.123Z"}
+{"accountId":"111111111111","createdAt":"2026-12-01T01:02:03.123Z","id":"finding-access-key","region":"us-east-1","resource":{"accessKeyDetails":{"accessKeyId":"EXAMPLE_ACCESS_KEY","principalId":"example-principal","userName":"alice"},"resourceType":"AccessKey"},"service":{"archived":true,"count":3,"eventFirstSeen":"2026-12-01T01:00:00.001Z","eventLastSeen":"2026-12-01T01:02:00.999Z"},"severity":8.0,"title":"Synthetic AccessKey finding","type":"UnauthorizedAccess:IAMUser/Example","updatedAt":"2026-12-01T03:03:03.456+02:00"}
+{"createdAt":"2026-12-01T01:02:03Z","id":"finding-instance","resource":{"resourceType":"Instance"},"updatedAt":"2026-12-01T01:02:03Z"}
+[]
+{}
+{"id":"missing-time"}
+{"id":"bad-time","updatedAt":"invalid"}
+{invalid JSON
+
