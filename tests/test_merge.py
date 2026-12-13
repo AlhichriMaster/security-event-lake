@@ -198,8 +198,7 @@ def test_bounded_run_does_not_read_or_write_marker():
 
 @pytest.mark.parametrize("marker", [iso(CYCLE), iso(CYCLE + timedelta(minutes=5))])
 def test_stale_marker_is_successful_noop(marker, caplog):
-    with caplog.at_level("INFO"):
-        result, _, state, _ = execute(state=FakeState(marker))
+    result, _, state, _ = execute(state=FakeState(marker))
     assert not result["marker_updated"]
     assert state.marker == marker
     assert "unchanged" in caplog.text
@@ -429,7 +428,7 @@ def test_null_source_times_are_not_skipped():
     "event", [{}, {"start": "2026-12-01T00:00:00Z", "end": "2026-12-02T00:00:00Z"}]
 )
 @pytest.mark.parametrize("settle_seconds", [360, 720])
-def test_every_landing_read_has_the_same_lagged_cutoff(event, settle_seconds):
+def test_source_and_receipt_reads_have_the_same_lagged_cutoff(event, settle_seconds):
     _, client, state, _ = execute(
         event=event,
         now=lambda: CYCLE.replace(microsecond=123456),
@@ -439,9 +438,11 @@ def test_every_landing_read_has_the_same_lagged_cutoff(event, settle_seconds):
     statements = [s for s in client.statements if CONFIG.landing_db in s]
     assert len(statements) == 18
     for statement in statements:
-        # Receipts read two landing tables; all other statements read one.
-        assert statement.count(f'"_ingested_at" <= {sql.timestamp(cutoff)}') == statement.count(
-            f'FROM "{CONFIG.landing_db}".'
+        # Receipt counts inspect post-cutoff replacements to defer stale receipts.
+        extra_generation_read = int(statement.startswith("WITH receipts"))
+        assert (
+            statement.count(f'"_ingested_at" <= {sql.timestamp(cutoff)}')
+            == statement.count(f'FROM "{CONFIG.landing_db}".') - extra_generation_read
         )
         if statement.startswith("MERGE"):
             assert statement.endswith(f", {sql.timestamp(CYCLE)}\n)")
@@ -639,35 +640,44 @@ def test_receipts_reconcile_retries_per_arrival_partition(first_receipt, missing
     )
     connection.execute(
         f"CREATE TABLE {CONFIG.landing_db}.receipts "
-        "(arrival_date, arrival_hour, object_hash, source_file, rows_per_table, _ingested_at)"
+        "(arrival_date, arrival_hour, object_hash, source_file, rows_per_table, "
+        "_ingested_at, _run_id)"
     )
     object_hash, source_file = "a" * 64, "synthetic-object"
     try:
         for name in sql.SCHEMAS:
             connection.execute(
                 f"CREATE TABLE {CONFIG.landing_db}.{name} "
-                '(arrival_date, arrival_hour, "$path", _source_file, _ingested_at)'
+                '(arrival_date, arrival_hour, "$path", _source_file, _ingested_at, _run_id)'
             )
             for hour in ("00", "01"):
                 for _ in range(1 if missing_row and hour == "01" else 2):
                     connection.execute(
-                        f"INSERT INTO {CONFIG.landing_db}.{name} VALUES (?, ?, ?, ?, ?)",  # noqa: S608
+                        f"INSERT INTO {CONFIG.landing_db}.{name} VALUES (?, ?, ?, ?, ?, ?)",  # noqa: S608
                         (
                             "2026-12-13",
                             hour,
                             f"landing/{name}/arrival_hour={hour}/{object_hash}.parquet",
                             source_file,
                             f"2026-12-13 {hour}:01:00.000000",
+                            f"attempt-{hour}",
                         ),
                     )
-            # A later object in the current hour must be ignored by both CTEs.
+            # A later object must not reconcile against a different object receipt.
             connection.execute(
-                f"INSERT INTO {CONFIG.landing_db}.{name} VALUES (?, ?, ?, ?, ?)",  # noqa: S608
-                ("2026-12-13", "01", f"landing/{'b' * 64}.parquet", "later", "2026-12-13 01:24:00"),
+                f"INSERT INTO {CONFIG.landing_db}.{name} VALUES (?, ?, ?, ?, ?, ?)",  # noqa: S608
+                (
+                    "2026-12-13",
+                    "01",
+                    f"landing/{'b' * 64}.parquet",
+                    "later",
+                    "2026-12-13 01:24:00",
+                    "later-attempt",
+                ),
             )
         for hour in ("00", "01") if first_receipt else ("01",):
             connection.execute(
-                f"INSERT INTO {CONFIG.landing_db}.receipts VALUES (?, ?, ?, ?, ?, ?)",  # noqa: S608
+                f"INSERT INTO {CONFIG.landing_db}.receipts VALUES (?, ?, ?, ?, ?, ?, ?)",  # noqa: S608
                 (
                     "2026-12-13",
                     hour,
@@ -675,10 +685,11 @@ def test_receipts_reconcile_retries_per_arrival_partition(first_receipt, missing
                     source_file,
                     json.dumps(dict.fromkeys(sql.SCHEMAS, 2)),
                     f"2026-12-13 {hour}:01:00.000000",
+                    f"attempt-{hour}",
                 ),
             )
         connection.execute(
-            f"INSERT INTO {CONFIG.landing_db}.receipts VALUES (?, ?, ?, ?, ?, ?)",  # noqa: S608
+            f"INSERT INTO {CONFIG.landing_db}.receipts VALUES (?, ?, ?, ?, ?, ?, ?)",  # noqa: S608
             (
                 "2026-12-13",
                 "01",
@@ -686,6 +697,7 @@ def test_receipts_reconcile_retries_per_arrival_partition(first_receipt, missing
                 "later",
                 json.dumps(dict.fromkeys(sql.SCHEMAS, 99)),
                 "2026-12-13 01:24:00",
+                "later-attempt",
             ),
         )
 
@@ -715,6 +727,69 @@ def test_receipts_reconcile_retries_per_arrival_partition(first_receipt, missing
         else:
             result, _, _, _ = execute(client, state, sns)
             assert result["marker_updated"] and not sns.messages
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("name", sql.SCHEMAS)
+@pytest.mark.parametrize(
+    ("landing_run", "landing_time", "expected"),
+    [
+        # Same object overwritten after cutoff, while its old receipt remains.
+        ("retry", "2026-12-13 01:20:00.000000", (0, 0, 0)),
+        # The overwrite can also be before cutoff with its receipt still pending.
+        ("retry", "2026-12-13 01:10:00.000000", (0, 0, 0)),
+        # Same attempt: one of two promised rows is genuinely missing.
+        ("original", "2026-12-13 01:00:00.000000", (1, 2, 1)),
+        # An older generation cannot excuse missing rows from a newer receipt.
+        ("older", "2026-12-13 00:59:00.000000", (1, 2, 0)),
+    ],
+)
+def test_receipt_overwrite_race_defers_only_newer_attempts(
+    name, landing_run, landing_time, expected
+):
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.execute(f"ATTACH DATABASE ':memory:' AS {CONFIG.landing_db}")
+        connection.create_function("element_at", 2, lambda value, key: json.loads(value).get(key))
+        connection.create_function(
+            "regexp_extract", 3, lambda value, pattern, group: re.search(pattern, value)[group]
+        )
+        connection.execute(
+            f"CREATE TABLE {CONFIG.landing_db}.receipts "
+            "(arrival_date, arrival_hour, object_hash, source_file, rows_per_table, "
+            "_ingested_at, _run_id)"
+        )
+        connection.execute(
+            f"CREATE TABLE {CONFIG.landing_db}.{name} "
+            '(arrival_date, arrival_hour, "$path", _source_file, _ingested_at, _run_id)'
+        )
+        connection.execute(
+            f"INSERT INTO {CONFIG.landing_db}.receipts VALUES (?, ?, ?, ?, ?, ?, ?)",  # noqa: S608
+            (
+                "2026-12-13",
+                "01",
+                "a" * 64,
+                "synthetic-object",
+                json.dumps({name: 2}),
+                "2026-12-13 01:00:00.000000",
+                "original",
+            ),
+        )
+        connection.execute(
+            f"INSERT INTO {CONFIG.landing_db}.{name} VALUES (?, ?, ?, ?, ?, ?)",  # noqa: S608
+            (
+                "2026-12-13",
+                "01",
+                f"landing/{'a' * 64}.parquet",
+                "synthetic-object",
+                landing_time,
+                landing_run,
+            ),
+        )
+        assert (
+            connection.execute(sqlite_statement(rendered(name)["receipts"])).fetchone() == expected
+        )
     finally:
         connection.close()
 

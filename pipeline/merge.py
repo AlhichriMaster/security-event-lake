@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pipeline import merge_sql as sql
 
 LOG = logging.getLogger(__name__)
+LOG.setLevel(logging.INFO)
 STATE_KEY = {"PK": "STATE", "SK": "STATE"}
 
 

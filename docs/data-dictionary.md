@@ -305,6 +305,9 @@ Terraform owns the Iceberg v2 tables under
 `day(event_time)`. The merge Lambda owns their data and uses the platform writer
 workgroup. Only security-live enables these resources; there is no schedule yet.
 Reserved concurrency is one, serializing manual and cycle invocations.
+Before deploying security-live, the host must check `aws lambda get-account-settings`
+and ensure the account's Lambda concurrency quota leaves at least 10 unreserved
+after this reservation. #17's cycle guard remains the real writer fence.
 
 | Table | Natural key |
 | --- | --- |
@@ -319,7 +322,7 @@ predicates use strings and retain partition projection pruning. Bounded runs
 (`make merge ENV=security-live START=<ISO-8601> END=<ISO-8601>`) include the hours
 containing both endpoints, add no overlap and never read or advance the marker.
 Both endpoints must include a timezone. Normal runs use `make merge ENV=security-live`.
-Every landing read uses the same `_ingested_at <= cycle start - READ_SETTLE_SECONDS`
+Source reads and receipts use the same `_ingested_at <= cycle start - READ_SETTLE_SECONDS`
 cutoff. Terraform sets this lag to `normaliser_timeout_seconds + 60`, allowing
 in-flight writes to settle. The cutoff can precede the window start; an empty
 read still succeeds. `_staged_at` and the marker retain the cycle start, and the
@@ -340,7 +343,11 @@ All three merges finish before the blocking quality checks:
 - Natural keys must be unique in every touched event day (grouped across those
   days, so duplicates on different touched days are also caught).
 - Every receipt in the window must match landing row counts per table, using the
-  filename's `object_hash` and `_source_file`. Missing map entries fail; zero
+  arrival partition, filename's `object_hash`, `_source_file`, `_run_id` and
+  `_ingested_at` to compare the same normaliser attempt. The receipt check reads
+  landing generations beyond the cutoff and defers an old receipt if a newer
+  generation with a different `_run_id` has replaced its landing data.
+  Missing map entries fail; zero
   expected rows are checked even for empty tables. Every distinct source natural
   key must exist in the target.
 

@@ -24,6 +24,10 @@ A detection pipeline that turns AWS CloudTrail and GuardDuty data into deduplica
 2. `uv sync` then `make check` runs everything CI runs.
 3. `make plan ENV=<management|security-live|security-replay|sandbox>`, then `make apply ENV=…`.
 
+Before deploying security-live, the host must check `aws lambda get-account-settings`:
+the account's Lambda concurrency quota must leave at least 10 unreserved after
+reserving one for merge. #17's cycle guard remains the real writer fence.
+
 ## Layout
 
 | Path | Contents |

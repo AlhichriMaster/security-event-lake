@@ -65,7 +65,7 @@ def main():
         return invoke(
             os.environ.get("ENV", ""), os.environ.get("START", ""), os.environ.get("END", "")
         )
-    except (ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, json.JSONDecodeError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"merge invocation failed: {exc}")
         return 1
 

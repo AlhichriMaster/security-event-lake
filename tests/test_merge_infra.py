@@ -13,6 +13,7 @@ from test_raw_landing import render_binding, setting
 from test_sec_lake_policies import LAKE, LAKE_HCL, LIVE_HCL, ROOT, console, resources
 
 from ingestion.normaliser.handler import SCHEMAS
+from tools import merge as merge_cli
 from tools.merge import invoke
 
 ACCOUNT = "111111111111"
@@ -276,3 +277,38 @@ def test_cli_returns_nonzero_for_lambda_failure():
         return SimpleNamespace(stdout='{"FunctionError":"Unhandled"}')
 
     assert invoke("security-live", "", "", run=run) == 1
+
+
+@pytest.mark.parametrize("executable", ["terraform", "aws"])
+def test_cli_missing_executable_is_a_clean_failure(executable, monkeypatch, capsys):
+    def run(args, **kwargs):
+        if args[0] == executable:
+            raise FileNotFoundError(2, "No such file or directory", executable)
+        assert args[0] == "terraform"
+        return SimpleNamespace(stdout="sec-live-merge")
+
+    monkeypatch.setattr(merge_cli, "invoke", lambda *args: invoke(*args, run=run))
+    monkeypatch.setenv("ENV", "security-live")
+    monkeypatch.delenv("START", raising=False)
+    monkeypatch.delenv("END", raising=False)
+    assert merge_cli.main() == 1
+    output = capsys.readouterr().out
+    assert "merge invocation failed:" in output and executable in output
+    assert "Traceback" not in output
+
+
+def test_cli_non_json_response_is_a_clean_failure(monkeypatch, capsys):
+    def run(args, **kwargs):
+        if args[0] == "terraform":
+            return SimpleNamespace(stdout="sec-live-merge")
+        Path(args[-1]).write_text('{"status":"succeeded"}')
+        return SimpleNamespace(stdout="not JSON")
+
+    monkeypatch.setattr(merge_cli, "invoke", lambda *args: invoke(*args, run=run))
+    monkeypatch.setenv("ENV", "security-live")
+    monkeypatch.delenv("START", raising=False)
+    monkeypatch.delenv("END", raising=False)
+    assert merge_cli.main() == 1
+    output = capsys.readouterr().out
+    assert "merge invocation failed:" in output
+    assert "Traceback" not in output
