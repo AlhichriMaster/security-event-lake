@@ -290,3 +290,66 @@ same-hour retries, versioned reads, arrival boundaries and partial failures.
 checks JSON contracts, projection, environment wiring and frozen permissions.
 Live Glue/Athena JSON SerDe reads remain a host deployment check; offline tests
 do not execute Athena.
+
+## Staged tables
+
+`<prefix>_<env>_staged` contains `api_activity`, `authentication` and
+`detection_finding`. Each table preserves the landing column order and types
+(without `arrival_date` / `arrival_hour`) and appends `_staged_at timestamp`, the
+invocation's UTC cycle start truncated to a second. The shared definition is
+`ingestion/normaliser/schemas.json`; offline tests compare the staged fields with
+the normaliser's Arrow `SCHEMAS`. All timestamp insert values use `timestamp(6)`.
+
+Terraform owns the Iceberg v2 tables under
+`s3://<platform bucket>/warehouse/<staged db>/<table>`, partitioned by
+`day(event_time)`. The merge Lambda owns their data and uses the platform writer
+workgroup. Only security-live enables these resources; there is no schedule yet.
+
+| Table | Natural key |
+| --- | --- |
+| `api_activity` | `event_uid` |
+| `authentication` | `event_uid` |
+| `detection_finding` | `(finding_id, updated_at)` |
+
+The normal window includes arrival-hour partitions from
+`floor_hour(merged_through - 2h)` through the current hour. With no marker it
+starts at `merge_initial_start` (default `2026-12-13T00:00:00Z`). Date and hour
+predicates use strings and retain partition projection pruning. Bounded runs
+(`make merge ENV=security-live START=<ISO-8601> END=<ISO-8601>`) include the hours
+containing both endpoints, add no overlap and never read or advance the marker.
+Both endpoints must include a timezone. Normal runs use `make merge ENV=security-live`.
+
+The source is deduplicated with `row_number()` over the natural key ordered by
+`_ingested_at, _source_file`; matching target rows are preserved. A source min/max
+`event_time` query supplies literal target pruning bounds. Empty sources skip
+MERGE, but still undergo receipt checks. Rows without receipts are merged too.
+
+All three merges finish before the blocking quality checks:
+
+- Required keys and `event_time` must be non-null on rows inserted this cycle or
+  in the event days touched by the source. GuardDuty also requires `finding_id`
+  and `updated_at`.
+- Natural keys must be unique in every touched event day (grouped across those
+  days, so duplicates on different touched days are also caught).
+- Every receipt in the window must match landing row counts per table, using the
+  filename's `object_hash` and `_source_file`. Missing map entries fail; zero
+  expected rows are checked even for empty tables. Every distinct source natural
+  key must exist in the target.
+
+A failure raises a sanitized operational error, attempts a failed `run_log` row
+and an ops SNS summary containing only check/table/counts/window, and leaves the
+marker untouched. Athena errors never copy SQL or record values into alerts.
+The Lambda reserves time for failure reporting and requests cancellation of
+interrupted queries. If Athena or SNS itself is unavailable, audit/alert delivery
+cannot be guaranteed; safe log messages identify those secondary failures.
+
+Success writes `run_log` (`job='cycle'`, `step='merge'`) before conditionally moving
+`STATE/STATE.merged_through` forward. A stale conditional update is a successful
+no-op. `rows_in` counts all window source rows; `rows_out` uses Athena's DML update
+count, falling back to counts of `_staged_at` equal to this cycle. Bytes and duration
+cover completed work up to the audit write, excluding the audit query itself.
+The cycle's non-overlap guard remains the responsibility of #17.
+
+Repeated rendering with the same window, source bounds and cycle timestamp is
+byte-identical. Separate invocations necessarily change the `_staged_at` literal;
+live idempotence (the second run inserts zero rows) remains a host acceptance test.

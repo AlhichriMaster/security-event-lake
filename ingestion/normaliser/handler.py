@@ -10,99 +10,25 @@ import os
 from collections import Counter
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 PARQUET_COMPRESSION = "snappy"
 TIMESTAMP = pa.timestamp("us", tz="UTC")
-PROVENANCE = [
-    ("_source_file", pa.string()),
-    ("_record_hash", pa.string()),
-    ("_run_id", pa.string()),
-    ("_ingested_at", TIMESTAMP),
-    ("data_origin", pa.string()),
-]
-CLASSIFICATION = [
-    (name, pa.int32())
-    for name in ("class_uid", "category_uid", "activity_id", "type_uid", "status_id")
-]
-CLOUDTRAIL = [
-    ("event_uid", pa.string()),
-    ("event_time", TIMESTAMP),
-    *[
-        (name, pa.string())
-        for name in (
-            "account_id",
-            "principal_account_id",
-            "region",
-            "event_source",
-            "event_name",
-            "event_type",
-            "principal_type",
-            "principal_key",
-            "principal_arn",
-            "user_name",
-        )
-    ],
-    ("user_known", pa.bool_()),
-    *[
-        (name, pa.string())
-        for name in (
-            "access_key_id",
-            "src_ip",
-            "src_endpoint_name",
-            "user_agent",
-            "error_code",
-            "error_message",
-            "request_parameters",
-            "response_elements",
-            "additional_event_data",
-        )
-    ],
-    ("read_only", pa.bool_()),
-]
+# Shared by the landing catalog, staged catalog and merge SQL; no Arrow in merge.
+COLUMN_TYPES = {
+    "string": pa.string(),
+    "boolean": pa.bool_(),
+    "int": pa.int32(),
+    "bigint": pa.int64(),
+    "double": pa.float64(),
+    "timestamp": TIMESTAMP,
+}
 SCHEMAS = {
-    "api_activity": pa.schema(CLOUDTRAIL + CLASSIFICATION + PROVENANCE),
-    "authentication": pa.schema(
-        CLOUDTRAIL
-        + [
-            ("outcome", pa.string()),
-            ("mfa_used", pa.bool_()),
-            ("login_to", pa.string()),
-        ]
-        + CLASSIFICATION
-        + PROVENANCE
-    ),
-    "detection_finding": pa.schema(
-        [
-            ("finding_id", pa.string()),
-            ("updated_at", TIMESTAMP),
-            ("created_at", TIMESTAMP),
-            ("account_id", pa.string()),
-            ("region", pa.string()),
-            ("type", pa.string()),
-            ("severity", pa.float64()),
-            ("title", pa.string()),
-            *[
-                (name, pa.string())
-                for name in (
-                    "resource_type",
-                    "access_key_id",
-                    "principal_id",
-                    "user_name",
-                )
-            ],
-            ("activity_first_seen", TIMESTAMP),
-            ("activity_last_seen", TIMESTAMP),
-            ("count", pa.int64()),
-            ("archived", pa.bool_()),
-            ("event_uid", pa.string()),
-            ("event_time", TIMESTAMP),
-        ]
-        + CLASSIFICATION
-        + PROVENANCE
-    ),
+    name: pa.schema([(field["name"], COLUMN_TYPES[field["type"]]) for field in fields])
+    for name, fields in json.loads(Path(__file__).with_name("schemas.json").read_text()).items()
 }
 ACTIVITY_PREFIXES = {
     1: ("Create", "Run", "Start"),

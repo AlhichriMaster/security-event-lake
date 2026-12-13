@@ -284,7 +284,11 @@ def landing_tables(tmp_path):
     catalog = (LAKE / "landing-catalog.tf").read_text()
     tables = re.search(r"^  landing_tables\s*=\s*(\{.*?^  })", catalog, re.M | re.S)
     assert tables
-    result = console(tmp_path, LAKE, f"jsonencode({tables[1]})")
+    expression = tables[1].replace(
+        "local.event_columns",
+        f'jsondecode(file("{ROOT / "ingestion/normaliser/schemas.json"}"))',
+    )
+    result = console(tmp_path, LAKE, f"jsonencode({expression})")
     assert result.returncode == 0, result.stderr
     assert not result.stderr
     return json.loads(json.loads(result.stdout))
