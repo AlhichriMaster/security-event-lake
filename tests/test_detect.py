@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import re
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -21,6 +22,7 @@ SCHEMA = json.loads((ROOT / "detections/rule.schema.json").read_text())
 FIXTURES = ROOT / "tests/fixtures/detections"
 GOLDEN = ROOT / "tests/golden/detect"
 SLOT = "2026-12-13T14:05:00Z"
+ARN = "arn:aws:states:us-east-1:111111111111:execution:sec-live-cycle:slot-20261213T1405Z"
 CONFIG = detect.Config(
     workgroup="sec-live-writer", staged_db="sec_live_staged", ops_topic_arn="topic"
 )
@@ -302,12 +304,20 @@ class FakeTable:
             result["LastEvaluatedKey"] = {"PK": page[-1][0], "SK": page[-1][1]}
         return result
 
-    def put_item(self, Item, ConditionExpression):  # noqa: N803
-        assert ConditionExpression == "attribute_not_exists(PK)"
+    def put_item(self, Item, ConditionExpression, ExpressionAttributeValues=None):  # noqa: N803
         key = (Item["PK"], Item["SK"])
-        if key in self.items:
-            raise Conflict
-        self.writes.append(("put", key))
+        if key[0].endswith("#ID"):  # anchor record: absent, or the same anchor
+            assert ConditionExpression == "attribute_not_exists(PK) OR anchor_time = :anchor"
+            anchor = ExpressionAttributeValues[":anchor"]
+            if key in self.items and self.items[key]["anchor_time"] != anchor:
+                raise Conflict
+            self.writes.append(("anchor", key))
+        else:
+            assert ConditionExpression == "attribute_not_exists(PK)"
+            assert ExpressionAttributeValues is None
+            if key in self.items:
+                raise Conflict
+            self.writes.append(("put", key))
         self.items[key] = copy.deepcopy(Item)
 
     def update_item(self, **kwargs):
@@ -474,15 +484,26 @@ class Clock:
         return self.now
 
 
-def detected(rules, queries):
-    return {"queries": queries, "skipped": [], "rules_digest": detect.rules_digest(rules)}
+def detected(rules, queries, config=CONFIG):
+    return {
+        "queries": queries,
+        "skipped": [],
+        "evaluation_digest": detect.evaluation_digest(rules, config),
+    }
+
+
+def claimed(state, owner=ARN):
+    """The cycle claim Guard holds for the running execution."""
+    state.items[("STATE", "STATE")]["active_execution"] = owner
+    return state
 
 
 def run_reconcile(state, rows, rule=RULE, slot=SLOT, header=HEADER, clock=None):
     athena = FakeAthena(results={"query-1": pages(rows, header)})
     rules = {rule["id"]: rule}
+    state.items[("STATE", "STATE")].setdefault("active_execution", ARN)
     return detect.reconcile(
-        {"slot": slot, "detect": detected(rules, {rule["id"]: "query-1"})},
+        {"slot": slot, "execution_arn": ARN, "detect": detected(rules, {rule["id"]: "query-1"})},
         config=CONFIG,
         rules=rules,
         athena=athena,
@@ -492,7 +513,17 @@ def run_reconcile(state, rows, rule=RULE, slot=SLOT, header=HEADER, clock=None):
 
 
 def occurrences(state):
-    return {key: item for key, item in state.items.items() if key[0] != "STATE"}
+    return {
+        key: item
+        for key, item in state.items.items()
+        if key[0] != "STATE" and not key[0].endswith("#ID")
+    }
+
+
+def anchor_records(state):
+    return {
+        key[1]: item["anchor_time"] for key, item in state.items.items() if key[0].endswith("#ID")
+    }
 
 
 def test_known_answer_hashes():
@@ -569,7 +600,7 @@ def test_changed_content_is_updated_once(change):
     created = copy.deepcopy(state.items[key])
     for _ in range(2):  # the second pass proves the update itself is idempotent
         run_reconcile(state, [row("evt-1", **change)], clock=clock)
-    assert [write[0] for write in state.writes] == ["put", "update"]
+    assert [write[0] for write in state.writes] == ["anchor", "put", "update"]
     item = state.items[key]
     assert item["updated_at"] > created["updated_at"]
     assert item["created_at"] == created["created_at"]
@@ -586,7 +617,11 @@ def test_not_produced_is_retracted_and_reactivated_when_produced_again():
     run_reconcile(state, [row("evt-1"), row("evt-2")], clock=clock)
     statuses = {item["occurrence_key"]: item["status"] for item in occurrences(state).values()}
     assert statuses == {"evt-1": "active", "evt-2": "active"}
-    assert [write[0] for write in state.writes] == ["put", "put", "update", "update"]
+    assert [write[0] for write in state.writes] == [
+        *["anchor", "put"] * 2,
+        "update",
+        "update",
+    ]
 
 
 def test_retraction_is_limited_to_the_horizon():
@@ -689,36 +724,75 @@ def test_a_concurrent_writer_fails_the_step():
 def test_results_for_unknown_rules_fail():
     with pytest.raises(detect.DetectionError, match="unknown rules"):
         detect.reconcile(
-            {"slot": SLOT, "detect": detected({}, {"gone": "query-1"})},
+            {"slot": SLOT, "execution_arn": ARN, "detect": detected({}, {"gone": "query-1"})},
             config=CONFIG,
             rules={},
             athena=FakeAthena(),
-            state=FakeTable(),
+            state=claimed(FakeTable()),
             now=Clock(),
         )
 
 
+def reconcile_event(digest):
+    detect_result = {"queries": {RULE["id"]: "query-1"}, "skipped": []}
+    if digest is not None:
+        detect_result["evaluation_digest"] = digest
+    return {"slot": SLOT, "execution_arn": ARN, "detect": detect_result}
+
+
 @pytest.mark.parametrize(
     "digest",
-    [None, detect.rules_digest({RULE["id"]: RULE | {"version": 2}}), detect.rules_digest({})],
+    [
+        None,
+        detect.evaluation_digest({RULE["id"]: RULE | {"version": 2}}, CONFIG),
+        detect.evaluation_digest({}, CONFIG),
+        # A deploy changed the horizon between Detect and Reconcile.
+        detect.evaluation_digest({RULE["id"]: RULE}, replace(CONFIG, horizon_hours=48)),
+    ],
 )
-def test_a_rule_set_changed_since_detect_fails_without_reading(digest):
-    athena, state = FakeAthena(), FakeTable()
-    event = {"slot": SLOT, "detect": {"queries": {RULE["id"]: "query-1"}, "skipped": []}}
-    if digest is not None:
-        event["detect"]["rules_digest"] = digest
-    with pytest.raises(detect.DetectionError, match="rule set changed"):
+def test_an_evaluation_changed_since_detect_fails_before_reading(digest):
+    state = claimed(FakeTable())
+    with pytest.raises(detect.DetectionError, match="changed between Detect and Reconcile"):
         detect.reconcile(
-            event, config=CONFIG, rules={RULE["id"]: RULE}, athena=athena, state=state, now=Clock()
+            reconcile_event(digest),
+            config=CONFIG,
+            rules={RULE["id"]: RULE},
+            athena=FakeAthena(),
+            state=state,
+            now=Clock(),
         )
     assert state.writes == []
 
 
-def test_rules_digest_covers_sql_and_params():
-    base = detect.rules_digest({RULE["id"]: RULE})
-    assert base == detect.rules_digest({RULE["id"]: copy.deepcopy(RULE)})
-    assert base != detect.rules_digest({RULE["id"]: RULE | {"sql_text": RULE["sql_text"] + " "}})
-    assert base != detect.rules_digest({RULE["id"]: RULE | {"params": {"extra": 1}}})
+def test_evaluation_digest_covers_rules_horizon_and_database():
+    rules = {RULE["id"]: RULE}
+    base = detect.evaluation_digest(rules, CONFIG)
+    assert base == detect.evaluation_digest({RULE["id"]: copy.deepcopy(RULE)}, CONFIG)
+    # The workgroup and ops topic do not change what was evaluated.
+    assert base == detect.evaluation_digest(
+        rules, replace(CONFIG, workgroup="w", ops_topic_arn="t")
+    )
+    for changed in [
+        detect.evaluation_digest({RULE["id"]: RULE | {"sql_text": RULE["sql_text"] + " "}}, CONFIG),
+        detect.evaluation_digest({RULE["id"]: RULE | {"params": {"extra": 1}}}, CONFIG),
+        detect.evaluation_digest(rules, replace(CONFIG, horizon_hours=25)),
+        detect.evaluation_digest(rules, replace(CONFIG, staged_db="other")),
+    ]:
+        assert changed != base
+
+
+@pytest.mark.parametrize("owner", [None, ARN.replace("1405Z", "1410Z")])
+def test_a_superseded_execution_writes_nothing(owner):
+    """A failed execution redriven after a later Guard took over its claim."""
+    state, clock = FakeTable(), Clock()
+    run_reconcile(state, [row("evt-1")], clock=clock)
+    state.items[("STATE", "STATE")]["active_execution"] = owner
+    before, writes = copy.deepcopy(state.items), len(state.writes)
+    with pytest.raises(detect.DetectionError, match="superseded"):
+        run_reconcile(state, [row("evt-1", severity="critical"), row("evt-2")], clock=clock)
+    with pytest.raises(detect.DetectionError, match="superseded"):
+        run_reconcile(state, [], clock=clock)  # would retract evt-1
+    assert len(state.writes) == writes and state.items == before
 
 
 def test_a_changed_anchor_for_an_existing_occurrence_fails_without_writes():
@@ -730,6 +804,36 @@ def test_a_changed_anchor_for_an_existing_occurrence_fails_without_writes():
     with pytest.raises(detect.DetectionError, match="anchor_time changed"):
         run_reconcile(state, rows, clock=clock)
     assert len(state.writes) == writes and state.items == before
+
+
+def test_a_changed_anchor_is_caught_when_the_old_anchor_left_the_horizon():
+    state, clock = FakeTable(), Clock()
+    run_reconcile(state, [row("evt-1", anchor="2026-12-12 14:05:00.000000")], clock=clock)
+    before, writes = copy.deepcopy(state.items), len(state.writes)
+    # At 14:10 the stored anchor (12th 14:05) is outside [12th 14:10, 13th 14:10].
+    rows = [row("evt-1", anchor="2026-12-12 14:10:00.000000")]
+    with pytest.raises(detect.DetectionError, match="anchor_time changed"):
+        run_reconcile(state, rows, slot="2026-12-13T14:10:00Z", clock=clock)
+    assert len(state.writes) == writes and state.items == before
+
+
+def test_each_occurrence_records_its_anchor_once():
+    state, clock = FakeTable(), Clock()
+    for _ in range(2):
+        run_reconcile(state, [row("evt-1"), row("evt-2")], clock=clock)
+    ids = {item["occurrence_id"]: item["anchor_time"] for item in occurrences(state).values()}
+    assert anchor_records(state) == ids
+    assert [write[0] for write in state.writes] == ["anchor", "put"] * 2
+
+
+def test_a_create_interrupted_after_its_anchor_record_completes_on_retry():
+    state, clock = FakeTable(), Clock()
+    run_reconcile(state, [row("evt-1")], clock=clock)
+    (key,) = occurrences(state)
+    del state.items[key]  # the failure happened between the two puts
+    result = run_reconcile(state, [row("evt-1")], clock=clock)
+    assert result["rules"]["fixture_root_use"]["created"] == 1
+    assert len(occurrences(state)) == 1
 
 
 def test_reconcile_result_is_json():

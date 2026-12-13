@@ -515,10 +515,11 @@ same slot always renders the same SQL.
 
 **Detect** starts one Athena query per rule in the writer workgroup, waits for
 all of them and returns only their query IDs, so results never pass through the
-Step Functions payload. It also returns `rules_digest`, a sha256 of the loaded
-rule set (ids, versions, SQL, parameters). Reconcile recomputes it from its own
-copy and fails if they differ, so a deploy between the two tasks never reads one
-rule set's results with another's versions; the next cycle re-evaluates. A failed query stops the others and fails the cycle.
+Step Functions payload. It also returns `evaluation_digest`, a sha256 of the
+loaded rule set (ids, versions, SQL, parameters), the horizon hours and the
+staged database. Reconcile recomputes it from its own configuration and fails if
+they differ, so a deploy between the two tasks never interprets one evaluation
+with another's rules or horizon; the next cycle re-evaluates. A failed query stops the others and fails the cycle.
 Rules with `requires_baseline: true` run only when `STATE.obs_built_through`
 (a `YYYY-MM-DD` date, written from #33) is at least the slot date minus one
 day; otherwise they are skipped and one ops message lists the skipped rule ids.
@@ -542,7 +543,10 @@ mismatch, a duplicate `occurrence_key`, an anchor outside the horizon or a bad
 value fails Reconcile before any write. `anchor_time` must be a function of
 `occurrence_key`: it is part of the item's sort key, so a stored occurrence
 whose anchor comes back different is a contract violation that fails Reconcile
-before any write, never an in-place update.
+before any write, never an in-place update. Each occurrence also has an anchor
+record, `PK=OCC#<rule_id>#ID`, `SK=<occurrence_id>`, holding its `anchor_time`,
+so the check holds even after the stored anchor has left the horizon. Reconcile
+writes the record (absent, or already holding the same anchor) before the item.
 
 **Identifiers.** Hash inputs are compact JSON arrays, so no field value can be
 confused with a separator:
@@ -567,7 +571,11 @@ confused with a separator:
 | `last_produced_slot` | Slot of the last create or change |
 | `alert_id` | Written by AssignAlerts (#19); Reconcile never removes it |
 
-**Reconcile**, per rule, reads every stored item whose anchor is in the horizon,
+**Reconcile** first requires that `STATE.active_execution` is its own execution,
+so only the execution holding the cycle claim writes occurrences. A failed
+execution redriven after a later Guard took over its claim is superseded and
+fails without writing; Guard never takes over the claim of a running execution.
+Then, per rule, it reads every stored item whose anchor is in the horizon,
 checks every produced row against them, and only then:
 
 - creates a produced occurrence that does not exist (conditional on absence);

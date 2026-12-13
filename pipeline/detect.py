@@ -75,9 +75,15 @@ def duration(value):
     return timedelta(seconds=int(value[:-1]) * DURATION_UNITS[value[-1]])
 
 
-def rules_digest(rules):
-    """Identifies the exact rule set a task loaded (ids, versions, SQL, params)."""
-    text = json.dumps(rules, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+def evaluation_digest(rules, config):
+    """Identifies everything that decides what Detect evaluated: the rule set (ids,
+    versions, SQL, params), the horizon and the staged database."""
+    evaluated = {
+        "rules": rules,
+        "horizon_hours": config.horizon_hours,
+        "staged_db": config.staged_db,
+    }
+    text = json.dumps(evaluated, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -215,7 +221,11 @@ def detect(event, *, config, rules, athena, state, sns, remaining_ms, sleep=time
         raise
     # Reconcile checks this: a deploy between the two tasks must not interpret
     # one rule set's results with another's versions or contract.
-    return {"queries": queries, "skipped": skipped, "rules_digest": rules_digest(rules)}
+    return {
+        "queries": queries,
+        "skipped": skipped,
+        "evaluation_digest": evaluation_digest(rules, config),
+    }
 
 
 def check_time(remaining_ms):
@@ -325,6 +335,12 @@ def stored(state, rule_id, anchor_start, anchor_end):
             return items
 
 
+def anchor_key(rule_id, occurrence_id):
+    """The occurrence's anchor record: one per occurrence_id, whatever its anchor,
+    so an anchor change is caught even when the old anchor is outside the horizon."""
+    return {"PK": f"OCC#{rule_id}#ID", "SK": occurrence_id}
+
+
 def update(state, item, changes, now):
     """Conditional on the read updated_at: a concurrent writer fails this step."""
     names = {f"#a{index}": name for index, name in enumerate(changes)}
@@ -359,6 +375,11 @@ def reconcile_rule(rule, header, rows, *, slot, config, state, now):
     for occurrence_id, item in produced.items():
         old = existing.get(occurrence_id)
         if old is None:
+            record = state.get_item(
+                Key=anchor_key(rule_id, occurrence_id), ConsistentRead=True
+            ).get("Item")
+            if record and record["anchor_time"] != item["anchor_time"]:
+                raise DetectionError(f"{rule_id}: anchor_time changed for an existing occurrence")
             creates.append(item)
             continue
         if old["anchor_time"] != item["anchor_time"]:
@@ -376,6 +397,12 @@ def reconcile_rule(rule, header, rows, *, slot, config, state, now):
     ]
     written_at = iso(now())
     for item in creates:
+        # Idempotent, so a retry after a failure between the two puts succeeds.
+        state.put_item(
+            Item=anchor_key(rule_id, item["occurrence_id"]) | {"anchor_time": item["anchor_time"]},
+            ConditionExpression="attribute_not_exists(PK) OR anchor_time = :anchor",
+            ExpressionAttributeValues={":anchor": item["anchor_time"]},
+        )
         state.put_item(
             Item=item
             | {"created_at": written_at, "updated_at": written_at, "last_produced_slot": slot},
@@ -393,10 +420,16 @@ def reconcile_rule(rule, header, rows, *, slot, config, state, now):
 
 
 def reconcile(event, *, config, rules, athena, state, now):
-    if event["detect"].get("rules_digest") != rules_digest(rules):
+    if event["detect"].get("evaluation_digest") != evaluation_digest(rules, config):
         raise DetectionError(
-            "rule set changed between Detect and Reconcile; the next cycle re-evaluates"
+            "rules or horizon changed between Detect and Reconcile; the next cycle re-evaluates"
         )
+    # Fence: only the execution holding the cycle claim may write occurrences. A
+    # redriven execution whose claim a later Guard took over is superseded, and
+    # Guard never takes over a claim whose execution is still running.
+    markers = state.get_item(Key=STATE_KEY, ConsistentRead=True).get("Item", {})
+    if markers.get("active_execution") != event["execution_arn"]:
+        raise DetectionError("superseded: this execution no longer holds the cycle claim")
     queries = event["detect"]["queries"]
     unknown = set(queries) - set(rules)
     if unknown:

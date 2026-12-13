@@ -246,10 +246,14 @@ def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, ho
                 }
             )
         elif name == "Detect":
-            value = {"queries": {"fixture_rule": "query-1"}, "skipped": [], "rules_digest": "d"}
+            value = {
+                "queries": {"fixture_rule": "query-1"},
+                "skipped": [],
+                "evaluation_digest": "d",
+            }
         elif name == "Reconcile":
             assert data["detect_result"]["value"]["queries"] == {"fixture_rule": "query-1"}
-            assert data["detect_result"]["value"]["rules_digest"] == "d"
+            assert data["detect_result"]["value"]["evaluation_digest"] == "d"
             value = {"rules": {}}
         elif name == "MarkSuccess":
             assert data["decision_result"]["value"]["detection_ran"] is not skip

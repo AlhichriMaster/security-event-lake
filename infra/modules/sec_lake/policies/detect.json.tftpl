@@ -35,11 +35,11 @@
     },
     {
       "Sid": "Occurrences", "Effect": "Allow",
-      "Action": ["dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"], "Resource": "${state_table_arn}",
+      "Action": ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"], "Resource": "${state_table_arn}",
       "Condition": {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": ["OCC#*"]}, "Null": {"dynamodb:LeadingKeys": "false"}}
     },
     {
-      "Sid": "BaselineMarker", "Effect": "Allow",
+      "Sid": "StateMarkers", "Effect": "Allow",
       "Action": "dynamodb:GetItem", "Resource": "${state_table_arn}",
       "Condition": {"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": ["STATE"]}, "Null": {"dynamodb:LeadingKeys": "false"}}
     },

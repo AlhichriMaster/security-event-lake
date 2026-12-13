@@ -31,7 +31,8 @@ def test_exact_frozen_execution_policy(tmp_path):
     assert statements["Occurrences"]["Condition"]["ForAllValues:StringLike"] == {
         "dynamodb:LeadingKeys": ["OCC#*"]
     }
-    assert statements["BaselineMarker"]["Action"] == "dynamodb:GetItem"
+    assert "dynamodb:GetItem" in statements["Occurrences"]["Action"]  # anchor records
+    assert statements["StateMarkers"]["Action"] == "dynamodb:GetItem"
 
 
 def _list(value):
