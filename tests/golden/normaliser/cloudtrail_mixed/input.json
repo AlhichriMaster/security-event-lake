@@ -1,0 +1,576 @@
+{
+  "Records": [
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-0",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-1",
+      "userIdentity": {
+        "type": "AssumedRole",
+        "accountId": "111111111111",
+        "arn": "arn:aws:sts::111111111111:assumed-role/team/Analyst/session",
+        "sessionContext": {
+          "sessionIssuer": {
+            "arn": "arn:aws:iam::111111111111:role/team/Analyst",
+            "userName": "Analyst"
+          }
+        }
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-2",
+      "userIdentity": {
+        "type": "AssumedRole",
+        "accountId": "111111111111",
+        "arn": "arn:aws:sts::111111111111:assumed-role/team/Analyst/session",
+        "sessionContext": {
+          "sessionIssuer": {
+            "arn": "arn:aws:iam::111111111111:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_ReadOnly_0123456789abcdef",
+            "userName": "AWSReservedSSO_ReadOnly_0123456789abcdef"
+          }
+        }
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-3",
+      "userIdentity": {
+        "type": "AssumedRole",
+        "accountId": "111111111111",
+        "arn": "arn:aws:sts::111111111111:assumed-role/team/Analyst/session",
+        "sessionContext": {}
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-4",
+      "userIdentity": {
+        "type": "Root",
+        "accountId": "111111111111"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "cloudtrail.amazonaws.com",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-5",
+      "userIdentity": {
+        "type": "AWSService",
+        "invokedBy": "cloudtrail.amazonaws.com"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-6",
+      "userIdentity": {
+        "type": "AWSAccount",
+        "accountId": "222222222222",
+        "principalId": "example-principal"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-7",
+      "userIdentity": {
+        "type": "FederatedUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:sts::111111111111:federated-user/alice",
+        "userName": "alice",
+        "sessionContext": {
+          "sessionIssuer": {
+            "arn": "arn:aws:iam::111111111111:role/team/Analyst",
+            "userName": "Analyst"
+          }
+        }
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-8",
+      "userIdentity": {
+        "type": "FederatedUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:sts::111111111111:federated-user/alice",
+        "userName": "alice",
+        "sessionContext": null
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "2001:db8::42",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-9",
+      "userIdentity": {
+        "type": "FutureIdentity",
+        "principalId": "stable-id"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-10",
+      "userIdentity": {
+        "type": "FutureIdentity",
+        "arn": "arn:aws:iam::111111111111:user/future"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-11",
+      "userIdentity": {
+        "type": "FutureIdentity"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": null,
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": null,
+      "responseElements": null,
+      "eventID": null,
+      "userIdentity": {}
+    },
+    {
+      "eventTime": "2026-12-01T03:02:03+02:00",
+      "eventName": "StopLogging",
+      "eventSource": "cloudtrail.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": null,
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": "false",
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-13",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      },
+      "errorCode": "AccessDenied",
+      "errorMessage": "Synthetic denial"
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "UserAuthentication",
+      "eventSource": "signin.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-14",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "ConsoleLogin",
+      "eventSource": "signin.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": {
+        "ConsoleLogin": "Success"
+      },
+      "eventID": "event-15",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      },
+      "additionalEventData": {
+        "MFAUsed": "Yes",
+        "LoginTo": "https://example.com/console"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "ConsoleLogin",
+      "eventSource": "signin.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": {
+        "ConsoleLogin": "Failure"
+      },
+      "eventID": "event-16",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      },
+      "additionalEventData": {
+        "MFAUsed": "No",
+        "LoginTo": "https://example.com/console"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "ConsoleLogin",
+      "eventSource": "signin.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": {
+        "ConsoleLogin": "Failure"
+      },
+      "eventID": "event-17",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "HIDDEN_DUE_TO_SECURITY_REASONS",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      },
+      "additionalEventData": {
+        "MFAUsed": "No",
+        "LoginTo": "https://example.com/console"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "ConsoleLogin",
+      "eventSource": "signin.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": {
+        "ConsoleLogin": "Unknown"
+      },
+      "eventID": "event-18",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": null,
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      },
+      "additionalEventData": {
+        "MFAUsed": "Unknown",
+        "LoginTo": "https://example.com/console"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "ConsoleLogin",
+      "eventSource": "signin.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": {
+        "ConsoleLogin": "Success"
+      },
+      "eventID": "event-19",
+      "userIdentity": {
+        "type": "Root",
+        "accountId": "111111111111"
+      },
+      "additionalEventData": {
+        "MFAUsed": "Yes",
+        "LoginTo": "https://example.com/console"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "ConsoleLogin",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": {
+        "ConsoleLogin": "Success"
+      },
+      "eventID": "event-20",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      },
+      "errorCode": "AccessDenied"
+    },
+    null,
+    "raw text",
+    {},
+    {
+      "eventTime": "yesterday",
+      "eventName": "GetObject",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": null,
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetObject",
+      "eventSource": null,
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null
+    }
+  ]
+}

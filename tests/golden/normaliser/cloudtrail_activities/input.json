@@ -1,0 +1,484 @@
+{
+  "Records": [
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "CreateExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-0",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "RunExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-1",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "StartExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-2",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "GetExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-3",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "ListExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-4",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "DescribeExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-5",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "HeadExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-6",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "LookupExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-7",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "UpdateExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-8",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "PutExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-9",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "ModifyExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-10",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "AttachExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-11",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "SetExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-12",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "EnableExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-13",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "StopExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-14",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "DeleteExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-15",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "DetachExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-16",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "RemoveExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-17",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "DisableExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-18",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    },
+    {
+      "eventTime": "2026-12-01T01:02:03Z",
+      "eventName": "AssumeRoleExample",
+      "eventSource": "s3.amazonaws.com",
+      "eventType": "AwsApiCall",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "111111111111",
+      "sourceIPAddress": "192.0.2.10",
+      "readOnly": true,
+      "userAgent": "example-client/1.0",
+      "requestParameters": {
+        "z": "café",
+        "a": 1
+      },
+      "responseElements": null,
+      "eventID": "event-19",
+      "userIdentity": {
+        "type": "IAMUser",
+        "accountId": "111111111111",
+        "arn": "arn:aws:iam::111111111111:user/alice",
+        "userName": "alice",
+        "accessKeyId": "EXAMPLE_ACCESS_KEY"
+      }
+    }
+  ]
+}

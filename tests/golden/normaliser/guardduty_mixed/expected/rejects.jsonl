@@ -1,0 +1,6 @@
+{"index":3,"reason":"not_an_object","record":[]}
+{"index":4,"reason":"missing_finding_id","record":{}}
+{"index":5,"reason":"missing_updated_at","record":{"id":"missing-time"}}
+{"index":6,"reason":"unparseable_updated_at","record":{"id":"bad-time","updatedAt":"invalid"}}
+{"index":7,"reason":"unparseable_line","record":"{invalid JSON"}
+{"index":8,"reason":"unparseable_line","record":""}

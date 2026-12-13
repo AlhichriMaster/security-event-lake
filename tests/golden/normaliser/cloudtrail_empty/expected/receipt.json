@@ -1,0 +1,21 @@
+{
+  "object_hash": "80e36a8fb1a9d56b6e4f564365487170d8ee8b96575ca9a9f86d985433d05c9d",
+  "source_file": "s3://sec-live-raw-offline/cloudtrail/AWSLogs/o-exampleorg1/111111111111/CloudTrail/us-east-1/2026/12/01/cloudtrail_empty.json.gz?versionId=version-1",
+  "source_bucket": "sec-live-raw-offline",
+  "source_key": "cloudtrail/AWSLogs/o-exampleorg1/111111111111/CloudTrail/us-east-1/2026/12/01/cloudtrail_empty.json.gz",
+  "source_version_id": "version-1",
+  "etag": "etag-cloudtrail_empty",
+  "source_kind": "cloudtrail",
+  "source_record_count": 0,
+  "rows_per_table": {
+    "api_activity": 0,
+    "authentication": 0,
+    "detection_finding": 0
+  },
+  "rejected_count": 0,
+  "rejects_by_reason": {},
+  "_ingested_at": "2026-12-08T23:59:58.123456Z",
+  "_run_id": "offline-request-id",
+  "data_origin": "synthetic",
+  "normaliser_version": "offline-archive-sha256"
+}
