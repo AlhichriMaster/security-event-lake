@@ -155,9 +155,11 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
     counts = {"rows_in": 0, "rows_out": 0, "bytes_scanned": 0, "duration_ms": 0}
     current_table, current_check = "all", "merge"
 
-    def audit(status, error=None):
+    def refresh_counts():
         counts["bytes_scanned"] = athena.bytes_scanned
         counts["duration_ms"] = int((monotonic() - started) * 1000)
+
+    def audit(status, error=None):
         athena.execute(
             sql.run_log_sql(config, run_id, cycle, now(), window, status, counts, error),
             table="run_log",
@@ -217,6 +219,7 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
                         )
                     raise MergeFailure(current_check, current_table, details)
         current_table, current_check = "run_log", "run_log"
+        refresh_counts()
         audit("succeeded")
         marker_updated = False
         if not window.bounded:
@@ -244,6 +247,8 @@ def run_merge(event, *, config, athena, state, sns, now, run_id, monotonic=time.
         failure = (
             exc if isinstance(exc, MergeFailure) else MergeFailure(current_check, current_table)
         )
+        # Freeze the same completed-work totals into both the audit and alert.
+        refresh_counts()
         summary = {
             "check": failure.check,
             "table": failure.table,

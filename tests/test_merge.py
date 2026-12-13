@@ -214,6 +214,8 @@ def test_quality_failure_leaves_marker_audits_and_alerts_without_record_contents
     assert set(summary) == {"check", "table", "counts", "window_start", "window_end"}
     assert summary["table"] == "api_activity"
     assert summary["counts"]["violations"] == 1
+    assert summary["counts"]["bytes_scanned"] == (len(client.statements) - 1) * 10
+    assert sql.literal(json.dumps(summary, sort_keys=True)) in client.statements[-1]
     if pattern == "WITH receipts":
         assert summary["counts"]["expected"] == 3
         assert summary["counts"]["actual"] == 2

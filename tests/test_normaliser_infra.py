@@ -4,6 +4,9 @@ import json
 import re
 import shutil
 import subprocess
+import sys
+import zipfile
+from fnmatch import fnmatchcase
 
 import pytest
 from test_raw_landing import render_binding, setting
@@ -257,6 +260,35 @@ def test_archive_provider_paths_and_ignore():
     assert result.returncode == 0, result.stderr
 
 
+def test_normaliser_archive_includes_shared_schema_and_imports(tmp_path):
+    archive = re.search(r'^data "archive_file" "normaliser" {\n(.*?)^}', LAKE_HCL, re.M | re.S)[1]
+    excludes = json.loads(re.search(r"excludes\s*=\s*(\[[^]]*\])", archive)[1])
+    source = re.search(r'source_dir\s*=\s*"([^"]+)"', archive)[1]
+    source = LAKE / source.removeprefix("${path.module}/")
+    with zipfile.ZipFile(tmp_path / "normaliser.zip", "w") as package:
+        for path in source.rglob("*"):
+            relative = path.relative_to(source).as_posix()
+            if path.is_file() and not any(fnmatchcase(relative, pattern) for pattern in excludes):
+                package.write(path, relative)
+        assert {"handler.py", "schemas.json"} <= set(package.namelist())
+        package.extractall(tmp_path / "lambda")
+    result = subprocess.run(  # noqa: S603 -- isolated interpreter, fixed code, offline
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]); import handler; "
+            "print({k: str(v) for k, v in handler.SCHEMAS.items()})",
+            str(tmp_path / "lambda"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str({name: str(schema) for name, schema in SCHEMAS.items()})
+
+
 def test_resources_exist_in_every_lake_env_and_outputs_are_wired():
     for kind, name in [
         ("aws_s3_bucket", "landing"),
@@ -338,10 +370,10 @@ def test_catalog_columns_match_arrow_schemas_and_json_contracts(landing_tables):
         }
 
 
-def test_every_catalog_table_uses_projection_and_correct_storage(landing_tables):
+def test_every_landing_table_uses_projection_and_correct_storage(landing_tables):
     database = resources("aws_glue_catalog_database")["landing"]
     setting(database, "name", '"${var.name_prefix}_${var.env}_landing"')
-    assert set(resources("aws_glue_catalog_table")) == {"landing"}
+    assert set(resources("aws_glue_catalog_table")) == {"landing", "staged"}
     table = resources("aws_glue_catalog_table")["landing"]
     setting(table, "for_each", "local.landing_tables")
     setting(table, "name", "each.key")
