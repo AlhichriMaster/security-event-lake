@@ -314,9 +314,7 @@ def test_running_duplicate_returned_without_error_is_reported_as_duplicate(later
     assert first == {"started": True, "name": "slot-20261213T1405Z"}
     # The second delivery gets the running execution back (no error); its
     # startDate is that of the first start, which predates this call.
-    second = cycle.start(
-        event, states=states, state_machine_arn="machine", now=lambda: NOW + later
-    )
+    second = cycle.start(event, states=states, state_machine_arn="machine", now=lambda: NOW + later)
     expected = {"started": started, "name": "slot-20261213T1405Z"}
     if not started:
         expected["reason"] = "duplicate"

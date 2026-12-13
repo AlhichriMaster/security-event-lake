@@ -498,3 +498,80 @@ execution within Step Functions' name-retention window. `ExecutionAlreadyExists`
 returns `{"started":false,"reason":"duplicate"}`; identical input for a still
 running execution is accepted idempotently by Step Functions and returns the
 starter's normal success result.
+
+## Detection occurrences (#18)
+
+`pipeline/detect.py` runs as the cycle's Detect and Reconcile tasks (Lambda
+`<prefix>-<env>-detect`). Rules come from `detections/rules/*.yaml`; Terraform
+decodes them, inlines each rule's SQL and packages the list as
+`detections/rules.json`, so the Lambda needs no YAML parser.
+
+**Horizon.** `anchor_end` is the cycle slot and `anchor_start = anchor_end - H`
+(`detection_horizon_hours`, default 24). Each rule reads context
+`[anchor_start - lookback, anchor_end + lookahead]`, with literal day bounds
+`[date(context_start), date(context_end) + 1 day)` for partition pruning. The
+same slot always renders the same SQL.
+
+**Detect** starts one Athena query per rule in the writer workgroup, waits for
+all of them and returns only their query IDs, so results never pass through the
+Step Functions payload. A failed query stops the others and fails the cycle.
+Rules with `requires_baseline: true` run only when `STATE.obs_built_through`
+(a `YYYY-MM-DD` date, written from #33) is at least the slot date minus one
+day; otherwise they are skipped and one ops message lists the skipped rule ids.
+
+**Result contract.** Each rule's SQL returns exactly these columns, in order:
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `occurrence_key` | varchar | The rule's deterministic anchor (plan 7.4); not null |
+| `anchor_time` | timestamp(6) | Must fall inside `[anchor_start, anchor_end]` |
+| *each `dedup_fields` entry* | varchar | In the rule's `dedup_fields` order |
+| `severity` | varchar | `low`, `medium`, `high` or `critical` |
+| `condition_event_time` | timestamp(6) | Event time of the evidence that completed the condition |
+| `condition_staged_at` | timestamp(6) | `_staged_at` of that evidence |
+| `evidence_event_uids` | varchar | JSON string array: `json_format(CAST(slice(arr, 1, 50) AS JSON))` |
+| `event_count` | integer | |
+| `geo_version` | varchar | Nullable |
+
+Timestamps are read as UTC (an Athena ` UTC` suffix is accepted). A column
+mismatch, a duplicate `occurrence_key`, an anchor outside the horizon or a bad
+value fails Reconcile before any write.
+
+**Identifiers.** Hash inputs are compact JSON arrays, so no field value can be
+confused with a separator:
+
+- `occurrence_id = sha256(json(["<rule_id>", <version>, "<occurrence_key>"]))`
+- `dedup_key = sha256(json(["<rule_id>", [<dedup field values in order>]]))`;
+  the rule version is excluded, so a version bump continues the same alert (#19).
+
+**Items.** Occurrences live in the state table:
+
+| Attribute | Notes |
+| --- | --- |
+| `PK` | `OCC#<rule_id>` |
+| `SK` | `<anchor_time>#<occurrence_id>`; fixed-width `YYYY-MM-DDTHH:MM:SS.ffffffZ` so keys sort by time |
+| `status` | `active` or `retracted` |
+| `rule_id`, `rule_version`, `occurrence_id`, `occurrence_key` | |
+| `dedup_key`, `dedup_values` | `dedup_values` maps each dedup field to its value |
+| `severity`, `anchor_time`, `condition_event_time`, `condition_staged_at` | |
+| `evidence_event_uids` | At most 50 |
+| `event_count`, `geo_version` | |
+| `created_at`, `updated_at` | `updated_at` changes on every content change; #20 projects by it |
+| `last_produced_slot` | Slot of the last create or change |
+| `alert_id` | Written by AssignAlerts (#19); Reconcile never removes it |
+
+**Reconcile**, per rule, reads every stored item whose anchor is in the horizon,
+then:
+
+- creates a produced occurrence that does not exist (conditional on absence);
+- updates one whose content changed (status, severity, evidence, counts,
+  condition times, dedup values or `geo_version`), conditional on the
+  `updated_at` it read;
+- writes nothing for one that is identical, so re-running a cycle changes nothing;
+- marks `retracted` every `active` item in the horizon that was not produced.
+
+A retracted occurrence that is produced again becomes active. A rule version
+bump changes `occurrence_id`, so the old version's occurrences in the horizon are
+retracted and new ones created. Occurrences of a rule deleted from the repo, and
+anchors older than the horizon, are left untouched. A conditional-write conflict
+fails the step; the next cycle repeats it.
