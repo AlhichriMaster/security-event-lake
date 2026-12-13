@@ -75,3 +75,18 @@ output "landing_database_name" {
   description = "Glue database containing projected normaliser landing tables."
   value       = module.sec_lake.landing_database_name
 }
+
+output "merge_function_name" {
+  description = "Staging merge Lambda function name."
+  value       = module.sec_lake.merge_function_name
+}
+
+output "state_table_name" {
+  description = "DynamoDB cycle state table name."
+  value       = module.sec_lake.state_table_name
+}
+
+output "staged_database_name" {
+  description = "Glue database containing staged Iceberg tables."
+  value       = module.sec_lake.staged_database_name
+}

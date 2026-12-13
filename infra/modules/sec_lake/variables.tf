@@ -125,3 +125,43 @@ variable "data_origin" {
     error_message = "data_origin must be live, capture, synthetic, or import."
   }
 }
+
+variable "enable_merge" {
+  description = "Enable the staging merge resources; wired only in security-live (#16)."
+  type        = bool
+  default     = false
+}
+
+variable "writer_workgroup" {
+  description = "Platform Athena writer workgroup name, required when merge is enabled."
+  type        = string
+  default     = ""
+}
+
+variable "platform_bucket" {
+  description = "Platform bucket name for staged warehouse and writer results."
+  type        = string
+  default     = ""
+}
+
+variable "run_log_table" {
+  description = "Fully qualified platform ops run_log table name."
+  type        = string
+  default     = ""
+}
+
+variable "merge_initial_start" {
+  description = "UTC arrival-window start for the first merge without a marker."
+  type        = string
+  default     = "2026-12-13T00:00:00Z"
+  validation {
+    condition     = can(formatdate("YYYY-MM-DD", var.merge_initial_start))
+    error_message = "merge_initial_start must be an RFC3339 timestamp."
+  }
+}
+
+variable "state_deletion_protection_enabled" {
+  description = "Protect the live state table from deletion."
+  type        = bool
+  default     = true
+}

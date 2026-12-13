@@ -57,3 +57,18 @@ output "landing_database_name" {
   description = "Glue database containing projected normaliser landing tables."
   value       = aws_glue_catalog_database.landing.name
 }
+
+output "merge_function_name" {
+  description = "Staging merge Lambda function name."
+  value       = one(aws_lambda_function.merge[*].function_name)
+}
+
+output "state_table_name" {
+  description = "DynamoDB cycle state table name."
+  value       = one(aws_dynamodb_table.state[*].name)
+}
+
+output "staged_database_name" {
+  description = "Glue database containing staged Iceberg tables."
+  value       = one(aws_glue_catalog_database.staged[*].name)
+}

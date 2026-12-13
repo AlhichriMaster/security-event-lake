@@ -9,6 +9,7 @@ help:
 	@echo "make init ENV=<env>         terraform init with infra/envs/<env>/backend.hcl"
 	@echo "make plan ENV=<env>         terraform plan for one environment"
 	@echo "make apply ENV=<env>        terraform apply for one environment (asks for approval)"
+	@echo "make merge ENV=security-live [START=… END=…]  invoke staging merge"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -55,3 +56,10 @@ test:
 	uv run pytest
 
 check: fmt-check validate tflint lint test
+
+.PHONY: merge
+merge: export ENV := $(ENV)
+merge: export START := $(START)
+merge: export END := $(END)
+merge:
+	uv run --no-sync python -m tools.merge

@@ -1,0 +1,1 @@
+SELECT count(*) AS rows_in, min(event_time) AS min_time, max(event_time) AS max_time FROM (SELECT * FROM "sec_live_landing"."authentication" WHERE ((arrival_date = '2026-12-13' AND arrival_hour BETWEEN '00' AND '01')) AND "_ingested_at" <= CAST(TIMESTAMP '2026-12-13 01:17:45.000000' AS timestamp(6)))

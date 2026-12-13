@@ -1,0 +1,396 @@
+{
+  "api_activity": [
+    {
+      "name": "event_uid",
+      "type": "string"
+    },
+    {
+      "name": "event_time",
+      "type": "timestamp"
+    },
+    {
+      "name": "account_id",
+      "type": "string"
+    },
+    {
+      "name": "principal_account_id",
+      "type": "string"
+    },
+    {
+      "name": "region",
+      "type": "string"
+    },
+    {
+      "name": "event_source",
+      "type": "string"
+    },
+    {
+      "name": "event_name",
+      "type": "string"
+    },
+    {
+      "name": "event_type",
+      "type": "string"
+    },
+    {
+      "name": "principal_type",
+      "type": "string"
+    },
+    {
+      "name": "principal_key",
+      "type": "string"
+    },
+    {
+      "name": "principal_arn",
+      "type": "string"
+    },
+    {
+      "name": "user_name",
+      "type": "string"
+    },
+    {
+      "name": "user_known",
+      "type": "boolean"
+    },
+    {
+      "name": "access_key_id",
+      "type": "string"
+    },
+    {
+      "name": "src_ip",
+      "type": "string"
+    },
+    {
+      "name": "src_endpoint_name",
+      "type": "string"
+    },
+    {
+      "name": "user_agent",
+      "type": "string"
+    },
+    {
+      "name": "error_code",
+      "type": "string"
+    },
+    {
+      "name": "error_message",
+      "type": "string"
+    },
+    {
+      "name": "request_parameters",
+      "type": "string"
+    },
+    {
+      "name": "response_elements",
+      "type": "string"
+    },
+    {
+      "name": "additional_event_data",
+      "type": "string"
+    },
+    {
+      "name": "read_only",
+      "type": "boolean"
+    },
+    {
+      "name": "class_uid",
+      "type": "int"
+    },
+    {
+      "name": "category_uid",
+      "type": "int"
+    },
+    {
+      "name": "activity_id",
+      "type": "int"
+    },
+    {
+      "name": "type_uid",
+      "type": "int"
+    },
+    {
+      "name": "status_id",
+      "type": "int"
+    },
+    {
+      "name": "_source_file",
+      "type": "string"
+    },
+    {
+      "name": "_record_hash",
+      "type": "string"
+    },
+    {
+      "name": "_run_id",
+      "type": "string"
+    },
+    {
+      "name": "_ingested_at",
+      "type": "timestamp"
+    },
+    {
+      "name": "data_origin",
+      "type": "string"
+    }
+  ],
+  "authentication": [
+    {
+      "name": "event_uid",
+      "type": "string"
+    },
+    {
+      "name": "event_time",
+      "type": "timestamp"
+    },
+    {
+      "name": "account_id",
+      "type": "string"
+    },
+    {
+      "name": "principal_account_id",
+      "type": "string"
+    },
+    {
+      "name": "region",
+      "type": "string"
+    },
+    {
+      "name": "event_source",
+      "type": "string"
+    },
+    {
+      "name": "event_name",
+      "type": "string"
+    },
+    {
+      "name": "event_type",
+      "type": "string"
+    },
+    {
+      "name": "principal_type",
+      "type": "string"
+    },
+    {
+      "name": "principal_key",
+      "type": "string"
+    },
+    {
+      "name": "principal_arn",
+      "type": "string"
+    },
+    {
+      "name": "user_name",
+      "type": "string"
+    },
+    {
+      "name": "user_known",
+      "type": "boolean"
+    },
+    {
+      "name": "access_key_id",
+      "type": "string"
+    },
+    {
+      "name": "src_ip",
+      "type": "string"
+    },
+    {
+      "name": "src_endpoint_name",
+      "type": "string"
+    },
+    {
+      "name": "user_agent",
+      "type": "string"
+    },
+    {
+      "name": "error_code",
+      "type": "string"
+    },
+    {
+      "name": "error_message",
+      "type": "string"
+    },
+    {
+      "name": "request_parameters",
+      "type": "string"
+    },
+    {
+      "name": "response_elements",
+      "type": "string"
+    },
+    {
+      "name": "additional_event_data",
+      "type": "string"
+    },
+    {
+      "name": "read_only",
+      "type": "boolean"
+    },
+    {
+      "name": "outcome",
+      "type": "string"
+    },
+    {
+      "name": "mfa_used",
+      "type": "boolean"
+    },
+    {
+      "name": "login_to",
+      "type": "string"
+    },
+    {
+      "name": "class_uid",
+      "type": "int"
+    },
+    {
+      "name": "category_uid",
+      "type": "int"
+    },
+    {
+      "name": "activity_id",
+      "type": "int"
+    },
+    {
+      "name": "type_uid",
+      "type": "int"
+    },
+    {
+      "name": "status_id",
+      "type": "int"
+    },
+    {
+      "name": "_source_file",
+      "type": "string"
+    },
+    {
+      "name": "_record_hash",
+      "type": "string"
+    },
+    {
+      "name": "_run_id",
+      "type": "string"
+    },
+    {
+      "name": "_ingested_at",
+      "type": "timestamp"
+    },
+    {
+      "name": "data_origin",
+      "type": "string"
+    }
+  ],
+  "detection_finding": [
+    {
+      "name": "finding_id",
+      "type": "string"
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp"
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp"
+    },
+    {
+      "name": "account_id",
+      "type": "string"
+    },
+    {
+      "name": "region",
+      "type": "string"
+    },
+    {
+      "name": "type",
+      "type": "string"
+    },
+    {
+      "name": "severity",
+      "type": "double"
+    },
+    {
+      "name": "title",
+      "type": "string"
+    },
+    {
+      "name": "resource_type",
+      "type": "string"
+    },
+    {
+      "name": "access_key_id",
+      "type": "string"
+    },
+    {
+      "name": "principal_id",
+      "type": "string"
+    },
+    {
+      "name": "user_name",
+      "type": "string"
+    },
+    {
+      "name": "activity_first_seen",
+      "type": "timestamp"
+    },
+    {
+      "name": "activity_last_seen",
+      "type": "timestamp"
+    },
+    {
+      "name": "count",
+      "type": "bigint"
+    },
+    {
+      "name": "archived",
+      "type": "boolean"
+    },
+    {
+      "name": "event_uid",
+      "type": "string"
+    },
+    {
+      "name": "event_time",
+      "type": "timestamp"
+    },
+    {
+      "name": "class_uid",
+      "type": "int"
+    },
+    {
+      "name": "category_uid",
+      "type": "int"
+    },
+    {
+      "name": "activity_id",
+      "type": "int"
+    },
+    {
+      "name": "type_uid",
+      "type": "int"
+    },
+    {
+      "name": "status_id",
+      "type": "int"
+    },
+    {
+      "name": "_source_file",
+      "type": "string"
+    },
+    {
+      "name": "_record_hash",
+      "type": "string"
+    },
+    {
+      "name": "_run_id",
+      "type": "string"
+    },
+    {
+      "name": "_ingested_at",
+      "type": "timestamp"
+    },
+    {
+      "name": "data_origin",
+      "type": "string"
+    }
+  ]
+}
