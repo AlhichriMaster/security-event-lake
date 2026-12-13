@@ -33,9 +33,6 @@ CYCLE_BINDINGS = BINDINGS | {
     "aws_lambda_function.cycle[0].arn": FUNCTION + "cycle",
     "aws_lambda_function.merge[0].arn": FUNCTION + "merge",
     "aws_lambda_function.cycle_start[0].arn": FUNCTION + "cycle-start",
-    "aws_scheduler_schedule_group.cycle[0].arn": (
-        f"arn:aws:scheduler:us-east-1:{ACCOUNT}:schedule-group/sec-live-cycle"
-    ),
     "data.aws_caller_identity.current.account_id": ACCOUNT,
     **{
         f"aws_cloudwatch_log_group.{name}[0].arn": (
@@ -46,7 +43,7 @@ CYCLE_BINDINGS = BINDINGS | {
 }
 
 
-@pytest.mark.parametrize("name", ["cycle", "cycle_start", "cycle_machine", "cycle_schedule"])
+@pytest.mark.parametrize("name", ["cycle", "cycle_start", "cycle_machine"])
 def test_exact_frozen_execution_policies(tmp_path, name):
     actual = render_binding(tmp_path, "aws_iam_role_policy", name, "policy", CYCLE_BINDINGS)
     expected = json.loads((ROOT / f"tests/golden/cycle/{name}.json").read_text())
@@ -57,7 +54,7 @@ def test_exact_frozen_execution_policies(tmp_path, name):
         assert not resources(kind)
 
 
-@pytest.mark.parametrize("name", ["cycle", "cycle_start", "cycle_machine", "cycle_schedule"])
+@pytest.mark.parametrize("name", ["cycle", "cycle_start", "cycle_machine"])
 def test_exact_frozen_trust_policies(tmp_path, name):
     actual = render_binding(tmp_path, "aws_iam_role", name, "assume_role_policy", CYCLE_BINDINGS)
     expected = json.loads((ROOT / f"tests/golden/cycle/{name}_trust.json").read_text())
@@ -270,11 +267,17 @@ def test_all_cycle_resources_are_gated_and_only_live_enables_schedule():
     blocks = re.findall(
         r'^(?:resource|data) "([^"]+)" "([^"]+)" {\n(.*?)^}', cycle_hcl, re.M | re.S
     )
-    assert len(blocks) == 19
+    assert len(blocks) == 18
     for kind, _name, body in blocks:
         condition = (
             "var.enable_merge && var.cycle_schedule_enabled ? 1 : 0"
-            if kind in {"aws_scheduler_schedule", "aws_cloudwatch_metric_alarm"}
+            if (kind, _name)
+            in {
+                ("aws_cloudwatch_event_rule", "cycle_schedule"),
+                ("aws_cloudwatch_event_target", "cycle_schedule"),
+                ("aws_lambda_permission", "cycle_schedule"),
+                ("aws_cloudwatch_metric_alarm", "cycle_no_success"),
+            }
             else "var.enable_merge ? 1 : 0"
         )
         setting(body, "count", condition)
@@ -324,18 +327,36 @@ def test_lambda_settings_and_derived_fence_age():
 
 
 def test_schedule_target_and_alarm_contract():
-    schedule = resources("aws_scheduler_schedule")["cycle"]
+    rule = resources("aws_cloudwatch_event_rule")["cycle_schedule"]
+    setting(rule, "schedule_expression", '"rate(5 minutes)"')
+    assert "event_pattern" not in rule
+    target = resources("aws_cloudwatch_event_target")["cycle_schedule"]
     for key, value in {
-        "schedule_expression": '"rate(5 minutes)"',
-        "mode": '"OFF"',
+        "rule": "aws_cloudwatch_event_rule.cycle_schedule[0].name",
         "arn": "aws_lambda_function.cycle_start[0].arn",
-        "role_arn": "aws_iam_role.cycle_schedule[0].arn",
-        "group_name": "aws_scheduler_schedule_group.cycle[0].name",
-        "input": 'jsonencode({ scheduled_time = "<aws.scheduler.scheduled-time>" })',
+        "time": '"$.time"',
         "maximum_event_age_in_seconds": "300",
         "maximum_retry_attempts": "3",
     }.items():
-        setting(schedule, key, value)
+        setting(target, key, value)
+    # The transformer must deliver exactly the starter's documented input shape.
+    template = re.search(r"input_template\s*=\s*(\".*\")\s*$", target, re.M)[1]
+    assert json.loads(json.loads(template).replace("<time>", '"2026-12-13T14:55:47Z"')) == {
+        "scheduled_time": "2026-12-13T14:55:47Z"
+    }
+    name, _ = cycle.start_input({"scheduled_time": "2026-12-13T14:55:47Z"}, lambda: None)
+    assert name == "slot-20261213T1455Z"
+    permission = resources("aws_lambda_permission")["cycle_schedule"]
+    for key, value in {
+        "action": '"lambda:InvokeFunction"',
+        "function_name": "aws_lambda_function.cycle_start[0].function_name",
+        "principal": '"events.amazonaws.com"',
+        "source_arn": "aws_cloudwatch_event_rule.cycle_schedule[0].arn",
+    }.items():
+        setting(permission, key, value)
+    # EventBridge Scheduler did not substitute its scheduled-time attribute (live, 2026-12-13).
+    assert not resources("aws_scheduler_schedule")
+    assert not resources("aws_scheduler_schedule_group")
     alarm = resources("aws_cloudwatch_metric_alarm")["cycle_no_success"]
     for key, value in {
         "namespace": "local.cycle_metric_namespace",
