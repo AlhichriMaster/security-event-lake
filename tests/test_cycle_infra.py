@@ -19,6 +19,7 @@ from tools import cycle as cli
 MACHINE = f"arn:aws:states:us-east-1:{ACCOUNT}:stateMachine:sec-live-cycle"
 FUNCTION = f"arn:aws:lambda:us-east-1:{ACCOUNT}:function:sec-live-"
 CYCLE_BINDINGS = BINDINGS | {
+    "local.cycle_metric_namespace": "SecurityEventLake/sec-live",
     (
         '"arn:aws:states:${data.aws_region.current.region}:'
         '${data.aws_caller_identity.current.account_id}:execution:${local.cycle_name}:*"'
@@ -155,7 +156,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         assert task["ResultSelector"] == {"value.$": "$.Payload"}
         assert task["ResultPath"] == paths[name]
         assert "Catch" not in task  # all task function errors propagate, including merge quality
-        assert task["Retry"] == [
+        expected_retries = [
             {
                 "ErrorEquals": [
                     "Lambda.ServiceException",
@@ -168,6 +169,25 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
                 "MaxAttempts": 6,
             }
         ]
+        if name == "Merge":
+            expected_retries[0]["ErrorEquals"].remove("Lambda.TooManyRequestsException")
+            expected_retries.append(
+                {
+                    "ErrorEquals": ["Lambda.TooManyRequestsException"],
+                    "IntervalSeconds": 10,
+                    "BackoffRate": 1.5,
+                    "MaxAttempts": 8,
+                }
+            )
+            throttling = task["Retry"][1]
+            budget = sum(
+                throttling["IntervalSeconds"] * throttling["BackoffRate"] ** attempt
+                for attempt in range(throttling["MaxAttempts"])
+            )
+            assert budget > int(
+                re.search(r"timeout\s*=\s*(\d+)", resources("aws_lambda_function")["merge"])[1]
+            )
+        assert task["Retry"] == expected_retries
 
 
 def read_path(data, path):
@@ -298,6 +318,7 @@ def test_lambda_settings_and_derived_fence_age():
         "WORKGROUP": "var.writer_workgroup",
         "RUN_LOG_TABLE": "var.run_log_table",
         "STATE_TABLE": "aws_dynamodb_table.state[0].name",
+        "METRIC_NAMESPACE": "local.cycle_metric_namespace",
     }.items():
         setting(resources("aws_lambda_function")["cycle"], key, value)
 
@@ -317,18 +338,19 @@ def test_schedule_target_and_alarm_contract():
         setting(schedule, key, value)
     alarm = resources("aws_cloudwatch_metric_alarm")["cycle_no_success"]
     for key, value in {
-        "namespace": '"AWS/States"',
-        "metric_name": '"ExecutionsSucceeded"',
+        "namespace": "local.cycle_metric_namespace",
+        "metric_name": '"CycleSucceeded"',
         "statistic": '"Sum"',
         "period": "1200",
         "evaluation_periods": "1",
         "threshold": "1",
         "comparison_operator": '"LessThanThreshold"',
         "treat_missing_data": '"breaching"',
-        "StateMachineArn": "aws_sfn_state_machine.cycle[0].arn",
         "alarm_actions": "[aws_sns_topic.ops.arn]",
     }.items():
         setting(alarm, key, value)
+    assert "dimensions" not in alarm
+    setting(LAKE_HCL, "cycle_metric_namespace", '"SecurityEventLake/${var.name_prefix}-${var.env}"')
 
 
 def test_failure_rule_and_transformer_only_send_identifiers():

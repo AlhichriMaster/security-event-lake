@@ -62,12 +62,19 @@
           "ErrorEquals": [
             "Lambda.ServiceException",
             "Lambda.AWSLambdaException",
-            "Lambda.SdkClientException",
-            "Lambda.TooManyRequestsException"
+            "Lambda.SdkClientException"
           ],
           "IntervalSeconds": 2,
           "BackoffRate": 2,
           "MaxAttempts": 6
+        },
+        {
+          "ErrorEquals": [
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 10,
+          "BackoffRate": 1.5,
+          "MaxAttempts": 8
         }
       ],
       "Next": "Decide"

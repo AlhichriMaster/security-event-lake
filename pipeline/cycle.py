@@ -22,6 +22,7 @@ class Config:
     run_log_table: str
     orphan_age_seconds: int = 360
     fence_lookback_seconds: int = 7200
+    metric_namespace: str = ""
 
 
 def start_input(event, now):
@@ -140,20 +141,97 @@ def audit(athena, config, event, finished, status, details, *, step, merge=None)
     )
 
 
+def audit_key(event, step):
+    # Keep the existing IAM LeadingKeys=STATE boundary. Separate receipts prevent
+    # overlapping busy executions from overwriting each other's deduplication.
+    return {"PK": "STATE", "SK": f"AUDIT#{event['execution_arn']}#{step}"}
+
+
+def read_audit(state, event, step):
+    receipt = state.get_item(Key=audit_key(event, step), ConsistentRead=True).get("Item", {})
+    if receipt and not receipt.get("completed_at"):
+        LOG.error(
+            "%s audit incomplete for %s; INSERT will not be repeated", step, event["execution_arn"]
+        )
+        raise RuntimeError(f"{step} audit incomplete; inspect run_log before recovery")
+    return receipt
+
+
+def audit_once(
+    athena, config, event, now, status, details, *, state, step, merge=None, result=None
+):
+    key = audit_key(event, step)
+    try:
+        state.update_item(
+            Key=key,
+            UpdateExpression="SET audit_reserved = :reserved, guard_result = :result",
+            ConditionExpression="attribute_not_exists(audit_reserved)",
+            ExpressionAttributeValues={":reserved": True, ":result": result},
+        )
+    except state.meta.client.exceptions.ConditionalCheckFailedException:
+        return read_audit(state, event, step)["completed_at"]
+    try:
+        audit(athena, config, event, now(), status, details, step=step, merge=merge)
+        completed_at = iso(now())
+        state.update_item(
+            Key=key,
+            UpdateExpression="SET completed_at = :completed",
+            ConditionExpression="audit_reserved = :reserved",
+            ExpressionAttributeValues={":completed": completed_at, ":reserved": True},
+        )
+    except Exception:
+        LOG.exception(
+            "%s audit failed or completion uncertain for %s; INSERT will not be repeated",
+            step,
+            event["execution_arn"],
+        )
+        raise
+    return completed_at
+
+
 def guard(event, *, config, states, athena, state, now, remaining_ms, sleep=time.sleep):
     fenced = 0
 
     def busy(reason):
-        audit(
+        result = {"proceed": False, "reason": reason}
+        audit_once(
             athena,
             config,
             event,
-            now(),
+            now,
             "skipped",
             {"reason": reason, "fenced": fenced},
             step="guard",
+            state=state,
+            result=result,
         )
-        return {"proceed": False, "reason": reason}
+        return result
+
+    def proceed(result):
+        if result["fenced"]:
+            audit_once(
+                athena,
+                config,
+                event,
+                now,
+                "succeeded",
+                {"fenced": result["fenced"]},
+                state=state,
+                step="guard",
+                result=result,
+            )
+        return result
+
+    receipt = read_audit(state, event, "guard")
+    if receipt:
+        return receipt["guard_result"]
+    markers = state.get_item(Key=STATE_KEY, ConsistentRead=True).get("Item", {})
+    slot = iso(parse_time(event["slot"]))
+    if (
+        markers.get("last_started_at") == slot
+        and markers.get("last_started_by") == event["execution_arn"]
+    ):
+        return proceed(markers["guard_result"])
 
     def check_time():
         # SDK calls have short timeouts; leave room for an in-flight call and audit.
@@ -217,15 +295,30 @@ def guard(event, *, config, states, athena, state, now, remaining_ms, sleep=time
         markers.get("last_success_at")
         and parse_time(markers["last_success_at"]) >= parse_time(markers["last_started_at"])
     )
-    forward(state, "last_started_at", iso(parse_time(event["slot"])))
-    if fenced:
-        audit(athena, config, event, now(), "succeeded", {"fenced": fenced}, step="guard")
-    return {
+    result = {
         "proceed": True,
         "previous_succeeded": previous_succeeded,
         "last_full_eval_at": markers.get("last_full_eval_at"),
         "fenced": fenced,
     }
+    try:
+        state.update_item(
+            Key=STATE_KEY,
+            UpdateExpression=(
+                "SET last_started_at = :slot, last_started_by = :owner, "
+                "previous_succeeded = :previous, guard_result = :result"
+            ),
+            ConditionExpression="attribute_not_exists(last_started_at) OR last_started_at < :slot",
+            ExpressionAttributeValues={
+                ":slot": slot,
+                ":owner": event["execution_arn"],
+                ":previous": previous_succeeded,
+                ":result": result,
+            },
+        )
+    except state.meta.client.exceptions.ConditionalCheckFailedException:
+        LOG.info("cycle marker last_started_at already at or beyond slot; unchanged")
+    return proceed(result)
 
 
 def decide(event):
@@ -236,7 +329,7 @@ def decide(event):
     return {"skip": bool(skip), "detection_ran": not skip, "maintain": slot.minute == 0}
 
 
-def mark_success(event, *, config, athena, state, now):
+def mark_success(event, *, config, athena, state, cloudwatch, now):
     slot = iso(parse_time(event["slot"]))
     attributes = {
         "last_success_at": slot,
@@ -246,15 +339,27 @@ def mark_success(event, *, config, athena, state, now):
         attributes["last_full_eval_at"] = slot
     for attribute, value in attributes.items():
         forward(state, attribute, value)
-    audit(
+    completed_at = audit_once(
         athena,
         config,
         event,
-        now(),
+        now,
         "succeeded",
         None,
         step="cycle" if event["decision"]["detection_ran"] else "cycle_detection_skipped",
         merge=event["merge"],
+        state=state,
+    )
+    cloudwatch.put_metric_data(
+        Namespace=config.metric_namespace,
+        MetricData=[
+            {
+                "MetricName": "CycleSucceeded",
+                "Value": 1,
+                "Unit": "Count",
+                "Timestamp": parse_time(completed_at),
+            }
+        ],
     )
     release(event, state)
     return {"status": "succeeded"}
@@ -299,6 +404,7 @@ def lambda_handler(event, context):
         run_log_table=os.environ["RUN_LOG_TABLE"],
         orphan_age_seconds=int(os.environ.get("ORPHAN_AGE_SECONDS", "360")),
         fence_lookback_seconds=int(os.environ.get("FENCE_LOOKBACK_SECONDS", "7200")),
+        metric_namespace=os.environ["METRIC_NAMESPACE"],
     )
     athena = Athena(
         boto3.client("athena", config=sdk_config(guard_athena=event["step"] == "guard")),
@@ -318,4 +424,4 @@ def lambda_handler(event, context):
             states=boto3.client("stepfunctions", config=sdk),
             remaining_ms=context.get_remaining_time_in_millis,
         )
-    return mark_success(event, **args)
+    return mark_success(event, **args, cloudwatch=boto3.client("cloudwatch", config=sdk))

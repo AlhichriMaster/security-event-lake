@@ -108,6 +108,17 @@
       }
     },
     {
+      "Sid": "CycleSuccessMetric",
+      "Effect": "Allow",
+      "Action": "cloudwatch:PutMetricData",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "cloudwatch:namespace": "${metric_namespace}"
+        }
+      }
+    },
+    {
       "Sid": "Logs",
       "Effect": "Allow",
       "Action": [

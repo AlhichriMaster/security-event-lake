@@ -31,6 +31,9 @@ reserving one for merge. The cycle Guard provides the writer fence.
 The five-minute standard Step Functions cycle is implemented for security-live,
 with a slot-naming starter, Guard, merge, skip logic and forward-only success
 markers. Guard fences old writer queries and exits successfully when busy.
+Retries preserve Guard's admission decision and do not duplicate cycle audits.
+The 20-minute no-success alarm watches MarkSuccess's `CycleSucceeded` metric,
+so busy exits cannot hide a stalled cycle.
 Detection through notification remain named Pass placeholders. Use
 `make cycle ENV=security-live` for a manual run; the schedule is enabled only in
 security-live. See the [cycle state and audit contract](docs/data-dictionary.md#cycle-state-and-audit-rows-17).

@@ -12,7 +12,9 @@ from pipeline import cycle
 from pipeline.merge import Athena, parse_time
 
 NOW = parse_time("2026-12-13T14:05:00Z")
-CONFIG = cycle.Config("machine", "writer", "ops.run_log")
+CONFIG = cycle.Config(
+    "machine", "writer", "ops.run_log", metric_namespace="SecurityEventLake/sec-live"
+)
 EVENT = {
     "slot": cycle.iso(NOW),
     "execution_arn": "self",
@@ -89,17 +91,48 @@ class State:
         self.item = item
         self.reads = []
         self.updates = []
+        self.receipts = {}
 
     def get_item(self, **kwargs):
         self.reads.append(kwargs)
-        return {"Item": self.item.copy()}
+        key = kwargs["Key"]
+        item = self.item if key["SK"] == "STATE" else self.receipts.get(key["SK"], {})
+        return {"Item": item.copy()}
 
     def update_item(self, **kwargs):
         self.updates.append(kwargs)
-        assert kwargs["Key"] == {"PK": "STATE", "SK": "STATE"}
+        assert kwargs["Key"]["PK"] == "STATE"
         values = kwargs["ExpressionAttributeValues"]
         expression = kwargs["UpdateExpression"]
         condition = kwargs["ConditionExpression"]
+        if kwargs["Key"]["SK"] != "STATE":
+            receipt = self.receipts.setdefault(kwargs["Key"]["SK"], {})
+            if condition == "attribute_not_exists(audit_reserved)":
+                if "audit_reserved" in receipt:
+                    raise Stale
+                assert expression == "SET audit_reserved = :reserved, guard_result = :result"
+                receipt.update(audit_reserved=values[":reserved"], guard_result=values[":result"])
+            else:
+                assert condition == "audit_reserved = :reserved"
+                assert expression == "SET completed_at = :completed"
+                assert receipt["audit_reserved"] == values[":reserved"]
+                receipt["completed_at"] = values[":completed"]
+            return
+        if expression.startswith("SET last_started_at = :slot"):
+            assert expression == (
+                "SET last_started_at = :slot, last_started_by = :owner, "
+                "previous_succeeded = :previous, guard_result = :result"
+            )
+            assert condition == "attribute_not_exists(last_started_at) OR last_started_at < :slot"
+            if self.item.get("last_started_at", "") >= values[":slot"]:
+                raise Stale
+            self.item.update(
+                last_started_at=values[":slot"],
+                last_started_by=values[":owner"],
+                previous_succeeded=values[":previous"],
+                guard_result=values[":result"],
+            )
+            return
         if expression == "SET active_execution = :owner, active_since = :since":
             if ":observed" in values:
                 assert condition == "active_execution = :observed"
@@ -178,6 +211,14 @@ class Writer:
             "fetch_results": False,
         }
         self.logs.append(statement)
+
+
+class CloudWatch:
+    def __init__(self):
+        self.calls = []
+
+    def put_metric_data(self, **kwargs):
+        self.calls.append(kwargs)
 
 
 def run_guard(
@@ -285,7 +326,8 @@ def test_busy_execution_on_later_page_exits_without_state_or_query_io():
         "reason": "busy_execution",
     }
     assert states.executions.calls == [{"stateMachineArn": "machine", "statusFilter": "RUNNING"}]
-    assert not state.reads and not state.updates and not writer.batches
+    assert not writer.batches
+    assert "last_started_at" not in state.item
     assert len(writer.logs) == 1
     assert "'guard', 'skipped'" in writer.logs[0]
     assert '"reason": "busy_execution"' in writer.logs[0]
@@ -300,7 +342,8 @@ def test_running_claim_blocks_even_when_list_executions_misses_it():
         "reason": "busy_execution",
     }
     assert states.described == [{"executionArn": "other"}]
-    assert not state.updates and not writer.batches
+    assert not writer.batches
+    assert state.item["active_execution"] == "other"
     assert len(writer.logs) == 1 and "'guard', 'skipped'" in writer.logs[0]
 
 
@@ -339,7 +382,7 @@ def test_two_guards_racing_on_same_observation_only_one_claims(prior_owner):
     class RacingState(State):
         def get_item(self, **kwargs):
             snapshot = super().get_item(**kwargs)
-            if len(self.reads) == 1:
+            if len(self.reads) == 3:
                 # Both Guards read the same claim; the second Guard wins its CAS
                 # before the first Guard attempts to use its earlier observation.
                 winner_results.append(
@@ -363,6 +406,55 @@ def test_guard_can_reenter_own_claim_without_describing_it():
     state, states = State(active_execution="self"), States()
     assert run_guard(state=state, states=states)["proceed"]
     assert not states.described
+
+
+@pytest.mark.parametrize("outcome", ["proceed", "fenced", "busy_query", "busy_execution"])
+def test_guard_retry_preserves_result_without_repeating_checks_or_audit(outcome):
+    state = State(last_full_eval_at="2026-12-13T14:00:00Z")
+    states = States()
+    writer = Writer(
+        [query("q", 361 if outcome == "fenced" else 20)]
+        if outcome in {"fenced", "busy_query"}
+        else []
+    )
+    if outcome == "busy_execution":
+        states.executions = Pages([{"executions": [{"executionArn": "other"}]}])
+    first = run_guard(state=state, states=states, writer=writer)
+    calls = (len(states.executions.calls), len(writer.batches), len(writer.stopped))
+    assert run_guard(state=state, states=states, writer=writer) == first
+    assert (len(states.executions.calls), len(writer.batches), len(writer.stopped)) == calls
+    assert len(writer.logs) == (0 if outcome == "proceed" else 1)
+    if first["proceed"]:
+        assert first["previous_succeeded"] is True
+        assert cycle.decide({"slot": EVENT["slot"], "guard": first, "merge": {"rows_out": 0}})[
+            "skip"
+        ]
+
+
+def test_guard_retry_after_marker_commit_before_fence_audit():
+    class LostResponse(State):
+        def update_item(self, **kwargs):
+            super().update_item(**kwargs)
+            if kwargs["UpdateExpression"].startswith("SET last_started_at"):
+                raise TimeoutError("marker committed; response lost")
+
+    state, writer = LostResponse(), Writer([query("old", 361)])
+    with pytest.raises(TimeoutError, match="response lost"):
+        run_guard(state=state, writer=writer)
+    assert not writer.logs
+    result = run_guard(state=state, writer=writer)
+    assert result["previous_succeeded"] is True and result["fenced"] == 1
+    assert writer.stopped == ["old"] and len(writer.logs) == 1
+
+
+def test_interleaved_busy_executions_keep_independent_audit_receipts():
+    state, writer = State(), Writer([query("young", 20)])
+    states = States([{"executions": [{"executionArn": "running"}]}])
+    for arn in ["first", "second", "first", "second"]:
+        assert run_guard(
+            state=state, writer=writer, states=states, event=EVENT | {"execution_arn": arn}
+        ) == {"proceed": False, "reason": "busy_execution"}
+    assert len(writer.logs) == 2
 
 
 @pytest.mark.parametrize("error", [KeyError, PermissionError, TimeoutError, RuntimeError])
@@ -475,8 +567,11 @@ def test_previous_success_truth_table_and_ordinary_proceed_has_no_audit(started,
     result = run_guard(state=state, writer=writer)
     assert result["previous_succeeded"] is expected
     assert result["last_full_eval_at"] == "2026-12-13T13:40:00Z"
-    assert state.reads == [{"Key": {"PK": "STATE", "SK": "STATE"}, "ConsistentRead": True}] * 2
+    assert all(read["ConsistentRead"] for read in state.reads)
     assert state.item["last_started_at"] == EVENT["slot"]
+    assert state.item["last_started_by"] == EVENT["execution_arn"]
+    assert state.item["previous_succeeded"] is expected
+    assert run_guard(state=state, writer=writer) == result
     assert not writer.logs
 
 
@@ -554,6 +649,7 @@ def test_success_markers_and_run_log_content(ran):
         success_event(ran),
         config=CONFIG,
         athena=writer,
+        cloudwatch=CloudWatch(),
         state=state,
         now=lambda: NOW + timedelta(seconds=30),
     )
@@ -563,7 +659,7 @@ def test_success_markers_and_run_log_content(ran):
         "last_success_staged_at": success_event(ran)["merge"]["window_end"],
         "last_full_eval_at": EVENT["slot"] if ran else "2026-12-13T13:00:00Z",
     }
-    assert len(state.updates) == (4 if ran else 3)
+    assert len(state.updates) == (6 if ran else 5)
     assert len(writer.logs) == 1
     statement = writer.logs[0]
     assert 'INSERT INTO "ops"."run_log"' in statement
@@ -585,6 +681,7 @@ def test_success_each_marker_forward_only_stale_is_noop(attribute, caplog):
         success_event(True),
         config=CONFIG,
         athena=writer,
+        cloudwatch=CloudWatch(),
         state=state,
         now=lambda: NOW + timedelta(seconds=30),
     )
@@ -603,7 +700,12 @@ def test_success_each_marker_forward_only_stale_is_noop(attribute, caplog):
 def test_skip_does_not_create_full_eval_marker():
     state = State()
     cycle.mark_success(
-        success_event(False), config=CONFIG, athena=Writer(), state=state, now=lambda: NOW
+        success_event(False),
+        config=CONFIG,
+        athena=Writer(),
+        state=state,
+        cloudwatch=CloudWatch(),
+        now=lambda: NOW,
     )
     assert "last_full_eval_at" not in state.item
 
@@ -611,11 +713,155 @@ def test_skip_does_not_create_full_eval_marker():
 def test_mark_success_never_releases_another_executions_claim(caplog):
     state = State(active_execution="newer", active_since="2026-12-13T14:10:00Z")
     cycle.mark_success(
-        success_event(True), config=CONFIG, athena=Writer(), state=state, now=lambda: NOW
+        success_event(True),
+        config=CONFIG,
+        athena=Writer(),
+        state=state,
+        cloudwatch=CloudWatch(),
+        now=lambda: NOW,
     )
     assert state.item["active_execution"] == "newer"
     assert state.item["active_since"] == "2026-12-13T14:10:00Z"
     assert "claim no longer owned" in caplog.text
+
+
+@pytest.mark.parametrize("ran", [False, True])
+def test_mark_success_retry_audits_once_and_publishes_original_completion_time(ran):
+    state, writer = State(active_execution="self"), Writer()
+
+    class CheckedCloudWatch(CloudWatch):
+        def put_metric_data(self, **kwargs):
+            assert state.item["last_success_at"] == EVENT["slot"]
+            assert len(writer.logs) == 1
+            assert all(receipt.get("completed_at") for receipt in state.receipts.values())
+            super().put_metric_data(**kwargs)
+
+    cloudwatch = CheckedCloudWatch()
+    for elapsed in [30, 90]:
+        assert cycle.mark_success(
+            success_event(ran),
+            config=CONFIG,
+            athena=writer,
+            state=state,
+            cloudwatch=cloudwatch,
+            now=lambda elapsed=elapsed: NOW + timedelta(seconds=elapsed),
+        ) == {"status": "succeeded"}
+    assert len(writer.logs) == 1
+    assert (
+        cloudwatch.calls
+        == [
+            {
+                "Namespace": "SecurityEventLake/sec-live",
+                "MetricData": [
+                    {
+                        "MetricName": "CycleSucceeded",
+                        "Value": 1,
+                        "Unit": "Count",
+                        "Timestamp": NOW + timedelta(seconds=30),
+                    }
+                ],
+            }
+        ]
+        * 2
+    )
+    assert "active_execution" not in state.item
+
+
+@pytest.mark.parametrize("step", ["guard", "mark_success"])
+@pytest.mark.parametrize("committed", [False, True])
+def test_audit_failure_is_visible_and_retry_never_inserts_again(step, committed, caplog):
+    class FailingWriter(Writer):
+        attempts = 0
+
+        def execute(self, statement, **kwargs):
+            self.attempts += 1
+            if committed:
+                super().execute(statement, **kwargs)
+            raise TimeoutError("INSERT outcome unknown")
+
+    state, writer, cloudwatch = (
+        State(active_execution="self"),
+        FailingWriter([query("q", 20)]),
+        CloudWatch(),
+    )
+
+    def invoke():
+        if step == "guard":
+            return run_guard(state=state, writer=writer)
+        return cycle.mark_success(
+            success_event(True),
+            config=CONFIG,
+            athena=writer,
+            state=state,
+            cloudwatch=cloudwatch,
+            now=lambda: NOW,
+        )
+
+    with pytest.raises(TimeoutError, match="INSERT outcome unknown"):
+        invoke()
+    with pytest.raises(RuntimeError, match="audit incomplete"):
+        invoke()
+    assert writer.attempts == 1 and len(writer.logs) == int(committed)
+    assert "audit failed or completion uncertain" in caplog.text
+    assert "INSERT will not be repeated" in caplog.text
+    assert not cloudwatch.calls
+    assert state.item["active_execution"] == "self"
+
+
+def test_metric_failure_retries_without_repeating_audit():
+    state, writer, cloudwatch = State(active_execution="self"), Writer(), CloudWatch()
+    failing = SimpleNamespace(
+        put_metric_data=lambda **kwargs: (_ for _ in ()).throw(TimeoutError())
+    )
+    with pytest.raises(TimeoutError):
+        cycle.mark_success(
+            success_event(True),
+            config=CONFIG,
+            athena=writer,
+            state=state,
+            cloudwatch=failing,
+            now=lambda: NOW,
+        )
+    assert state.item["active_execution"] == "self"
+    cycle.mark_success(
+        success_event(True),
+        config=CONFIG,
+        athena=writer,
+        state=state,
+        cloudwatch=cloudwatch,
+        now=lambda: NOW + timedelta(seconds=60),
+    )
+    assert len(writer.logs) == len(cloudwatch.calls) == 1
+    assert cloudwatch.calls[0]["MetricData"][0]["Timestamp"] == NOW
+    assert "active_execution" not in state.item
+
+
+def test_success_handler_wires_cloudwatch_and_namespace(monkeypatch):
+    clients = {}
+
+    def client(service, *, config):
+        clients[service] = SimpleNamespace(config=config)
+        return clients[service]
+
+    monkeypatch.setitem(sys.modules, "botocore.config", SimpleNamespace(Config=SimpleNamespace))
+    monkeypatch.setitem(
+        sys.modules,
+        "boto3",
+        SimpleNamespace(
+            client=client,
+            resource=lambda *args, **kwargs: SimpleNamespace(Table=lambda name: State()),
+        ),
+    )
+    for name in ["STATE_MACHINE_ARN", "WORKGROUP", "RUN_LOG_TABLE", "STATE_TABLE"]:
+        monkeypatch.setenv(name, "offline")
+    monkeypatch.setenv("METRIC_NAMESPACE", CONFIG.metric_namespace)
+    monkeypatch.setattr(cycle, "mark_success", lambda event, **kwargs: kwargs)
+    args = cycle.lambda_handler(
+        success_event(True) | {"step": "mark_success"},
+        SimpleNamespace(get_remaining_time_in_millis=lambda: 300000),
+    )
+    assert args["cloudwatch"] is clients["cloudwatch"]
+    assert args["config"].metric_namespace == CONFIG.metric_namespace
 
 
 @pytest.mark.parametrize("lookback", [None, "3600"])
@@ -635,7 +881,13 @@ def test_guard_handler_uses_adaptive_athena_retries_and_lookback(monkeypatch, lo
             resource=lambda *args, **kwargs: SimpleNamespace(Table=lambda name: State()),
         ),
     )
-    for name in ["STATE_MACHINE_ARN", "WORKGROUP", "RUN_LOG_TABLE", "STATE_TABLE"]:
+    for name in [
+        "STATE_MACHINE_ARN",
+        "WORKGROUP",
+        "RUN_LOG_TABLE",
+        "STATE_TABLE",
+        "METRIC_NAMESPACE",
+    ]:
         monkeypatch.setenv(name, "offline")
     if lookback is None:
         monkeypatch.delenv("FENCE_LOOKBACK_SECONDS", raising=False)
@@ -649,6 +901,7 @@ def test_guard_handler_uses_adaptive_athena_retries_and_lookback(monkeypatch, lo
     assert clients["athena"].retries == {"total_max_attempts": 10, "mode": "adaptive"}
     assert clients["athena"].connect_timeout == 2 and clients["athena"].read_timeout == 5
     assert clients["stepfunctions"].retries == {"total_max_attempts": 2, "mode": "standard"}
+    assert "cloudwatch" not in clients
 
 
 def test_shared_athena_completion_only_does_not_read_results():

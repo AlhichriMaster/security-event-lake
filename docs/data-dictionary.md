@@ -389,6 +389,9 @@ The admission claim instead uses compare-and-swap and owner-only removal.
 | Attribute | Meaning |
 | --- | --- |
 | `last_started_at` | Slot admitted by Guard after execution and writer checks. Busy exits leave it untouched. |
+| `last_started_by` | Execution ARN recorded atomically with `last_started_at`; identifies a retry of the same admission. |
+| `previous_succeeded` | Prior-cycle success decision recorded with the admission, preserved on retries. |
+| `guard_result` | Admitted Guard result, including the original full-evaluation timestamp and fenced count, returned unchanged for the same ARN and slot. |
 | `last_success_at` | Slot that reached MarkSuccess after Notify. |
 | `last_success_staged_at` | Successful merge's `window_end`, exactly its `_staged_at` for the normal window used by the cycle. This is the merge invocation timestamp, not the scheduled slot. |
 | `last_full_eval_at` | Slot that completed the detection branch, including its current Pass placeholders. A skipped branch leaves this unchanged. |
@@ -430,6 +433,10 @@ exits busy. Unverified cancellation fails the task rather than admitting Merge.
 Busy exits reach `Busy` (Succeed). Guard consistently reads the markers before
 advancing `last_started_at`; the previous cycle succeeded if no start exists or
 `last_success_at >= last_started_at`.
+Guard records that decision, its result and `last_started_by` atomically with
+the forward-only start marker. Re-entry by the same ARN and slot returns the
+stored result without repeating the execution or query checks. Busy and fence
+audits use the execution-specific receipts described below to prevent duplicates.
 
 Detection is skipped only when merge inserted zero rows, the previous cycle
 succeeded, and the last full evaluation is between zero and strictly less than
@@ -437,6 +444,10 @@ one hour before the slot. The detection branch contains Detect, Reconcile,
 AssignAlerts and Project placeholders. Both branches evaluate Maintain: minute
 `00` runs Maintain even when detection was skipped. Both then pass through Notify
 and MarkSuccess. These placeholders do not yet perform detection or notifications.
+Merge alone retries `Lambda.TooManyRequestsException` with a 10-second initial
+interval, 1.5 backoff and eight attempts (about 493 seconds total backoff), enough
+to outlast one 300-second manual merge invocation. Other retry errors and merge
+function-error handling are unchanged.
 
 No `run_log` columns are added. The existing `step` column records whether cycle
 detection ran or was skipped; successful cycle rows keep `error` null:
@@ -450,9 +461,38 @@ detection ran or was skipped; successful cycle rows keep `error` null:
   duration from execution start to MarkSuccess (excluding its audit INSERT).
 
 Cycle-duration consumers select `step IN ('cycle','cycle_detection_skipped')`.
-The execution ARN is the run ID for these rows. Success markers advance before
-the cycle audit INSERT, then MarkSuccess releases its admission claim. Merge's own audit
-and marker behavior is unchanged. Scheduled names are `slot-YYYYMMDDTHHMMZ`;
+The execution ARN is the run ID for these rows. Audits are attempted at most once
+per execution and step. In the existing state table, `PK=STATE` and
+`SK=AUDIT#<execution ARN>#<step>` hold `audit_reserved`, `guard_result` (null for
+cycle rows), and `completed_at`. These receipts are retained; they use the existing
+STATE-only IAM boundary. Separate sort keys keep concurrent busy exits from
+overwriting each other's receipts.
+
+Ordering is deliberate: success markers advance, a conditional update reserves
+the audit, the INSERT completes, and a second update records `completed_at`.
+A completed receipt suppresses another INSERT. An INSERT failure, or failure to
+record its completion, logs the execution and step and raises. A retry finding
+only a reservation also logs and fails; it never silently claims audit success
+or risks a duplicate row. A crash between reservation and INSERT can therefore
+leave a missing row requiring inspection of `run_log` before recovery. Guard's
+busy and fence audits follow the same reservation protocol; ordinary admission
+does not create an audit receipt.
+
+After markers and audit completion, MarkSuccess publishes `CycleSucceeded=1`
+(unit Count, no dimensions) in `SecurityEventLake/<prefix>-<env>`, then releases
+its admission claim. Metric publication errors propagate. A retry may republish
+the metric, always using the receipt's original completion timestamp so retries
+cannot move the heartbeat forward. The metric indicates success presence, not
+an exact execution count. Only MarkSuccess emits it; Busy does not.
+The schedule-gated no-success alarm watches its Sum over 1200 seconds, threshold
+less than one, with missing data breaching and the ops SNS action. This is the
+host-approved F1/A5 deviation from `AWS/States ExecutionsSucceeded`, which counted
+Busy exits and could hide a stalled cycle. `cloudwatch:PutMetricData` is restricted
+to this namespace using the
+[`cloudwatch:namespace` condition](https://docs.aws.amazon.com/service-authorization/latest/reference/list_cloudwatch.html).
+
+Merge's own audit and marker behavior is unchanged.
+Scheduled names are `slot-YYYYMMDDTHHMMZ`;
 manual names are `manual-YYYYMMDDTHHMMSSZ`. Duplicate names cannot start another
 execution within Step Functions' name-retention window. `ExecutionAlreadyExists`
 returns `{"started":false,"reason":"duplicate"}`; identical input for a still

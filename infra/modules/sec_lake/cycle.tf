@@ -1,5 +1,6 @@
 locals {
-  cycle_name = "${var.name_prefix}-${var.env}-cycle"
+  cycle_metric_namespace = "SecurityEventLake/${var.name_prefix}-${var.env}"
+  cycle_name             = "${var.name_prefix}-${var.env}-cycle"
   # Construct the ARN to avoid a Lambda environment / state-machine dependency cycle.
   cycle_arn = "arn:aws:states:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:stateMachine:${local.cycle_name}"
 }
@@ -38,6 +39,7 @@ resource "aws_iam_role_policy" "cycle" {
   name  = local.cycle_name
   role  = aws_iam_role.cycle[0].id
   policy = templatefile("${path.module}/policies/cycle.json.tftpl", {
+    metric_namespace  = local.cycle_metric_namespace
     state_machine_arn = local.cycle_arn
     execution_arn     = "arn:aws:states:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:execution:${local.cycle_name}:*"
     workgroup_arn     = "arn:aws:athena:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:workgroup/${var.writer_workgroup}"
@@ -93,6 +95,7 @@ resource "aws_lambda_function" "cycle" {
       STATE_TABLE            = aws_dynamodb_table.state[0].name
       ORPHAN_AGE_SECONDS     = tostring(aws_lambda_function.merge[0].timeout + 60)
       FENCE_LOOKBACK_SECONDS = "7200"
+      METRIC_NAMESPACE       = local.cycle_metric_namespace
     }
   }
   depends_on = [aws_iam_role_policy.cycle, aws_cloudwatch_log_group.cycle]
@@ -222,18 +225,15 @@ resource "aws_cloudwatch_event_target" "cycle_failed" {
 resource "aws_cloudwatch_metric_alarm" "cycle_no_success" {
   count               = var.enable_merge && var.cycle_schedule_enabled ? 1 : 0
   alarm_name          = "${local.cycle_name}-no-success"
-  alarm_description   = "No successful cycle execution in twenty minutes."
-  namespace           = "AWS/States"
-  metric_name         = "ExecutionsSucceeded"
+  alarm_description   = "No completed MarkSuccess in twenty minutes; busy exits do not count."
+  namespace           = local.cycle_metric_namespace
+  metric_name         = "CycleSucceeded"
   statistic           = "Sum"
   period              = 1200
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
-  dimensions = {
-    StateMachineArn = aws_sfn_state_machine.cycle[0].arn
-  }
-  alarm_actions = [aws_sns_topic.ops.arn]
-  depends_on    = [aws_sns_topic_policy.ops]
+  alarm_actions       = [aws_sns_topic.ops.arn]
+  depends_on          = [aws_sns_topic_policy.ops]
 }
