@@ -268,10 +268,11 @@ and HiveIgnoreKeyTextOutputFormat. Rejects use gzip; receipts are uncompressed.
 No crawler, partition registration, Glue calls from Lambda, or IAM expansion is
 needed for this catalog.
 
-The live and replay roots use sec_lake and expose landing_database_name. Replay
-now wires the existing platform/sec_lake modules and exposes data_origin;
-its default remains live until replay configuration sets capture, synthetic or
-import. No synthetic data is sent to live. The frozen normaliser IAM policy
+Only the security-live root uses sec_lake so far, and it exposes
+landing_database_name. The module's data_origin variable defaults to live and
+accepts live, capture, synthetic or import. Wiring and deploying the replay
+root, which will set its own data_origin, is issue #22. No synthetic data is
+sent to live. The frozen normaliser IAM policy
 still reads only cloudtrail/*: D5 must add guardduty/* read scope alongside the
 GuardDuty export and EventBridge configuration before live GuardDuty processing.
 Those D5 resources are not part of this issue.
