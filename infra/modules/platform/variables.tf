@@ -36,6 +36,17 @@ variable "reader_scan_limit_bytes" {
   }
 }
 
+variable "ci_scan_limit_bytes" {
+  description = "Per-query scan limit for the CI workgroup (rule fixture tables only)."
+  type        = number
+  default     = 104857600 # 100 MiB
+
+  validation {
+    condition     = var.ci_scan_limit_bytes >= 10485760
+    error_message = "Athena's minimum per-query limit is 10 MB."
+  }
+}
+
 variable "athena_results_retention_days" {
   description = "Days to keep Athena query result files."
   type        = number

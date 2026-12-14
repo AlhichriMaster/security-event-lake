@@ -48,7 +48,8 @@ def test_triggers_matrix_and_job_permissions():
         "github.event.pull_request.head.repo.full_name == github.repository)\n" in jobs
     )
     for path in (ROOT / ".github/workflows").glob("*.yml"):
-        if path.name != "terraform-plan.yml":
+        # rules-athena.yml has its own contract (tests/test_rules_athena.py).
+        if path.name not in {"terraform-plan.yml", "rules-athena.yml"}:
             assert "id-token:" not in path.read_text()
 
 

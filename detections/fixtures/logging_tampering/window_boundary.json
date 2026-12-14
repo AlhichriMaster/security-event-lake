@@ -1,0 +1,167 @@
+{
+  "description": "Synthetic logging_tampering_window_boundary: attempts at anchor_start and anchor_end are emitted; one second before anchor_start and one after anchor_end are not.",
+  "cycles": [
+    {
+      "slot": "2026-12-11T00:00:00Z",
+      "staged_at": "2026-12-10T23:59:30Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-09T23:59:59Z",
+          "eventSource": "cloudtrail.amazonaws.com",
+          "eventName": "StopLogging",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000030",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-10T00:00:00Z",
+          "eventSource": "cloudtrail.amazonaws.com",
+          "eventName": "StopLogging",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000031",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-11T00:00:00Z",
+          "eventSource": "cloudtrail.amazonaws.com",
+          "eventName": "StopLogging",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000032",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-11T00:00:01Z",
+          "eventSource": "cloudtrail.amazonaws.com",
+          "eventName": "StopLogging",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000033",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000031",
+        "anchor_time": "2026-12-10T00:00:00.000000Z",
+        "severity": "critical",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:role/example-admin"
+        }
+      },
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000032",
+        "anchor_time": "2026-12-11T00:00:00.000000Z",
+        "severity": "critical",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:role/example-admin"
+        }
+      }
+    ]
+  ]
+}

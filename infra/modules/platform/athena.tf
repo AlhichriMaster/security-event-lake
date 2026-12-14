@@ -1,10 +1,12 @@
 locals {
   # Writer: the only workgroup that may change Iceberg tables; the cycle's Guard
   # step fences orphaned queries in it (docs/plan.md 6.4). Reader: dashboards
-  # and ad-hoc queries.
+  # and ad-hoc queries. CI: the rule truth harness (tools/rules_athena.py) on
+  # throwaway ci_* databases; never fenced by Guard, never touches the lake.
   workgroups = {
     writer = var.writer_scan_limit_bytes
     reader = var.reader_scan_limit_bytes
+    ci     = var.ci_scan_limit_bytes
   }
 }
 

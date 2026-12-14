@@ -18,6 +18,7 @@ output "platform" {
     run_log_table    = module.platform.run_log_table
     writer_workgroup = module.platform.writer_workgroup
     reader_workgroup = module.platform.reader_workgroup
+    ci_workgroup     = module.platform.ci_workgroup
   }
 }
 
@@ -69,6 +70,11 @@ output "raw_cloudtrail_rule_name" {
 output "ci_plan_role_arn" {
   description = "GitHub OIDC role ARN for read-only Terraform plans."
   value       = aws_iam_role.ci_plan.arn
+}
+
+output "ci_rules_role_arn" {
+  description = "Role GitHub Actions assumes to run the rule fixtures on Athena."
+  value       = aws_iam_role.ci_rules.arn
 }
 
 output "landing_database_name" {

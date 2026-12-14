@@ -1,0 +1,182 @@
+"""Shared rule-fixture harness (docs/plan.md 8.1, 8.2).
+
+A fixture case is `detections/fixtures/<rule_id>/<case>.json`: raw CloudTrail
+records per cycle, mapped by the real normaliser and staged with the merge's
+semantics (first delivery of an event_uid wins), then evaluated by an engine:
+DuckDB here (tests/test_rules.py), real Athena in tools/rules_athena.py. Every
+result row passes through detect.occurrence(), exactly as Reconcile reads it,
+and the produced occurrences must equal the case's `expect` for that cycle.
+"""
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import yaml
+
+from ingestion.normaliser import handler
+from pipeline import detect
+
+ROOT = Path(__file__).resolve().parents[1]
+DETECTIONS = ROOT / "detections"
+SCHEMAS = json.loads((ROOT / "ingestion/normaliser/schemas.json").read_text())
+STAGED = {
+    name: [*columns, {"name": "_staged_at", "type": "timestamp"}]
+    for name, columns in SCHEMAS.items()
+}
+CONFIG = detect.Config(workgroup="fixtures", staged_db="staged", ops_topic_arn="fixtures")
+CASES = (
+    "fires",
+    "quiet",
+    "threshold_minus_1",
+    "threshold_exact",
+    "threshold_plus_1",
+    "window_boundary",
+    "late_arrival",
+    "retraction",
+)
+CASE_KEYS = {"description", "cycles", "expect"}
+NOT_APPLICABLE_KEYS = {"description", "not_applicable"}
+CYCLE_KEYS = {"slot", "staged_at", "records", "records_from", "event_names"}
+EXPECT_KEYS = {"occurrence_key", "anchor_time", "severity", "event_count", "dedup"}
+
+
+class FixtureError(ValueError):
+    pass
+
+
+def load_rules(directory=DETECTIONS):
+    """The Python equivalent of detect.tf's Terraform rules.json expression."""
+    rules = {}
+    for path in sorted((directory / "rules").glob("*.yaml")):
+        rule = yaml.safe_load(path.read_text())
+        rules[rule["id"]] = rule | {"sql_text": (directory / rule["sql"]).read_text()}
+    return rules
+
+
+def load_case(path):
+    case = json.loads(Path(path).read_text())
+    if "not_applicable" in case:
+        if set(case) != NOT_APPLICABLE_KEYS or case["not_applicable"] is not True:
+            raise FixtureError(f"{path}: a not-applicable case has only {NOT_APPLICABLE_KEYS}")
+        return case
+    if set(case) != CASE_KEYS:
+        raise FixtureError(f"{path}: keys must be exactly {sorted(CASE_KEYS)}")
+    if len(case["expect"]) != len(case["cycles"]):
+        raise FixtureError(f"{path}: one expect list per cycle")
+    for cycle in case["cycles"]:
+        if not set(cycle) <= CYCLE_KEYS or not {"slot", "staged_at"} <= set(cycle):
+            raise FixtureError(f"{path}: unknown or missing cycle keys")
+        if ("records" in cycle) == ("records_from" in cycle):
+            raise FixtureError(f"{path}: give exactly one of records and records_from")
+    for expected in case["expect"]:
+        for entry in expected:
+            if set(entry) != EXPECT_KEYS:
+                raise FixtureError(f"{path}: expect entries have exactly {sorted(EXPECT_KEYS)}")
+    return case
+
+
+def case_paths(rule_id):
+    return {path.stem: path for path in sorted((DETECTIONS / "fixtures" / rule_id).glob("*.json"))}
+
+
+def utc(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(UTC)
+
+
+def cycle_records(cycle):
+    if "records" in cycle:
+        return cycle["records"]
+    records = json.loads((ROOT / cycle["records_from"]).read_text())
+    names = cycle.get("event_names")
+    return [record for record in records if names is None or record["eventName"] in names]
+
+
+class Staged:
+    """Staged tables after merges: keyed by natural key, first delivery wins."""
+
+    def __init__(self):
+        self.tables = {name: {} for name in STAGED}
+
+    def stage(self, records, staged_at):
+        for record in records:
+            mapped, reason = handler.cloudtrail_row(record)
+            if mapped is None:
+                raise FixtureError(f"fixture record rejected by the normaliser: {reason}")
+            name, row = mapped
+            # As handler.process_batch: the canonical record hash, which also
+            # stands in for a missing eventID.
+            record_hash = hashlib.sha256(handler.canonical(record).encode("utf-8")).hexdigest()
+            row["event_uid"] = row["event_uid"] or record_hash
+            if row["event_uid"] in self.tables[name]:
+                continue  # MERGE ... WHEN NOT MATCHED THEN INSERT
+            full = {column["name"]: row.get(column["name"]) for column in STAGED[name]}
+            full.update(
+                _source_file="fixture",
+                _record_hash=record_hash,
+                _run_id="fixture",
+                _ingested_at=utc(staged_at),
+                data_origin="fixture",
+                _staged_at=utc(staged_at),
+            )
+            self.tables[name][row["event_uid"]] = full
+
+
+def produced(rule, slot, header, rows):
+    """Result rows read as Reconcile reads them, reduced to the expect shape."""
+    # As detect.reconcile_rule: the header is checked even when no row comes back.
+    if header != detect.expected_columns(rule):
+        raise detect.DetectionError(f"{rule['id']}: result columns do not match the contract")
+    anchor_start, anchor_end = detect.horizon(slot, CONFIG)
+    found = []
+    for row in rows:
+        item = detect.occurrence(rule, header, row, anchor_start, anchor_end)
+        found.append(
+            {
+                "occurrence_key": item["occurrence_key"],
+                "anchor_time": item["anchor_time"],
+                "severity": item["severity"],
+                "event_count": item["event_count"],
+                "dedup": item["dedup_values"],
+            }
+        )
+    keys = [entry["occurrence_key"] for entry in found]
+    if len(keys) != len(set(keys)):
+        raise detect.DetectionError(f"{rule['id']}: duplicate occurrence_key")
+    return sorted(found, key=lambda entry: entry["occurrence_key"])
+
+
+def run_case(rule, case, engine):
+    """[(cycle index, produced, expected)] for every cycle of a case.
+
+    `engine(rule, slot, staged)` returns (header, rows) with Athena-style string
+    cells, as detect.result_rows does.
+    """
+    staged, results = Staged(), []
+    for index, (cycle, expected) in enumerate(zip(case["cycles"], case["expect"], strict=True)):
+        staged.stage(cycle_records(cycle), cycle["staged_at"])
+        for entry in expected:
+            dedup = entry["dedup"]
+            if not isinstance(dedup, dict) or list(dedup) != rule["dedup_fields"]:
+                raise FixtureError(f"{rule['id']}: dedup maps the rule's dedup_fields in order")
+        header, rows = engine(rule, cycle["slot"], staged)
+        results.append(
+            (
+                index,
+                produced(rule, cycle["slot"], header, rows),
+                sorted(expected, key=lambda entry: entry["occurrence_key"]),
+            )
+        )
+    return results
+
+
+def cell(value):
+    """A value as Athena's GetQueryResults returns it: text, or None for NULL."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S.%f")
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)

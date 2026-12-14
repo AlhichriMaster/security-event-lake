@@ -603,6 +603,16 @@ retracted and new ones created. Occurrences of a rule deleted from the repo, and
 anchors older than the horizon, are left untouched. A conditional-write conflict
 fails the step; the next cycle repeats it.
 
+### Rules shipped (#21)
+
+| Rule | Occurrence | Severity | Dedup |
+| --- | --- | --- | --- |
+| `logging_tampering` v1 | One per matching CloudTrail event: `occurrence_key` = the event's `event_uid`, `anchor_time` = its `event_time`, evidence `[event_uid]`, `event_count` 1, `geo_version` NULL | `critical`: successful `StopLogging`, `DeleteTrail`, `DeleteDetector`; `high`: otherwise | `account_id`, `principal_key`; suppression 1 h |
+
+The matched operations and the critical subset are the rule's `params.events` and
+`params.critical` (`event_source:event_name`); see
+[detections/README.md](../detections/README.md#rules).
+
 ## Alerts and notifications (#19)
 
 `pipeline/alerts.py` runs as the cycle's AssignAlerts and Notify tasks (Lambda

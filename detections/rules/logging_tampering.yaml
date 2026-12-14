@@ -1,0 +1,25 @@
+# Logging tampering (docs/plan.md 7.4): an attempt to stop, delete or narrow
+# CloudTrail, or to delete a GuardDuty detector. Denied attempts count too.
+id: logging_tampering
+version: 1
+severity: high              # successful StopLogging, DeleteTrail, DeleteDetector: critical
+attack: [T1562.008]
+sql: sql/logging_tampering.sql
+lookback: 0m                # one event is the whole condition
+lookahead: 0m
+suppression: 1h
+dedup_fields: [account_id, principal_key]
+requires_baseline: false
+params:
+  # "<eventSource>:<eventName>" pairs; the event name alone is not enough.
+  events:
+    - "cloudtrail.amazonaws.com:StopLogging"
+    - "cloudtrail.amazonaws.com:DeleteTrail"
+    - "cloudtrail.amazonaws.com:UpdateTrail"
+    - "cloudtrail.amazonaws.com:PutEventSelectors"
+    - "guardduty.amazonaws.com:DeleteDetector"
+  # Pairs that are critical when they succeed (no error code).
+  critical:
+    - "cloudtrail.amazonaws.com:StopLogging"
+    - "cloudtrail.amazonaws.com:DeleteTrail"
+    - "guardduty.amazonaws.com:DeleteDetector"

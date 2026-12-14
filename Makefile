@@ -14,6 +14,7 @@ help:
 	@echo "make alert-close ENV=security-live ID=… REASON=fp|<word>  close an alert"
 	@echo "make alert-ack ENV=security-live ID=…  acknowledge an alert"
 	@echo "make project-requeue ENV=security-live [KIND=alerts|detections]  re-project items"
+	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -87,3 +88,9 @@ project-requeue: export ENV := $(ENV)
 project-requeue: export KIND := $(KIND)
 project-requeue:
 	@uv run --no-sync python -m tools.project
+
+# Every rule's fixture cases on real Athena, in a throwaway ci_* database
+# (docs/plan.md 8.1 "Rules (truth)"). Needs security-account credentials.
+.PHONY: rules-athena
+rules-athena:
+	@uv run --no-sync python -m tools.rules_athena

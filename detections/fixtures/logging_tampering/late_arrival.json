@@ -1,0 +1,100 @@
+{
+  "description": "Synthetic logging_tampering_late_arrival: a denied StopLogging at t is staged only in the next cycle, while t is still inside the horizon.",
+  "cycles": [
+    {
+      "slot": "2026-12-10T22:35:00Z",
+      "staged_at": "2026-12-10T22:32:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-10T22:29:00Z",
+          "eventSource": "cloudtrail.amazonaws.com",
+          "eventName": "GetTrailStatus",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000040",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    },
+    {
+      "slot": "2026-12-10T22:40:00Z",
+      "staged_at": "2026-12-10T22:37:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-10T22:30:00Z",
+          "eventSource": "cloudtrail.amazonaws.com",
+          "eventName": "StopLogging",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000041",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorCode": "AccessDenied",
+          "errorMessage": "fixture: not authorized"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [],
+    [
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000041",
+        "anchor_time": "2026-12-10T22:30:00.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:role/example-admin"
+        }
+      }
+    ]
+  ]
+}

@@ -145,7 +145,7 @@ def test_role_bindings_and_defaults(tmp_path, stack):
     assert set(policies) == (
         {"ci_plan_deny_object_reads", "protect_identity"}
         if stack == "sandbox"
-        else {"ci_plan_deny_object_reads"}
+        else {"ci_plan_deny_object_reads", "ci_rules"}
     )
     deny = policies["ci_plan_deny_object_reads"]
     assert re.search(r'^\s*name\s*=\s*"deny-object-reads"$', deny, re.M)
@@ -228,3 +228,99 @@ def test_bad_github_id_rejected(tmp_path, stack, variable, value):
     result = console(tmp_path, stack, f"var.{variable}", {variable: value})
     assert "Invalid value for variable" in result.stderr
     assert f"{variable} must contain only digits." in result.stderr
+
+
+RULES_BINDINGS = {
+    "aws_iam_openid_connect_provider.github.arn": PROVIDER_ARN,
+    "module.platform.ci_workgroup": "sec-live-ci",
+    "module.platform.platform_bucket": "sec-live-platform-example",
+    "module.platform.kms_key_arn": "arn:aws:kms:us-east-1:111111111111:key/offline-test",
+}
+RULES_GOLDEN = ROOT / "tests/golden/ci_rules/policy.json"
+
+
+def rendered_rules_role(tmp_path):
+    hcl = (module("security-live") / "ci.tf").read_text()
+    expressions = {}
+    for kind, name, attribute in [
+        ('resource "aws_iam_role"', "ci_rules", "assume_role_policy"),
+        ('resource "aws_iam_role_policy"', "ci_rules", "policy"),
+    ]:
+        body = blocks(hcl, kind)[name]
+        binding = re.search(rf"\b{attribute}\s*=\s*(templatefile\(.*?\n  }}\))", body, re.S)
+        assert binding, "CI policies must use readable template files"
+        expression = binding[1].replace("${path.module}", str(module("security-live")))
+        for reference, value in RULES_BINDINGS.items():
+            expression = expression.replace(reference, json.dumps(value))
+        expressions[attribute] = f"jsondecode({expression})"
+    expression = "jsonencode({" + ",".join(f"{k}={v}" for k, v in expressions.items()) + "})"
+    result = console(tmp_path, "security-live", expression)
+    assert result.returncode == 0, result.stderr
+    assert not result.stderr
+    return json.loads(json.loads(result.stdout))
+
+
+def test_rules_role_trusts_github_like_the_plan_role(tmp_path):
+    hcl = (module("security-live") / "ci.tf").read_text()
+    roles = blocks(hcl, 'resource "aws_iam_role"')
+    trust = re.compile(r"assume_role_policy = templatefile\(.*?\n  }\)", re.S)
+    assert trust.search(roles["ci_rules"])[0] == trust.search(roles["ci_plan"])[0]
+    assert re.search(r"^\s*name\s*=\s*var.ci_rules_role_name$", roles["ci_rules"], re.M)
+    assert "managed_policy_arns" not in roles["ci_rules"]
+    attachments = blocks(hcl, 'resource "aws_iam_role_policy_attachment"')
+    assert all("aws_iam_role.ci_rules" not in body for body in attachments.values())
+    result = console(tmp_path, "security-live", "var.ci_rules_role_name")
+    assert json.loads(result.stdout) == "sec-ci-rules-security"
+    output = blocks(hcl + (module("security-live") / "outputs.tf").read_text(), "output")
+    assert re.search(r"value\s*=\s*aws_iam_role.ci_rules.arn", output["ci_rules_role_arn"])
+
+
+def test_rules_role_policy_is_frozen_and_scoped_to_ci(tmp_path):
+    policy = rendered_rules_role(tmp_path)["policy"]
+    assert policy == json.loads(RULES_GOLDEN.read_text())
+    statements = {row["Sid"]: row for row in policy["Statement"]}
+    assert all(row["Effect"] == "Allow" for row in policy["Statement"])
+    resources = [
+        resource
+        for row in policy["Statement"]
+        for resource in (
+            row["Resource"] if isinstance(row["Resource"], list) else [row["Resource"]]
+        )
+    ]
+    # Never the lake: no live databases, writer workgroup, raw data or wildcards.
+    assert "*" not in resources
+    assert not any("sec_live" in resource or "writer" in resource for resource in resources)
+    assert statements["CiQueries"]["Resource"] == (
+        "arn:aws:athena:us-east-1:111111111111:workgroup/sec-live-ci"
+    )
+    glue = "arn:aws:glue:us-east-1:111111111111"
+    assert statements["CiCatalog"]["Resource"] == [
+        f"{glue}:catalog",
+        f"{glue}:database/ci_*",
+        f"{glue}:table/ci_*/*",
+    ]
+    bucket = "arn:aws:s3:::sec-live-platform-example"
+    assert statements["CiObjects"]["Resource"] == [
+        f"{bucket}/warehouse/ci_*",
+        f"{bucket}/athena-results/ci/*",
+    ]
+    assert statements["CiList"]["Condition"] == {
+        "StringLike": {"s3:prefix": ["warehouse/ci_*", "athena-results/ci/*"]}
+    }
+    actions = {
+        action
+        for row in policy["Statement"]
+        for action in (row["Action"] if isinstance(row["Action"], list) else [row["Action"]])
+    }
+    assert not any(action.endswith(":*") for action in actions)
+    # GetTables (DROP DATABASE checks the tables) is scoped to ci_* above;
+    # listing every database or bucket is not needed.
+    assert "glue:GetTables" in statements["CiCatalog"]["Action"]
+    assert not {"glue:GetDatabases", "s3:ListAllMyBuckets"} & actions
+
+
+def test_ci_workgroup_is_separate_from_the_writer():
+    athena = (ROOT / "infra/modules/platform/athena.tf").read_text()
+    assert re.search(r"^\s*ci\s*=\s*var.ci_scan_limit_bytes$", athena, re.M)
+    outputs = (ROOT / "infra/modules/platform/outputs.tf").read_text()
+    assert 'aws_athena_workgroup.this["ci"].name' in outputs
