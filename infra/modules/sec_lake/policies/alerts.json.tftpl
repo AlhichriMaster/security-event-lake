@@ -8,8 +8,13 @@
     },
     {
       "Sid": "Alerts", "Effect": "Allow",
-      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"], "Resource": "${state_table_arn}",
+      "Action": ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem"], "Resource": "${state_table_arn}",
       "Condition": {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": ["ALERT#*"]}, "Null": {"dynamodb:LeadingKeys": "false"}}
+    },
+    {
+      "Sid": "OpenAlertRegistry", "Effect": "Allow",
+      "Action": ["dynamodb:Query", "dynamodb:PutItem", "dynamodb:DeleteItem"], "Resource": "${state_table_arn}",
+      "Condition": {"ForAllValues:StringLike": {"dynamodb:LeadingKeys": ["DEDUP#*"]}, "Null": {"dynamodb:LeadingKeys": "false"}}
     },
     {
       "Sid": "StateMarkers", "Effect": "Allow",
@@ -19,7 +24,7 @@
     {
       "Sid": "AlertIndexes", "Effect": "Allow",
       "Action": "dynamodb:Query",
-      "Resource": ["${state_table_arn}/index/assign_pending", "${state_table_arn}/index/open_by_dedup", "${state_table_arn}/index/by_alert", "${state_table_arn}/index/notify_pending"]
+      "Resource": ["${state_table_arn}/index/assign_pending", "${state_table_arn}/index/notify_pending"]
     },
     {
       "Sid": "LakeKey", "Effect": "Allow",

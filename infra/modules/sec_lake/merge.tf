@@ -75,10 +75,11 @@ resource "aws_dynamodb_table" "state" {
     name = "SK"
     type = "S"
   }
-  # Alert indexes (#19, docs/plan.md 7.3): all sparse and KEYS_ONLY. Index reads
-  # are eventually consistent, so the alerts Lambda re-reads every item it finds.
+  # Alert work queues (#19, docs/plan.md 7.3): sparse and KEYS_ONLY. Index reads
+  # are eventually consistent, so they only find work: alert membership and the
+  # open-alert registry are base-table items, read consistently.
   dynamic "attribute" {
-    for_each = ["assign_pending", "open_dedup_key", "last_seen", "alert_id", "notify_pending", "notify_since"]
+    for_each = ["assign_pending", "notify_pending", "notify_since"]
     content {
       name = attribute.value
       type = "S"
@@ -88,30 +89,6 @@ resource "aws_dynamodb_table" "state" {
     name = "assign_pending"
     key_schema {
       attribute_name = "assign_pending"
-      key_type       = "HASH"
-    }
-    key_schema {
-      attribute_name = "SK"
-      key_type       = "RANGE"
-    }
-    projection_type = "KEYS_ONLY"
-  }
-  global_secondary_index {
-    name = "open_by_dedup"
-    key_schema {
-      attribute_name = "open_dedup_key"
-      key_type       = "HASH"
-    }
-    key_schema {
-      attribute_name = "last_seen"
-      key_type       = "RANGE"
-    }
-    projection_type = "KEYS_ONLY"
-  }
-  global_secondary_index {
-    name = "by_alert"
-    key_schema {
-      attribute_name = "alert_id"
       key_type       = "HASH"
     }
     key_schema {

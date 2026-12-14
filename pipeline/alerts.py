@@ -76,7 +76,6 @@ def new_alert(occurrence):
         "dedup_key": occurrence["dedup_key"],
         "dedup_values": occurrence["dedup_values"],
         "status": "open",
-        "open_dedup_key": occurrence["dedup_key"],
         "first_seen": occurrence["anchor_time"],
         "last_seen": occurrence["anchor_time"],
     }
@@ -133,10 +132,6 @@ def recompute(alert, occurrences, now):
         new["event_count"] = 0
         if new["status"] in OPEN:
             new["status"] = "withdrawn"
-    if new["status"] in OPEN:
-        new["open_dedup_key"] = new["dedup_key"]
-    else:
-        new.pop("open_dedup_key", None)
     due = (
         bool(active)
         and new["status"] in OPEN
@@ -168,15 +163,16 @@ def read(state, key):
     return plain(item) if item is not None else None
 
 
-def index_keys(state, index, attribute, value, limit=None):
-    """Table keys from a KEYS_ONLY index. Index reads are eventually consistent,
-    so callers re-read every item before deciding anything."""
+def index_keys(state, index, value, limit=None):
+    """Table keys from a KEYS_ONLY work-queue index (assign_pending, notify_pending).
+    Index reads are eventually consistent: lag can delay an item by a cycle, never
+    lose it, and every item found is read again before anything is decided."""
     keys, start_key = [], None
     while True:
         query = {
             "IndexName": index,
             "KeyConditionExpression": "#k = :v",
-            "ExpressionAttributeNames": {"#k": attribute},
+            "ExpressionAttributeNames": {"#k": index},
             "ExpressionAttributeValues": {":v": value},
         }
         if start_key:
@@ -188,6 +184,46 @@ def index_keys(state, index, attribute, value, limit=None):
         start_key = page.get("LastEvaluatedKey")
         if not start_key:
             return keys
+
+
+def partition(state, pk, prefix):
+    """Every item of one base-table partition with an SK prefix, read consistently.
+    Membership and open-alert registries live here, never in an index, so recovery
+    after a crash always sees every committed assignment."""
+    items, start_key = [], None
+    while True:
+        query = {
+            "KeyConditionExpression": "PK = :pk AND begins_with(SK, :prefix)",
+            "ExpressionAttributeValues": {":pk": pk, ":prefix": prefix},
+            "ConsistentRead": True,
+        }
+        if start_key:
+            query["ExclusiveStartKey"] = start_key
+        page = state.query(**query)
+        items.extend(plain(item) for item in page.get("Items", []))
+        start_key = page.get("LastEvaluatedKey")
+        if not start_key:
+            return items
+
+
+def alert_key(alert_id):
+    return {"PK": f"ALERT#{alert_id}", "SK": "ALERT"}
+
+
+def member(alert_id, occurrence):
+    """An alert's membership record for one occurrence, in the alert's partition."""
+    return {
+        "PK": f"ALERT#{alert_id}",
+        "SK": f"MEMBER#{occurrence['PK']}#{occurrence['SK']}",
+        "occurrence_pk": occurrence["PK"],
+        "occurrence_sk": occurrence["SK"],
+    }
+
+
+def registry(alert):
+    """Present exactly while the alert is open or acknowledged: the consistent
+    list of alerts an occurrence with this dedup_key may join."""
+    return {"PK": f"DEDUP#{alert['dedup_key']}", "SK": f"OPEN#{alert['alert_id']}"}
 
 
 def update(item, sets=None, removes=(), condition="updated_at = :read", values=None):
@@ -227,59 +263,77 @@ def changes(old, new):
     return sets, removes
 
 
-def occurrences_of(state, alert_id, known):
-    """Every occurrence of an alert, consistently read. Index lag can only hide
-    occurrences assigned moments ago, and those are all in `known` (this batch)."""
-    keys = {
-        (key["PK"], key["SK"]): key
-        for key in index_keys(state, "by_alert", "alert_id", alert_id)
-        if key["SK"] != "ALERT"
-    }
-    for item in known:
-        if item.get("alert_id") == alert_id:
-            keys.setdefault((item["PK"], item["SK"]), item)
-    found = [read(state, key) for key in keys.values()]
-    return [item for item in found if item is not None and item.get("alert_id") == alert_id]
+def occurrences_of(state, alert_id):
+    """Every occurrence of an alert, from its membership records, read consistently."""
+    found = (
+        read(state, {"PK": record["occurrence_pk"], "SK": record["occurrence_sk"]})
+        for record in partition(state, f"ALERT#{alert_id}", "MEMBER#")
+    )
+    occurrences = [item for item in found if item is not None]
+    if any(item.get("alert_id") != alert_id for item in occurrences):
+        raise DetectionError(f"membership of alert {alert_id} disagrees with its occurrences")
+    return occurrences
+
+
+def open_alerts_for(state, dedup_key):
+    found = (
+        read(state, alert_key(record["SK"].removeprefix("OPEN#")))
+        for record in partition(state, f"DEDUP#{dedup_key}", "OPEN#")
+    )
+    alerts = [alert for alert in found if alert is not None]
+    if any(alert["status"] not in OPEN for alert in alerts):
+        raise DetectionError(f"open-alert registry of {dedup_key} disagrees with its alerts")
+    return alerts
+
+
+def pending_occurrences(state, rules, execution_arn, counts):
+    """Flagged occurrences of deployed rules, earliest anchor first, at most
+    ASSIGN_BATCH. Occurrences of a rule that is no longer deployed are parked
+    under assign_pending = parked#<rule_id> so they cannot starve the queue; they
+    rejoin it when the rule is deployed again."""
+    keys = index_keys(state, "assign_pending", "1", limit=ASSIGN_BATCH)
+    counts["deferred"] = len(keys) == ASSIGN_BATCH
+    for rule_id in sorted(rules):
+        room = ASSIGN_BATCH - len(keys)
+        if room <= 0:
+            counts["deferred"] = True
+            break
+        keys += index_keys(state, "assign_pending", f"parked#{rule_id}", limit=room)
+    pending = []
+    for key in keys:
+        item = read(state, key)
+        if item is None or not item.get("assign_pending"):
+            continue
+        if item["rule_id"] not in rules:
+            parked = f"parked#{item['rule_id']}"
+            fenced_write(state, execution_arn, [update(item, {"assign_pending": parked})])
+            counts["parked"] += 1
+            LOG.warning("occurrence of undeployed rule %s parked", item["rule_id"])
+            continue
+        pending.append(item)
+    return pending
 
 
 def assign_alerts(event, *, rules, state, now):
     execution_arn = event["execution_arn"]
     check_claim(state, execution_arn)
     suppression = {rule_id: duration(rule["suppression"]) for rule_id, rule in rules.items()}
-    keys = index_keys(state, "assign_pending", "assign_pending", "1", limit=ASSIGN_BATCH)
     counts = {
         "assigned": 0,
         "created_alerts": 0,
         "recomputed": 0,
         "cleared": 0,
-        "unknown_rule": 0,
-        "deferred": len(keys) == ASSIGN_BATCH,
+        "parked": 0,
+        "deferred": False,
     }
-    pending = []
-    for key in keys:
-        item = read(state, key)
-        if item is None or not item.get("assign_pending"):
-            continue
-        if item["rule_id"] not in suppression:
-            counts["unknown_rule"] += 1  # left pending until its rule is deployed again
-            LOG.warning("occurrence of undeployed rule %s left pending", item["rule_id"])
-            continue
-        pending.append(item)
-
+    pending = pending_occurrences(state, suppression, execution_arn, counts)
     unassigned = [
         item for item in pending if item["status"] == "active" and not item.get("alert_id")
     ]
-    open_alerts = {}
-    for dedup_key in sorted({item["dedup_key"] for item in unassigned}):
-        found = (
-            read(state, key)
-            for key in index_keys(state, "open_by_dedup", "open_dedup_key", dedup_key)
-        )
-        open_alerts[dedup_key] = [
-            alert
-            for alert in found
-            if alert is not None and alert["status"] in OPEN and alert["dedup_key"] == dedup_key
-        ]
+    open_alerts = {
+        dedup_key: open_alerts_for(state, dedup_key)
+        for dedup_key in sorted({item["dedup_key"] for item in unassigned})
+    }
     stored = {alert["alert_id"]: alert for group in open_alerts.values() for alert in group}
 
     written_at = iso(now())
@@ -291,7 +345,14 @@ def assign_alerts(event, *, rules, state, now):
                 occurrence,
                 {"alert_id": alert_id, "updated_at": written_at},
                 condition="updated_at = :read AND attribute_not_exists(alert_id)",
-            )
+            ),
+            (
+                "Put",
+                {
+                    "Item": member(alert_id, occurrence),
+                    "ConditionExpression": "attribute_not_exists(PK)",
+                },
+            ),
         ]
         alert = stored.get(alert_id)
         if alert is None:
@@ -299,15 +360,14 @@ def assign_alerts(event, *, rules, state, now):
             operations.append(
                 ("Put", {"Item": alert, "ConditionExpression": "attribute_not_exists(PK)"})
             )
+            operations.append(("Put", {"Item": registry(alert)}))
             counts["created_alerts"] += 1
         else:
+            # Always conditional on the alert as read, even when the bounds do not
+            # move: an alert closed since it was read refuses the assignment.
             bounds = {"first_seen": first_seen, "last_seen": last_seen, "updated_at": written_at}
-            if {key: alert[key] for key in ("first_seen", "last_seen")} != {
-                "first_seen": first_seen,
-                "last_seen": last_seen,
-            }:
-                operations.append(update(alert, bounds))
-                alert = alert | bounds
+            operations.append(update(alert, bounds))
+            alert = alert | bounds
         fenced_write(state, execution_arn, operations)
         stored[alert_id] = alert
         occurrence["alert_id"] = alert_id
@@ -315,13 +375,19 @@ def assign_alerts(event, *, rules, state, now):
         counts["assigned"] += 1
 
     for alert_id in sorted({item["alert_id"] for item in pending if item.get("alert_id")}):
-        alert = read(state, {"PK": f"ALERT#{alert_id}", "SK": "ALERT"})
+        alert = read(state, alert_key(alert_id))
         if alert is None:
             raise DetectionError(f"occurrence refers to missing alert {alert_id}")
-        new = recompute(alert, occurrences_of(state, alert_id, pending), written_at)
+        new = recompute(alert, occurrences_of(state, alert_id), written_at)
         if new != alert:
             sets, removes = changes(alert, new)
-            fenced_write(state, execution_arn, [update(alert, sets, removes)])
+            operations = [update(alert, sets, removes)]
+            was_open, is_open = alert["status"] in OPEN, new["status"] in OPEN
+            if was_open and not is_open:
+                operations.append(("Delete", {"Key": registry(alert)}))
+            elif is_open and not was_open:
+                operations.append(("Put", {"Item": registry(alert)}))
+            fenced_write(state, execution_arn, operations)
             counts["recomputed"] += 1
 
     for occurrence in pending:
@@ -352,7 +418,7 @@ def notify(event, *, state, sns, topic_arn, cloudwatch, namespace, now, evidence
     check_claim(state, execution_arn)
     counts = {"sent": 0, "cleared": 0, "changed": 0}
     still_pending = []
-    for key in index_keys(state, "notify_pending", "notify_pending", "1"):
+    for key in index_keys(state, "notify_pending", "1"):
         alert = read(state, key)
         if alert is None or not alert.get("notify_pending"):
             continue
@@ -408,7 +474,7 @@ def evidence_reader(state):
     """Distinct evidence of an alert's active occurrences, in anchor order."""
 
     def evidence_of(alert):
-        occurrences = sorted(occurrences_of(state, alert["alert_id"], []), key=order)
+        occurrences = sorted(occurrences_of(state, alert["alert_id"]), key=order)
         seen = {}
         for item in occurrences:
             if item["status"] == "active":

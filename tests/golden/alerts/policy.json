@@ -22,6 +22,7 @@
     {
       "Action": [
         "dynamodb:GetItem",
+        "dynamodb:Query",
         "dynamodb:PutItem",
         "dynamodb:UpdateItem"
       ],
@@ -38,6 +39,26 @@
       "Effect": "Allow",
       "Resource": "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state",
       "Sid": "Alerts"
+    },
+    {
+      "Action": [
+        "dynamodb:Query",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem"
+      ],
+      "Condition": {
+        "ForAllValues:StringLike": {
+          "dynamodb:LeadingKeys": [
+            "DEDUP#*"
+          ]
+        },
+        "Null": {
+          "dynamodb:LeadingKeys": "false"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state",
+      "Sid": "OpenAlertRegistry"
     },
     {
       "Action": [
@@ -63,8 +84,6 @@
       "Effect": "Allow",
       "Resource": [
         "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state/index/assign_pending",
-        "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state/index/open_by_dedup",
-        "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state/index/by_alert",
         "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state/index/notify_pending"
       ],
       "Sid": "AlertIndexes"

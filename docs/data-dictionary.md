@@ -574,7 +574,7 @@ confused with a separator:
 | `created_at`, `updated_at` | `updated_at` changes on every content change; #20 projects by it |
 | `last_produced_slot` | Slot of the last create or change |
 | `alert_id` | Written by AssignAlerts (#19); Reconcile never removes it |
-| `assign_pending` | `"1"` after every Reconcile write; AssignAlerts removes it (#19) |
+| `assign_pending` | `"1"` after every Reconcile write; AssignAlerts removes it, or parks it as `parked#<rule_id>` while the rule is not deployed (#19) |
 
 **Reconcile** writes only while `STATE.active_execution` is its own execution.
 It checks once before reading results, and every write is a DynamoDB transaction
@@ -618,32 +618,44 @@ and conditional on the `updated_at` it read.
 | `event_count` | Distinct evidence event ids over its active occurrences (each occurrence keeps at most 50) |
 | `max_severity` | Highest severity of its active occurrences (`low` < `medium` < `high` < `critical`) |
 | `notified_severity`, `notified_at` | Last severity sent and when SNS accepted it |
-| `open_dedup_key` | Present only while `open` or `acknowledged` |
 | `notify_pending`, `notify_since` | Present only while a notification is due |
 | `close_reason` | Set by `make alert-close` |
 | `created_at`, `updated_at` | `updated_at` changes on every change except flag bookkeeping; #20 projects by it |
 
-**Indexes.** Four sparse, KEYS_ONLY GSIs: `assign_pending` (`assign_pending`,
-`SK`), `open_by_dedup` (`open_dedup_key`, `last_seen`), `by_alert` (`alert_id`,
+**Membership and registry items**, written in the same transactions as the
+alert changes they describe and always read with `ConsistentRead`:
+
+| Item | Key | Meaning |
+| --- | --- | --- |
+| Member | `PK=ALERT#<alert_id>`, `SK=MEMBER#<occurrence PK>#<occurrence SK>` | One per assigned occurrence (`occurrence_pk`, `occurrence_sk`); recomputation reads the alert's members from here |
+| Open-alert registry | `PK=DEDUP#<dedup_key>`, `SK=OPEN#<alert_id>` | Present exactly while the alert is `open` or `acknowledged`; the alerts an occurrence may join |
+
+**Work queues.** Two sparse, KEYS_ONLY GSIs: `assign_pending` (`assign_pending`,
 `SK`) and `notify_pending` (`notify_pending`, `notify_since`). Index reads are
-eventually consistent, so every item found through one is read again with
-`ConsistentRead` before anything is decided. Index lag can delay an occurrence
-by one cycle; it cannot lose one, because its flag stays set.
+eventually consistent, so the indexes only find work: every item found is read
+again with `ConsistentRead`, and membership and candidates never come from an
+index. Index lag can delay an item by one cycle; it cannot lose one, because its
+flag stays set.
 
 **AssignAlerts** (detection branch only) takes flagged occurrences, earliest
-anchor first, at most 1,000 per cycle (`deferred: true` when more remain):
+anchor first, at most 1,000 per cycle (`deferred: true` when more remain). An
+occurrence of a rule that is not deployed is parked (`assign_pending =
+parked#<rule_id>`) so it cannot hold up the queue, and rejoins it when that rule
+is deployed again (`parked` count).
 
 1. Each active occurrence without an `alert_id`, in (`anchor_time`,
    `occurrence_id`) order, joins the open or acknowledged alert with its
    `dedup_key` whose window `[first_seen - suppression, last_seen + suppression]`
    contains its anchor (nearest `last_seen`, then smallest `alert_id`), or opens a
-   new alert. One transaction writes the occurrence's `alert_id` and the alert's
-   widened bounds. `suppression` comes from the deployed rule; an occurrence of a
-   rule no longer deployed stays flagged (`unknown_rule`).
+   new alert. One transaction writes the occurrence's `alert_id`, its member item
+   and the alert (a new alert with its registry entry, or the existing alert's
+   bounds, conditional on the alert as read even when the bounds do not move, so
+   an alert closed meanwhile refuses the assignment). `suppression` comes from
+   the deployed rule.
 2. Every alert of a flagged occurrence is recomputed from all its occurrences and
    written only if something changed. An alert left with no active occurrences
-   becomes `withdrawn`; a withdrawn alert whose occurrence is active again returns
-   to `open`. `closed` and `false_positive` alerts keep their status and are never
+   becomes `withdrawn` and leaves the registry; a withdrawn alert whose occurrence
+   is active again returns to `open` and the registry. `closed` and `false_positive` alerts keep their status and are never
    notified. `notify_pending` is set while the alert is open or acknowledged and
    `max_severity` ranks above `notified_severity` (none ranks below `low`).
 3. Each flag is removed, conditional on the occurrence's `updated_at`, which does
@@ -671,6 +683,6 @@ duplicates carry the same `alert_id`. Notify publishes
 
 **Status changes.** `make alert-close ENV=security-live ID=<alert_id> REASON=fp`
 (any other lower-case word closes as `closed`) and `make alert-ack ... ID=…` are
-single conditional updates: close needs `open` or `acknowledged`, ack needs
-`open`. A cycle that read the alert before the change fails its conditional write
+conditional: close needs `open` or `acknowledged` and removes the registry entry
+in the same transaction; ack needs `open`. A cycle that read the alert before the change fails its conditional write
 and repeats on the next cycle.

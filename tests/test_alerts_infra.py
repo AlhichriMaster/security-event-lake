@@ -35,20 +35,32 @@ def test_exact_frozen_execution_policy(tmp_path):
     statements = {row["Sid"]: row for row in actual["Statement"]}
     actions = {action for row in actual["Statement"] for action in _list(row["Action"])}
     # No deletes, no scans, no Athena, no ops topic.
-    assert not {"dynamodb:DeleteItem", "dynamodb:Scan", "athena:StartQueryExecution"} & actions
+    assert not {"dynamodb:Scan", "athena:StartQueryExecution"} & actions
     # Occurrences are only read and assigned; Reconcile alone creates them.
     assert statements["Occurrences"]["Action"] == ["dynamodb:GetItem", "dynamodb:UpdateItem"]
     assert statements["Alerts"]["Condition"]["ForAllValues:StringLike"] == {
         "dynamodb:LeadingKeys": ["ALERT#*"]
     }
+    # Deletes only the open-alert registry; alerts and occurrences are never deleted.
+    assert statements["OpenAlertRegistry"]["Action"] == [
+        "dynamodb:Query",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem",
+    ]
+    assert statements["OpenAlertRegistry"]["Condition"]["ForAllValues:StringLike"] == {
+        "dynamodb:LeadingKeys": ["DEDUP#*"]
+    }
+    deleting = [
+        row["Sid"] for row in actual["Statement"] if "dynamodb:DeleteItem" in _list(row["Action"])
+    ]
+    assert deleting == ["OpenAlertRegistry"]
     assert statements["StateMarkers"]["Action"] == [
         "dynamodb:GetItem",
         "dynamodb:ConditionCheckItem",
     ]
     table = ALERTS_BINDINGS["aws_dynamodb_table.state[0].arn"]
     assert statements["AlertIndexes"]["Resource"] == [
-        f"{table}/index/{name}"
-        for name in ["assign_pending", "open_by_dedup", "by_alert", "notify_pending"]
+        f"{table}/index/{name}" for name in ["assign_pending", "notify_pending"]
     ]
 
 
@@ -131,7 +143,7 @@ def test_notify_pending_alarm():
         setting(body, key, value)
 
 
-def test_state_table_alert_indexes_are_sparse_and_keys_only():
+def test_state_table_work_queues_are_sparse_and_keys_only():
     table = resources("aws_dynamodb_table")["state"]
     indexes = re.findall(r"global_secondary_index {(.*?)\n  }", table, re.S)
     found = {}
@@ -146,18 +158,15 @@ def test_state_table_alert_indexes_are_sparse_and_keys_only():
         projection = re.search(r'projection_type = "([^"]+)"', block)[1]
         found[name] = (schema["HASH"], schema["RANGE"], projection)
     assert "hash_key" not in "".join(indexes)  # deprecated in GSIs since provider 6.x
+    # Only work queues are indexes; membership and open-alert registries are
+    # base-table items because index reads cannot be consistent.
     assert found == {
         "assign_pending": ("assign_pending", "SK", "KEYS_ONLY"),
-        "open_by_dedup": ("open_dedup_key", "last_seen", "KEYS_ONLY"),
-        "by_alert": ("alert_id", "SK", "KEYS_ONLY"),
         "notify_pending": ("notify_pending", "notify_since", "KEYS_ONLY"),
     }
-    from pipeline import alerts
-
     source = (ROOT / "pipeline/alerts.py").read_text()
-    for name, (hash_key, _, _) in found.items():
-        assert f'"{name}", "{hash_key}"' in source  # the code queries the index it defines
-    assert alerts.OPEN == ("open", "acknowledged")
+    for name in found:
+        assert f'index_keys(state, "{name}"' in source
 
 
 def test_archive_ships_rules_json_and_imports_without_dependencies(tmp_path):

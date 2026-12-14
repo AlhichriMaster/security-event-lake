@@ -24,8 +24,6 @@ RULES = {"r1": {"id": "r1", "suppression": "1h"}, "r2": {"id": "r2", "suppressio
 EVENT = {"slot": "2026-12-14T04:00:00Z", "execution_arn": ARN}
 INDEXES = {
     "assign_pending": ("assign_pending", "SK"),
-    "open_by_dedup": ("open_dedup_key", "last_seen"),
-    "by_alert": ("alert_id", "SK"),
     "notify_pending": ("notify_pending", "notify_since"),
 }
 TIMESTAMPS = {"updated_at", "created_at", "notify_since", "notified_at"}
@@ -33,6 +31,9 @@ TIMESTAMPS = {"updated_at", "created_at", "notify_since", "notified_at"}
 
 def at(minutes):
     return iso(BASE + timedelta(minutes=minutes))
+
+
+DELETED = object()
 
 
 class Crash(Exception):
@@ -102,6 +103,8 @@ class FakeTable:
         return {"Item": copy.deepcopy(item)} if item is not None else {}
 
     def query(self, **kwargs):
+        if "IndexName" not in kwargs:
+            return self.query_table(**kwargs)
         index = kwargs["IndexName"]
         assert "ConsistentRead" not in kwargs  # GSIs cannot be read consistently
         assert kwargs["KeyConditionExpression"] == "#k = :v"
@@ -132,6 +135,24 @@ class FakeTable:
             result["LastEvaluatedKey"] = {"PK": key[0], "SK": key[1], range_key: sort}
         return result
 
+    def query_table(self, **kwargs):
+        assert kwargs["ConsistentRead"]
+        assert kwargs["KeyConditionExpression"] == "PK = :pk AND begins_with(SK, :prefix)"
+        values = kwargs["ExpressionAttributeValues"]
+        keys = sorted(
+            key
+            for key in self.items
+            if key[0] == values[":pk"] and key[1].startswith(values[":prefix"])
+        )
+        if "ExclusiveStartKey" in kwargs:
+            after = (kwargs["ExclusiveStartKey"]["PK"], kwargs["ExclusiveStartKey"]["SK"])
+            keys = [key for key in keys if key > after]
+        page = keys[: self.page_size]
+        result = {"Items": [copy.deepcopy(self.items[key]) for key in page]}
+        if len(keys) > self.page_size:
+            result["LastEvaluatedKey"] = {"PK": page[-1][0], "SK": page[-1][1]}
+        return result
+
     def check(self, kind, body):
         assert body["TableName"] == self.name
         names = body.get("ExpressionAttributeNames", {})
@@ -139,9 +160,14 @@ class FakeTable:
         if kind == "Put":
             key = (body["Item"]["PK"], body["Item"]["SK"])
             old = self.items.get(key)
-            return key, holds(old, body["ConditionExpression"], names, values), body["Item"]
+            condition = body.get("ConditionExpression")
+            ok = condition is None or holds(old, condition, names, values)
+            return key, ok, body["Item"]
         key = (body["Key"]["PK"], body["Key"]["SK"])
         old = self.items.get(key)
+        if kind == "Delete":
+            assert "ConditionExpression" not in body
+            return key, True, DELETED
         ok = holds(old, body["ConditionExpression"], names, values)
         if kind == "ConditionCheck":
             return key, ok, None
@@ -158,7 +184,10 @@ class FakeTable:
             raise Cancelled(["None" if ok else "ConditionalCheckFailed" for _, ok, _ in checked])
         self.transactions.append([next(iter(entry)) for entry in TransactItems])
         for key, _, item in checked:
-            if item is not None:
+            if item is DELETED:
+                self.writes.append(key)
+                self.items.pop(key, None)
+            elif item is not None:
                 self.writes.append(key)
                 self.items[key] = copy.deepcopy(item)
 
@@ -202,6 +231,32 @@ def table_with(*items, **kwargs):
 
 def run(state, clock=None, rules=RULES):
     return alerts.assign_alerts(EVENT, rules=rules, state=state, now=clock or Clock())
+
+
+def registry_entries(state):
+    return {key for key in state.items if key[0].startswith("DEDUP#")}
+
+
+def consistent(state):
+    """The open-alert registry lists exactly the open or acknowledged alerts, and
+    every assigned occurrence has exactly one membership record."""
+    expected = {
+        (f"DEDUP#{alert['dedup_key']}", f"OPEN#{alert['alert_id']}")
+        for alert in alert_items(state).values()
+        if alert["status"] in alerts.OPEN
+    }
+    assert registry_entries(state) == expected
+    members = {
+        (key[0].removeprefix("ALERT#"), item["occurrence_pk"], item["occurrence_sk"])
+        for key, item in state.items.items()
+        if key[1].startswith("MEMBER#")
+    }
+    assigned = {
+        (item["alert_id"], item["PK"], item["SK"])
+        for item in occurrence_items(state).values()
+        if item.get("alert_id")
+    }
+    assert members == assigned
 
 
 def alert_items(state):
@@ -326,7 +381,6 @@ def test_recompute_is_idempotent_and_notifies_only_on_escalation(rows, state, ac
         {uid for item in active for uid in item["evidence_event_uids"]}
     )
     is_open = once["status"] in alerts.OPEN
-    assert ("open_dedup_key" in once) is is_open
     due = is_open and alerts.rank(expected) > alerts.rank(state["notified_severity"])
     assert ("notify_pending" in once) is due
 
@@ -334,13 +388,12 @@ def test_recompute_is_idempotent_and_notifies_only_on_escalation(rows, state, ac
 def test_withdrawn_reopens_but_closed_stays_closed_and_silent():
     item = occurrence("evt-1", 0)
     withdrawn = alerts.new_alert(item) | {"status": "withdrawn", "updated_at": "t0"}
-    del withdrawn["open_dedup_key"]
     reopened = alerts.recompute(withdrawn, [item], "t1")
     assert reopened["status"] == "open" and reopened["notify_pending"] == "1"
     closed = withdrawn | {"status": "closed"}
     still = alerts.recompute(closed, [item], "t1")
     assert still["status"] == "closed"
-    assert "notify_pending" not in still and "open_dedup_key" not in still
+    assert "notify_pending" not in still
 
 
 # ---------------------------------------------------------------- AssignAlerts
@@ -360,7 +413,7 @@ def test_assign_creates_one_alert_per_chain_and_clears_the_flags():
         "created_alerts": 3,
         "recomputed": 3,
         "cleared": 4,
-        "unknown_rule": 0,
+        "parked": 0,
         "deferred": False,
     }
     occs = occurrence_items(state)
@@ -370,7 +423,8 @@ def test_assign_creates_one_alert_per_chain_and_clears_the_flags():
     assert first["alert_id"] == digest(items[0]["dedup_key"], items[0]["occurrence_id"])
     assert (first["first_seen"], first["last_seen"]) == (at(0), at(50))
     assert first["event_count"] == 2 and first["max_severity"] == "high"
-    assert first["status"] == "open" and first["open_dedup_key"] == first["dedup_key"]
+    assert first["status"] == "open"
+    consistent(state)
     assert first["notify_pending"] == "1"
     assert first["dedup_values"] == {"account_id": "a"} and first["rule_id"] == "r1"
 
@@ -409,9 +463,10 @@ def test_a_closed_alert_never_takes_a_new_occurrence():
     (key,) = alert_items(state)
     alert = state.items[(key, "ALERT")]
     alert["status"] = "closed"
-    del alert["open_dedup_key"]
+    del state.items[(f"DEDUP#{alert['dedup_key']}", f"OPEN#{alert['alert_id']}")]
     state.put(occurrence("e2", 10))
     run(state, clock)
+    consistent(state)
     occs = occurrence_items(state)
     assert occs["e1"]["alert_id"] != occs["e2"]["alert_id"]
     assert len(alert_items(state)) == 2
@@ -425,7 +480,8 @@ def test_retracting_every_occurrence_withdraws_the_alert():
     run(state, clock)
     (alert,) = alert_items(state).values()
     assert alert["status"] == "withdrawn" and alert["event_count"] == 0
-    assert "open_dedup_key" not in alert and "notify_pending" not in alert
+    assert "notify_pending" not in alert
+    consistent(state)  # the registry entry went with the withdrawal
 
 
 def test_escalation_sets_notify_pending_and_a_sent_severity_is_not_resent():
@@ -447,11 +503,24 @@ def test_escalation_sets_notify_pending_and_a_sent_severity_is_not_resent():
     assert escalated["max_severity"] == "critical" and escalated["notify_pending"] == "1"
 
 
-def test_an_undeployed_rule_stays_pending():
-    state = table_with(occurrence("e1", 0, rule="gone"))
-    assert run(state)["unknown_rule"] == 1
-    assert occurrence_items(state)["e1"]["assign_pending"] == "1"
+def test_an_undeployed_rule_is_parked_and_rejoins_when_deployed_again():
+    state, clock = table_with(occurrence("e1", 0, rule="gone")), Clock()
+    assert run(state, clock)["parked"] == 1
+    assert occurrence_items(state)["e1"]["assign_pending"] == "parked#gone"
     assert alert_items(state) == {}
+    assert run(state, clock)["parked"] == 0  # parked items are no longer read
+    redeployed = RULES | {"gone": {"id": "gone", "suppression": "1h"}}
+    assert run(state, clock, rules=redeployed)["assigned"] == 1
+    assert "assign_pending" not in occurrence_items(state)["e1"]
+
+
+def test_parked_occurrences_cannot_starve_the_queue(monkeypatch):
+    monkeypatch.setattr(alerts, "ASSIGN_BATCH", 2)
+    gone = [occurrence(f"g{index}", index, rule="gone") for index in range(2)]
+    state, clock = table_with(*gone, occurrence("e1", 100)), Clock()
+    first = run(state, clock)
+    assert first["parked"] == 2 and first["assigned"] == 0 and first["deferred"] is True
+    assert run(state, clock)["assigned"] == 1  # the valid occurrence is reached next
 
 
 def test_a_retracted_unassigned_occurrence_is_only_cleared():
@@ -461,20 +530,64 @@ def test_a_retracted_unassigned_occurrence_is_only_cleared():
     assert "assign_pending" not in occurrence_items(state)["e1"]
 
 
-def test_by_alert_index_lag_cannot_hide_this_batchs_occurrences():
-    state = table_with(occurrence("e1", 0), occurrence("e2", 10))
-    state.hidden_indexes.add("by_alert")
-    run(state)
-    (alert,) = alert_items(state).values()
-    assert alert["event_count"] == 2
+def test_work_queue_lag_only_delays_assignment():
+    state, clock = table_with(occurrence("e1", 0)), Clock()
+    state.hidden_indexes.add("assign_pending")
+    assert run(state, clock)["assigned"] == 0
+    state.hidden_indexes.clear()
+    assert run(state, clock)["assigned"] == 1
+
+
+def test_recovery_reads_membership_and_candidates_consistently():
+    """Codex ALERT-001/002: crash after the first assignment, then after a partial
+    flag clear; the retry must neither split the alert nor drop a member."""
+    items = [occurrence("e1", 0), occurrence("e2", 10, severity="critical")]
+    expected = table_with(*items)
+    run(expected)
+    for crash_after in (1, 4):  # after e1's assignment; after clearing e1's flag
+        state = table_with(*items)
+        state.crash_after = crash_after
+        with contextlib.suppress(Crash):
+            run(state)
+        state.crash_after = None
+        run(state)
+        assert stable(state) == stable(expected)
+        (alert,) = alert_items(state).values()
+        assert alert["event_count"] == 2 and alert["max_severity"] == "critical"
+        consistent(state)
+
+
+def test_an_alert_closed_after_discovery_refuses_an_assignment_inside_its_bounds():
+    """Codex ALERT-003: the assignment is conditional on the alert even when its
+    bounds do not move; the next cycle opens a new alert instead."""
+    state, clock = table_with(occurrence("e1", 0), occurrence("e3", 30)), Clock()
+    run(state, clock)
+    (key,) = alert_items(state)
+    state.put(occurrence("e2", 10))  # inside [0, 30]
+
+    def close():
+        alert = state.items[(key, "ALERT")]
+        if alert["status"] == "open":
+            alert.update(status="closed", updated_at="closed-by-cli")
+            del state.items[(f"DEDUP#{alert['dedup_key']}", f"OPEN#{alert['alert_id']}")]
+
+    state.before_write = close
+    with pytest.raises(Cancelled):
+        run(state, clock)
+    assert "alert_id" not in occurrence_items(state)["e2"]
+    state.before_write = lambda: None
+    run(state, clock)
+    occs = occurrence_items(state)
+    assert occs["e2"]["alert_id"] != occs["e1"]["alert_id"]
+    consistent(state)
 
 
 def test_every_write_is_fenced_and_assignment_is_one_transaction():
     state = table_with(occurrence("e1", 0), occurrence("e2", 10))
     run(state)
     assert state.transactions == [
-        ["ConditionCheck", "Update", "Put"],  # e1 + new alert
-        ["ConditionCheck", "Update", "Update"],  # e2 + widened bounds
+        ["ConditionCheck", "Update", "Put", "Put", "Put"],  # e1, member, new alert, registry
+        ["ConditionCheck", "Update", "Put", "Update"],  # e2, member, alert bounds
         ["ConditionCheck", "Update"],  # aggregates
         ["ConditionCheck", "Update"],  # clear e1
         ["ConditionCheck", "Update"],  # clear e2
@@ -529,6 +642,7 @@ def test_a_crash_after_any_write_converges_to_the_uninterrupted_result(rows, cra
     state.crash_after = None
     run(state)
     assert stable(state) == stable(expected)
+    consistent(state)
 
 
 def test_deferred_when_the_batch_is_full(monkeypatch):
@@ -699,9 +813,11 @@ def test_writes_are_serialized_once_at_the_sdk_boundary():
         client.meta.events.register_first("before-call.*.*", capture)
         stubber.add_response("get_item", {"Item": {"active_execution": {"S": ARN}}})
         stubber.add_response("query", {"Items": [copy.deepcopy(keys)]})  # assign_pending
+        stubber.add_response("query", {"Items": []})  # parked#r1
+        stubber.add_response("query", {"Items": []})  # parked#r2
         stubber.add_response("get_item", {"Item": copy.deepcopy(typed)})
-        stubber.add_response("query", {"Items": []})  # open_by_dedup
-        stubber.add_response("transact_write_items", {})  # assign + new alert
+        stubber.add_response("query", {"Items": []})  # DEDUP# registry
+        stubber.add_response("transact_write_items", {})  # assign + member + alert + registry
         alert_id = digest(item["dedup_key"], item["occurrence_id"])
         stored_alert = {
             "PK": {"S": f"ALERT#{alert_id}"},
@@ -711,14 +827,19 @@ def test_writes_are_serialized_once_at_the_sdk_boundary():
             "dedup_key": {"S": item["dedup_key"]},
             "dedup_values": {"M": {"account_id": {"S": "a"}}},
             "status": {"S": "open"},
-            "open_dedup_key": {"S": item["dedup_key"]},
             "first_seen": {"S": item["anchor_time"]},
             "last_seen": {"S": item["anchor_time"]},
             "created_at": {"S": "t"},
             "updated_at": {"S": "t"},
         }
         stubber.add_response("get_item", {"Item": copy.deepcopy(stored_alert)})
-        stubber.add_response("query", {"Items": [copy.deepcopy(keys)]})  # by_alert
+        member = {
+            "PK": {"S": f"ALERT#{alert_id}"},
+            "SK": {"S": f"MEMBER#{item['PK']}#{item['SK']}"},
+            "occurrence_pk": {"S": item["PK"]},
+            "occurrence_sk": {"S": item["SK"]},
+        }
+        stubber.add_response("query", {"Items": [member]})  # ALERT# members
         assigned_item = copy.deepcopy(typed) | {
             "alert_id": {"S": alert_id},
             "updated_at": {"S": "t2"},
@@ -733,12 +854,27 @@ def test_writes_are_serialized_once_at_the_sdk_boundary():
     assert queries[0]["IndexName"] == "assign_pending"
     assert queries[0]["ExpressionAttributeValues"] == {":v": {"S": "1"}}
     assert "ConsistentRead" not in queries[0]
+    registry_query = queries[3]
+    assert "IndexName" not in registry_query and registry_query["ConsistentRead"] is True
+    assert registry_query["ExpressionAttributeValues"][":pk"] == {"S": f"DEDUP#{item['dedup_key']}"}
     transactions = [
         body["TransactItems"] for name, body in requests if name == "TransactWriteItems"
     ]
     fence = transactions[0][0]["ConditionCheck"]
     assert fence["Key"] == {"PK": {"S": "STATE"}, "SK": {"S": "STATE"}}
-    put = transactions[0][2]["Put"]["Item"]
+    assert [next(iter(entry)) for entry in transactions[0]] == [
+        "ConditionCheck",
+        "Update",
+        "Put",
+        "Put",
+        "Put",
+    ]
+    assert transactions[0][2]["Put"]["Item"]["occurrence_sk"] == {"S": item["SK"]}
+    assert transactions[0][4]["Put"]["Item"] == {
+        "PK": {"S": f"DEDUP#{item['dedup_key']}"},
+        "SK": {"S": f"OPEN#{alert_id}"},
+    }
+    put = transactions[0][3]["Put"]["Item"]
     assert put["dedup_values"] == {"M": {"account_id": {"S": "a"}}}
     assert put["status"] == {"S": "open"}
     aggregate = transactions[1][1]["Update"]
