@@ -59,7 +59,7 @@ CASES = [
     (rule_id, case)
     for rule_id in sorted(RULES)
     for case, path in fixtures.case_paths(rule_id).items()
-    if "not_applicable" not in fixtures.load_case(path)
+    if not fixtures.load_case(path).get("not_applicable")
 ]
 
 
@@ -158,3 +158,11 @@ def test_the_result_header_must_match_the_contract(change, rows):
     row = [None] * len(header)
     with pytest.raises(detect.DetectionError, match="result columns"):
         fixtures.produced(rule, "2026-12-11T00:00:00Z", header, [] if rows == "empty" else [row])
+
+
+@pytest.mark.parametrize("flag", [False, "true", 1, None])
+def test_not_applicable_must_be_exactly_true(tmp_path, flag):
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps({"description": "d", "not_applicable": flag}))
+    with pytest.raises(fixtures.FixtureError):
+        fixtures.load_case(path)

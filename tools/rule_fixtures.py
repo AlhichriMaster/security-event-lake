@@ -58,7 +58,7 @@ def load_rules(directory=DETECTIONS):
 def load_case(path):
     case = json.loads(Path(path).read_text())
     if "not_applicable" in case:
-        if set(case) != NOT_APPLICABLE_KEYS:
+        if set(case) != NOT_APPLICABLE_KEYS or case["not_applicable"] is not True:
             raise FixtureError(f"{path}: a not-applicable case has only {NOT_APPLICABLE_KEYS}")
         return case
     if set(case) != CASE_KEYS:
