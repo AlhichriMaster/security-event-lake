@@ -120,6 +120,54 @@ def test_capture_resolves_defaults_and_writes_manifest(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == manifest
 
 
+def test_capture_refuses_overwrite_without_force(tmp_path):
+    existing = tmp_path / "cloudtrail-stop"
+    existing.mkdir(parents=True)
+    (existing / "manifest.json").write_text('{"name":"cloudtrail-stop"}')
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("existing capture must fail before calling Terraform, AWS, or collect")
+
+    with pytest.raises(ValueError, match="already exists"):
+        cap.capture(
+            name="cloudtrail-stop",
+            start="2026-12-14T19:30:00Z",
+            end="2026-12-14T19:50:00Z",
+            captures_root=tmp_path,
+            run=forbidden,
+            collect_fn=forbidden,
+        )
+
+    rc = cap.capture(
+        name="cloudtrail-stop",
+        start="2026-12-14T19:30:00Z",
+        end="2026-12-14T19:50:00Z",
+        bucket="sec-live-raw-8b41e614",
+        organization_id="o-exampleorg1",
+        account_id="111111111111",
+        force=True,
+        captures_root=tmp_path,
+        run=forbidden,
+        collect_fn=lambda args: 1,
+        now=lambda: datetime(2026, 12, 14, 20, 0, 0, tzinfo=UTC),
+    )
+    assert rc == 0
+
+
+@pytest.mark.parametrize("exc_type", [KeyError, TypeError, EOFError])
+def test_capture_main_catches_collect_errors_without_traceback(monkeypatch, capsys, exc_type):
+    def boom(**kwargs):
+        raise exc_type("bad archive")
+
+    monkeypatch.setattr(cap, "capture", boom)
+    monkeypatch.setenv("NAME", "cloudtrail-stop")
+    monkeypatch.setenv("START", "2026-12-14T19:30:00Z")
+    monkeypatch.setenv("END", "2026-12-14T19:50:00Z")
+    assert cap.main([]) == 1
+    err = capsys.readouterr().err
+    assert "capture failed:" in err and "Traceback" not in err
+
+
 def test_capture_main_reports_errors_without_traceback(monkeypatch, capsys):
     monkeypatch.setenv("NAME", "")
     assert cap.main([]) == 1
@@ -182,6 +230,7 @@ def test_terraform_outputs_rejects_live_resources():
         "cycle_state_machine_arn": {
             "value": "arn:aws:states:us-east-1:111111111111:stateMachine:sec-replay-cycle"
         },
+        "merge_read_settle_seconds": {"value": 120},
     }
 
     def run(args, **kwargs):
@@ -203,6 +252,7 @@ def make_replay_outputs():
         "cycle_state_machine_arn": {
             "value": "arn:aws:states:us-east-1:111111111111:stateMachine:sec-replay-cycle"
         },
+        "merge_read_settle_seconds": {"value": 120},
     }
 
 
@@ -248,15 +298,15 @@ def test_verify_replay_results_checks_rules_and_alerts():
             "rule_id": {"S": "logging_tampering"},
             "status": {"S": "open"},
         },
-        # Stale occurrence from an unrelated earlier run should be ignored.
+        # Recent occurrence from another run without overlapping evidence must be ignored (F2).
         {
             "PK": {"S": "OCC#brute_force"},
-            "SK": {"S": "2026-12-15T11:55:00.000000Z#old"},
+            "SK": {"S": "2026-12-15T11:55:00.000000Z#other"},
             "rule_id": {"S": "brute_force"},
             "status": {"S": "active"},
             "anchor_time": {"S": "2026-12-15T11:55:00.000000Z"},
-            "updated_at": {"S": "2026-12-15T11:56:00.000000Z"},
-            "evidence_event_uids": {"L": [{"S": "old-uid"}]},
+            "updated_at": {"S": "2026-12-15T12:00:05.000000Z"},
+            "evidence_event_uids": {"L": [{"S": "other-run-uid"}]},
             "alert_id": {"S": "b" * 64},
         },
     ]
@@ -266,7 +316,6 @@ def test_verify_replay_results_checks_rules_and_alerts():
         expected_rules=["logging_tampering"],
         min_shifted=min_s,
         max_shifted=max_s,
-        run_started_at=now,
         remapped_event_ids=remapped,
     )
     assert ok["passed"] is True
@@ -278,7 +327,6 @@ def test_verify_replay_results_checks_rules_and_alerts():
         expected_rules=["logging_tampering", "root_activity"],
         min_shifted=min_s,
         max_shifted=max_s,
-        run_started_at=now,
         remapped_event_ids=remapped,
     )
     assert missing_expected["passed"] is False
@@ -289,24 +337,36 @@ def test_verify_replay_results_checks_rules_and_alerts():
         expected_rules=[],
         min_shifted=min_s,
         max_shifted=max_s,
-        run_started_at=now,
         remapped_event_ids=remapped,
     )
     assert unexpected["passed"] is False
     assert unexpected["unexpected_rules"] == ["logging_tampering"]
 
 
-def test_end_to_end_replay_orchestration_with_busy_retry_and_hash_match(tmp_path, capsys):
+def test_end_to_end_replay_orchestration_waits_for_merge_settle_and_retries_busy(tmp_path, capsys):
     write_capture(tmp_path)
-    now = datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC)
+    clock_state = {"now": datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC), "mono": 0.0}
     run_id = "20261215t120000z-deadbeef"
-    shifted, _, _ = rep.prepare_records(sample_records(), now=now, run_id=run_id)
+    shifted, _, _ = rep.prepare_records(sample_records(), now=clock_state["now"], run_id=run_id)
     expected_uids = [r["eventID"] for r in shifted]
+    ingested_at = datetime(2026, 12, 15, 12, 0, 10, tzinfo=UTC)
+    settle_deadline = ingested_at + timedelta(seconds=125)
 
     uploaded = {}
     describe_calls = {"n": 0}
-    list_calls = {"n": 0}
+    list_prefixes = []
     start_calls = {"n": 0}
+    cycle_started_at = []
+
+    def now_fn():
+        return clock_state["now"]
+
+    def clock():
+        return clock_state["mono"]
+
+    def sleep(secs):
+        clock_state["mono"] += secs
+        clock_state["now"] += timedelta(seconds=secs)
 
     def run(args, **kwargs):
         if args[0] == "terraform":
@@ -330,9 +390,12 @@ def test_end_to_end_replay_orchestration_with_busy_retry_and_hash_match(tmp_path
             uploaded["hash"] = hashlib.sha256((key + "abc123etag").encode()).hexdigest()
             return subprocess.CompletedProcess(args, 0, json.dumps({"ETag": '"abc123etag"'}), "")
         if args[4:6] == ["s3api", "list-objects-v2"]:
-            list_calls["n"] += 1
-            if list_calls["n"] == 1:
+            prefix = args[args.index("--prefix") + 1]
+            list_prefixes.append(prefix)
+            assert prefix == "landing/_receipts/arrival_date=2026-12-15/"
+            if len(list_prefixes) == 1:
                 return subprocess.CompletedProcess(args, 0, json.dumps({"IsTruncated": False}), "")
+            clock_state["now"] = ingested_at
             receipt_key = (
                 f"landing/_receipts/arrival_date=2026-12-15/arrival_hour=12/{uploaded['hash']}.json"
             )
@@ -340,18 +403,23 @@ def test_end_to_end_replay_orchestration_with_busy_retry_and_hash_match(tmp_path
                 args, 0, json.dumps({"Contents": [{"Key": receipt_key}], "IsTruncated": False}), ""
             )
         if args[4:6] == ["s3", "cp"]:
-            receipt = {"rejected_count": 0, "rows_per_table": {"api_activity": 2}}
+            receipt = {
+                "rejected_count": 0,
+                "rows_per_table": {"api_activity": 2},
+                "_ingested_at": "2026-12-15T12:00:10Z",
+            }
             return subprocess.CompletedProcess(args, 0, json.dumps(receipt), "")
         if args[4:6] == ["lambda", "invoke"]:
+            cycle_started_at.append(clock_state["now"])
+            assert clock_state["now"] >= settle_deadline
             start_calls["n"] += 1
             out_file = Path(args[-1])
-            exec_name = f"manual-20261215T12000{start_calls['n']}Z"
+            exec_name = f"manual-20261215T12021{start_calls['n']}Z"
             out_file.write_text(json.dumps({"started": True, "name": exec_name}))
             return subprocess.CompletedProcess(args, 0, json.dumps({"StatusCode": 200}), "")
         if args[4:6] == ["stepfunctions", "describe-execution"]:
             describe_calls["n"] += 1
             if describe_calls["n"] == 1:
-                # First attempt hits Busy branch.
                 return subprocess.CompletedProcess(
                     args,
                     0,
@@ -372,6 +440,8 @@ def test_end_to_end_replay_orchestration_with_busy_retry_and_hash_match(tmp_path
                         "output": json.dumps(
                             {
                                 "guard_result": {"value": {"proceed": True}},
+                                "merge_result": {"value": {"rows_out": 2}},
+                                "decision_result": {"value": {"detection_ran": True}},
                                 "success": {"value": {"status": "succeeded"}},
                             }
                         ),
@@ -389,7 +459,7 @@ def test_end_to_end_replay_orchestration_with_busy_retry_and_hash_match(tmp_path
                     "rule_id": {"S": "logging_tampering"},
                     "status": {"S": "active"},
                     "anchor_time": {"S": "2026-12-15T11:58:00.000000Z"},
-                    "updated_at": {"S": "2026-12-15T12:00:05.000000Z"},
+                    "updated_at": {"S": "2026-12-15T12:02:25.000000Z"},
                     "evidence_event_uids": {"L": [{"S": expected_uids[1]}]},
                     "alert_id": {"S": "c" * 64},
                 },
@@ -404,25 +474,18 @@ def test_end_to_end_replay_orchestration_with_busy_retry_and_hash_match(tmp_path
             return subprocess.CompletedProcess(args, 0, json.dumps({"Items": items}), "")
         pytest.fail(f"unexpected aws command: {args}")
 
-    t = {"now": 0.0}
-
-    def clock():
-        return t["now"]
-
-    def sleep(secs):
-        t["now"] += secs
-
     rc = rep.replay(
         "cloudtrail-stop",
         captures_root=tmp_path,
         run_id=run_id,
         run=run,
-        now=lambda: now,
+        now=now_fn,
         sleep=sleep,
         clock=clock,
     )
     assert rc == 0
     assert start_calls["n"] == 2
+    assert cycle_started_at[0] >= settle_deadline
     summary = json.loads(capsys.readouterr().out)
     assert summary["passed"] is True
     assert summary["expected_rules"] == ["logging_tampering"]
@@ -431,9 +494,49 @@ def test_end_to_end_replay_orchestration_with_busy_retry_and_hash_match(tmp_path
     assert summary["object_hash"] == uploaded["hash"]
 
 
-def test_wait_for_receipt_reports_dlq_messages_on_timeout():
+def test_run_cycle_fails_when_merge_outputs_zero_rows():
+    def run(args, **kwargs):
+        if args[4:6] == ["lambda", "invoke"]:
+            Path(args[-1]).write_text('{"started":true,"name":"manual-20261215T120000Z"}')
+            return subprocess.CompletedProcess(args, 0, '{"StatusCode":200}', "")
+        if args[4:6] == ["stepfunctions", "describe-execution"]:
+            return subprocess.CompletedProcess(
+                args,
+                0,
+                json.dumps(
+                    {
+                        "status": "SUCCEEDED",
+                        "output": json.dumps(
+                            {
+                                "guard_result": {"value": {"proceed": True}},
+                                "merge_result": {"value": {"rows_out": 0}},
+                                "decision_result": {"value": {"detection_ran": False}},
+                                "success": {"value": {"status": "succeeded"}},
+                            }
+                        ),
+                    }
+                ),
+                "",
+            )
+        pytest.fail(f"unexpected command: {args}")
+
+    with pytest.raises(RuntimeError, match="merged zero rows"):
+        rep.run_cycle(
+            function_name="sec-replay-cycle-start",
+            state_machine_arn="arn:aws:states:us-east-1:111111111111:stateMachine:sec-replay-cycle",
+            run=run,
+            sleep=lambda _: None,
+        )
+
+
+def test_wait_for_receipt_spans_utc_midnight_and_reports_dlq():
+    seen_prefixes = []
+    clock_state = {"t": 0.0, "now": datetime(2026, 12, 15, 23, 59, 58, tzinfo=UTC)}
+
     def run(args, **kwargs):
         if args[4:6] == ["s3api", "list-objects-v2"]:
+            seen_prefixes.append(args[args.index("--prefix") + 1])
+            clock_state["now"] = datetime(2026, 12, 16, 0, 0, 2, tzinfo=UTC)
             return subprocess.CompletedProcess(args, 0, json.dumps({"IsTruncated": False}), "")
         if args[4:6] == ["sqs", "get-queue-attributes"]:
             return subprocess.CompletedProcess(
@@ -451,19 +554,21 @@ def test_wait_for_receipt_reports_dlq_messages_on_timeout():
             )
         pytest.fail(f"unexpected command: {args}")
 
-    clock_val = {"t": 0.0}
-
     def clock():
-        clock_val["t"] += 5.0
-        return clock_val["t"]
+        clock_state["t"] += 2.0
+        return clock_state["t"]
 
     with pytest.raises(RuntimeError, match="replay DLQ has 1 message"):
         rep.wait_for_receipt(
             "sec-replay-landing-1111",
             "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects-dlq",
             "0" * 64,
-            timeout_seconds=1,
+            upload_time=datetime(2026, 12, 15, 23, 59, 58, tzinfo=UTC),
+            timeout_seconds=3,
             run=run,
+            now=lambda: clock_state["now"],
             sleep=lambda _: None,
             clock=clock,
         )
+    assert "landing/_receipts/arrival_date=2026-12-15/" in seen_prefixes
+    assert "landing/_receipts/arrival_date=2026-12-16/" in seen_prefixes

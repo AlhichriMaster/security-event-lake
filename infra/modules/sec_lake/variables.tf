@@ -133,7 +133,7 @@ variable "data_origin" {
 }
 
 variable "enable_merge" {
-  description = "Enable the staging merge resources; wired only in security-live (#16)."
+  description = "Enable the staging merge and cycle resources; enabled in security-live (#16) and security-replay (#22)."
   type        = bool
   default     = false
 }

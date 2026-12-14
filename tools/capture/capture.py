@@ -126,6 +126,7 @@ def capture(
     role_name="sec-stratus-runner",
     session_prefix="stratus-",
     listing_slack_minutes=60,
+    force=False,
     captures_root=DEFAULT_CAPTURES_ROOT,
     run=subprocess.run,
     collect_fn=collect.collect,
@@ -136,13 +137,17 @@ def capture(
     if start_dt > end_dt:
         raise ValueError("START must not be after END")
     expected_rules = parse_expected(expected)
+    out_dir = Path(captures_root) / name
+    if not force and any((out_dir / fname).exists() for fname in ("manifest.json", "records.json")):
+        raise ValueError(
+            f"Capture {name!r} already exists in {out_dir}; pass --force or FORCE=1 to overwrite"
+        )
     resolved_bucket, resolved_org, resolved_account = resolve_source(
         bucket=bucket,
         organization_id=organization_id,
         account_id=account_id,
         run=run,
     )
-    out_dir = Path(captures_root) / name
     collect_args = SimpleNamespace(
         bucket=resolved_bucket,
         organization_id=resolved_org,
@@ -188,6 +193,11 @@ def build_parser():
     parser.add_argument("--role-name", default="sec-stratus-runner")
     parser.add_argument("--session-prefix", default="stratus-")
     parser.add_argument("--listing-slack-minutes", type=int, default=60)
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        default=os.environ.get("FORCE", "") in {"1", "true", "TRUE", "yes"},
+    )
     return parser
 
 
@@ -208,10 +218,14 @@ def main(argv=None):
             role_name=args.role_name,
             session_prefix=args.session_prefix,
             listing_slack_minutes=args.listing_slack_minutes,
+            force=args.force,
         )
     except (
         OSError,
         ValueError,
+        KeyError,
+        TypeError,
+        EOFError,
         RuntimeError,
         json.JSONDecodeError,
         subprocess.CalledProcessError,

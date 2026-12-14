@@ -28,15 +28,15 @@ Before deploying security-live, the host must check `aws lambda get-account-sett
 the account's Lambda concurrency quota must leave at least 10 unreserved after
 reserving one for merge. The cycle Guard provides the writer fence.
 
-The five-minute standard Step Functions cycle is implemented for security-live,
-with a slot-naming starter, Guard, merge, skip logic and forward-only success
-markers. Guard fences old writer queries and exits successfully when busy.
-Retries preserve Guard's admission decision and do not duplicate cycle audits.
-The 20-minute no-success alarm watches MarkSuccess's `CycleSucceeded` metric,
+The five-minute standard Step Functions cycle is implemented for `security-live`
+and `security-replay`, with a slot-naming starter, Guard, merge, skip logic and
+forward-only success markers. Guard fences old writer queries and exits successfully
+when busy. Retries preserve Guard's admission decision and do not duplicate cycle
+audits. The 20-minute no-success alarm watches MarkSuccess's `CycleSucceeded` metric,
 so busy exits cannot hide a stalled cycle.
-AssignAlerts through notification remain named Pass placeholders. Use
-`make cycle ENV=security-live` for a manual run; the schedule is enabled only in
-security-live. See the [cycle state and audit contract](docs/data-dictionary.md#cycle-state-and-audit-rows-17).
+Use `make cycle ENV=<security-live|security-replay>` for a manual run; the five-minute
+schedule is enabled only in `security-live`, and `make capture` / `make replay` run
+against `security-replay`. See the [cycle state and audit contract](docs/data-dictionary.md#cycle-state-and-audit-rows-17).
 
 Detect and Reconcile run every rule over the last 24 hours on each full cycle
 and make the stored occurrences match: new ones are created, changed ones

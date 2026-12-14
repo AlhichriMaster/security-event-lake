@@ -96,3 +96,8 @@ output "cycle_state_machine_arn" {
   description = "Cycle Step Functions state machine ARN."
   value       = module.sec_lake.cycle_state_machine_arn
 }
+
+output "merge_read_settle_seconds" {
+  description = "Seconds landing rows must age before staging merge reads them."
+  value       = module.sec_lake.merge_read_settle_seconds
+}

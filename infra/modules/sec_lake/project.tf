@@ -1,5 +1,5 @@
 # Project (#20, docs/plan.md 5.3 and 7.3): Iceberg detections and alerts rebuilt
-# from the state table by an idempotent MERGE. Only security-live enables it.
+# from the state table by an idempotent MERGE (enabled in live and replay).
 locals {
   project_name     = "${var.name_prefix}-${var.env}-project"
   curated_database = "${var.name_prefix}_${var.env}_curated"

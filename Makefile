@@ -14,7 +14,7 @@ help:
 	@echo "make alert-close ENV=<security-live|security-replay> ID=… REASON=fp|<word>  close an alert"
 	@echo "make alert-ack ENV=<security-live|security-replay> ID=…  acknowledge an alert"
 	@echo "make project-requeue ENV=<security-live|security-replay> [KIND=alerts|detections]  re-project items"
-	@echo "make capture NAME=… START=… END=… [TECHNIQUE=… EXPECTED=…]  capture Stratus CloudTrail events"
+	@echo "make capture NAME=… START=… END=… [TECHNIQUE=… EXPECTED=… FORCE=1]  capture Stratus CloudTrail events"
 	@echo "make replay CAPTURE=… [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
@@ -106,6 +106,7 @@ capture: export EXPECTED := $(EXPECTED)
 capture: export BUCKET := $(BUCKET)
 capture: export ORG_ID := $(ORG_ID)
 capture: export ACCOUNT_ID := $(ACCOUNT_ID)
+capture: export FORCE := $(FORCE)
 capture:
 	@uv run --no-sync python -m tools.capture
 

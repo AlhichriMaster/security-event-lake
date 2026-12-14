@@ -110,3 +110,8 @@ output "alerts_topic_arn" {
   description = "Alerts SNS topic ARN."
   value       = module.sec_lake.alerts_topic_arn
 }
+
+output "merge_read_settle_seconds" {
+  description = "Seconds landing rows must age before staging merge reads them."
+  value       = module.sec_lake.merge_read_settle_seconds
+}

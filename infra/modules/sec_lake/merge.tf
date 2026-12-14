@@ -1,4 +1,4 @@
-# Only security-live enables #16. The replay stack remains unchanged (#22).
+# Enabled in security-live (#16) and security-replay (#22); only live schedules the cycle.
 locals {
   staged_database = "${var.name_prefix}_${var.env}_staged"
   ops_database    = split(".", var.run_log_table)[0]

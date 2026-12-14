@@ -268,10 +268,10 @@ and HiveIgnoreKeyTextOutputFormat. Rejects use gzip; receipts are uncompressed.
 No crawler, partition registration, Glue calls from Lambda, or IAM expansion is
 needed for this catalog.
 
-Only the security-live root uses sec_lake so far, and it exposes
-landing_database_name. The module's data_origin variable defaults to live and
-accepts live, capture, synthetic or import. Wiring and deploying the replay
-root, which will set its own data_origin, is issue #22. No synthetic data is
+Both `security-live` (live org trail, `data_origin = "live"`) and
+`security-replay` (no trail, `data_origin = "capture"`) use `sec_lake` and expose
+`landing_database_name`. The module's `data_origin` variable defaults to `live` and
+accepts `live`, `capture`, `synthetic` or `import`. No synthetic or capture data is
 sent to live. The frozen normaliser IAM policy
 still reads only cloudtrail/*: D5 must add guardduty/* read scope alongside the
 GuardDuty export and EventBridge configuration before live GuardDuty processing.
@@ -303,7 +303,8 @@ the normaliser's Arrow `SCHEMAS`. All timestamp insert values use `timestamp(6)`
 Terraform owns the Iceberg v2 tables under
 `s3://<platform bucket>/warehouse/<staged db>/<table>`, partitioned by
 `day(event_time)`. The merge Lambda owns their data and uses the platform writer
-workgroup. Only security-live enables these resources; there is no schedule yet.
+workgroup. Both `security-live` and `security-replay` enable these resources;
+the five-minute schedule is enabled only in `security-live`.
 Reserved concurrency is one, serializing manual and cycle invocations.
 Before deploying security-live, the host must check `aws lambda get-account-settings`
 and ensure the account's Lambda concurrency quota leaves at least 10 unreserved
@@ -319,12 +320,12 @@ The normal window includes arrival-hour partitions from
 `floor_hour(merged_through - 2h)` through the current hour. With no marker it
 starts at `merge_initial_start` (default `2026-12-13T00:00:00Z`). Date and hour
 predicates use strings and retain partition projection pruning. Bounded runs
-(`make merge ENV=security-live START=<ISO-8601> END=<ISO-8601>`) include the hours
+(`make merge ENV=<security-live|security-replay> START=<ISO-8601> END=<ISO-8601>`) include the hours
 containing both endpoints, add no overlap and never read or advance the marker.
 Both endpoints must include a timezone, and every requested hour must have
 settled: a bounded run whose last hour ends after the read cutoff (below) is
 rejected before any query, with the time it can be retried, rather than merging
-part of an hour it would never revisit. Normal runs use `make merge ENV=security-live`.
+part of an hour it would never revisit. Normal runs use `make merge ENV=<security-live|security-replay>`.
 Source reads and receipts use the same `_ingested_at <= cycle start - READ_SETTLE_SECONDS`
 cutoff. Terraform sets this lag to `normaliser_timeout_seconds + 60`, allowing
 in-flight writes to settle. The cutoff can precede the window start; an empty
@@ -706,7 +707,7 @@ carry the same `alert_id`. Notify publishes
 `NotifyPendingOldestSeconds` (0 when nothing waits); alarm
 `<prefix>-<env>-notify-pending-stale` fires above 600 seconds.
 
-**Status changes.** `make alert-close ENV=security-live ID=<alert_id> REASON=fp`
+**Status changes.** `make alert-close ENV=<security-live|security-replay> ID=<alert_id> REASON=fp`
 (any other lower-case word closes as `closed`) and `make alert-ack ... ID=…` are
 conditional: both read the alert and write only if its `updated_at` is unchanged;
 close needs `open` or `acknowledged` and removes the registry entry in the same
@@ -784,7 +785,7 @@ the row already in the table, so nothing is updated, and the flags are then
 removed. An older batch can never overwrite a newer row, even one changed less
 than a millisecond later.
 
-**Rebuilding.** `make project-requeue ENV=security-live [KIND=alerts|detections]`
+**Rebuilding.** `make project-requeue ENV=<security-live|security-replay> [KIND=alerts|detections]`
 sets `project_pending` on every occurrence and/or alert (a keys-only scan;
 `updated_at` is left alone), so the next cycles insert any row missing from the
 table. To rebuild a table from scratch, recreate it empty, then requeue.

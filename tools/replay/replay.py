@@ -130,6 +130,12 @@ def terraform_outputs(env, run=subprocess.run):
         if "-replay" not in value:
             raise ValueError(f"Refusing non-replay resource in output {key!r}: {value!r}")
         outputs[key] = value
+    settle = values.get("merge_read_settle_seconds")
+    if isinstance(settle, bool) or not isinstance(settle, int) or settle < 0:
+        raise ValueError(
+            f"Invalid or missing Terraform output 'merge_read_settle_seconds' for {env}"
+        )
+    outputs["merge_read_settle_seconds"] = settle
     return outputs
 
 
@@ -193,33 +199,35 @@ def dlq_count(raw_dlq_url, run=subprocess.run):
     )
 
 
-def find_receipt_key(landing_bucket, object_hash, run=subprocess.run):
+def find_receipt_key(landing_bucket, object_hash, *, prefixes, run=subprocess.run):
     suffix = f"/{object_hash}.json"
-    token = None
-    seen = set()
-    while True:
-        args = [
-            "s3api",
-            "list-objects-v2",
-            "--bucket",
-            landing_bucket,
-            "--prefix",
-            "landing/_receipts/",
-            "--no-paginate",
-        ]
-        if token:
-            args += ["--continuation-token", token]
-        page = aws_json(args, run=run)
-        for obj in page.get("Contents", []):
-            key = obj.get("Key", "")
-            if key.endswith(suffix):
-                return key
-        if not page.get("IsTruncated"):
-            return None
-        token = page.get("NextContinuationToken")
-        if not token or token in seen:
-            raise RuntimeError("Truncated S3 listing returned no new continuation token")
-        seen.add(token)
+    for prefix in prefixes:
+        token = None
+        seen = set()
+        while True:
+            args = [
+                "s3api",
+                "list-objects-v2",
+                "--bucket",
+                landing_bucket,
+                "--prefix",
+                prefix,
+                "--no-paginate",
+            ]
+            if token:
+                args += ["--continuation-token", token]
+            page = aws_json(args, run=run)
+            for obj in page.get("Contents", []):
+                key = obj.get("Key", "")
+                if key.endswith(suffix):
+                    return key
+            if not page.get("IsTruncated"):
+                break
+            token = page.get("NextContinuationToken")
+            if not token or token in seen:
+                raise RuntimeError("Truncated S3 listing returned no new continuation token")
+            seen.add(token)
+    return None
 
 
 def wait_for_receipt(
@@ -227,15 +235,23 @@ def wait_for_receipt(
     raw_dlq_url,
     object_hash,
     *,
+    upload_time,
     timeout_seconds=180,
     poll_interval=3.0,
     run=subprocess.run,
+    now=None,
     sleep=time.sleep,
     clock=time.monotonic,
 ):
+    now_fn = now or (lambda: datetime.now(UTC))
+    upload_date = upload_time.astimezone(UTC).date()
     deadline = clock() + timeout_seconds
     while True:
-        receipt_key = find_receipt_key(landing_bucket, object_hash, run=run)
+        current_date = now_fn().astimezone(UTC).date()
+        prefixes = sorted(
+            {f"landing/_receipts/arrival_date={d:%Y-%m-%d}/" for d in (upload_date, current_date)}
+        )
+        receipt_key = find_receipt_key(landing_bucket, object_hash, prefixes=prefixes, run=run)
         if receipt_key:
             result = run(  # noqa: S603 -- fixed executable and structured arguments
                 [
@@ -273,6 +289,25 @@ def wait_for_receipt(
                 f"Timed out after {timeout_seconds}s waiting for normaliser receipt {object_hash}"
             )
         sleep(poll_interval)
+
+
+def wait_for_merge_settle(
+    receipt,
+    settle_seconds,
+    *,
+    margin_seconds=5,
+    now=None,
+    sleep=time.sleep,
+):
+    ingested_raw = receipt.get("_ingested_at")
+    if not isinstance(ingested_raw, str) or not ingested_raw:
+        raise RuntimeError("Normaliser receipt is missing _ingested_at")
+    ingested_at = parse_utc(ingested_raw)
+    settle_at = ingested_at + timedelta(seconds=settle_seconds + margin_seconds)
+    now_fn = now or (lambda: datetime.now(UTC))
+    remaining = (settle_at - now_fn().astimezone(UTC)).total_seconds()
+    if remaining > 0:
+        sleep(remaining)
 
 
 def invoke_cycle_start(function_name, run=subprocess.run):
@@ -352,6 +387,17 @@ def run_cycle(
                 cycle_status = output.get("success", {}).get("value", {}).get("status")
                 if cycle_status != "succeeded":
                     raise RuntimeError(f"Unexpected cycle output status: {output!r}")
+                rows_out = output.get("merge_result", {}).get("value", {}).get("rows_out")
+                if not isinstance(rows_out, int) or isinstance(rows_out, bool) or rows_out <= 0:
+                    raise RuntimeError(
+                        f"Replay cycle merged zero rows (rows_out={rows_out!r}); "
+                        "check read_settle_seconds cutoff or event deduplication"
+                    )
+                if (
+                    output.get("decision_result", {}).get("value", {}).get("detection_ran")
+                    is not True
+                ):
+                    raise RuntimeError("Replay cycle skipped detection despite merged rows")
                 return exec_name, output
             if status in {"FAILED", "TIMED_OUT", "ABORTED"}:
                 raise RuntimeError(f"Replay cycle execution {exec_name} ended with {status}")
@@ -399,12 +445,10 @@ def verify_replay_results(
     expected_rules,
     min_shifted,
     max_shifted,
-    run_started_at,
     remapped_event_ids,
 ):
     lower = min_shifted - timedelta(seconds=1)
     upper = max_shifted + timedelta(seconds=1)
-    recent_cutoff = run_started_at.astimezone(UTC) - timedelta(seconds=30)
 
     alerts = {}
     for item in items:
@@ -429,9 +473,7 @@ def verify_replay_results(
         if not (lower <= anchor_dt <= upper):
             continue
         evidence = set(attr_str_list(item, "evidence_event_uids"))
-        updated_raw = attr_str(item, "updated_at")
-        updated_recent = bool(updated_raw and parse_utc(updated_raw) >= recent_cutoff)
-        if not (evidence & remapped_event_ids or updated_recent):
+        if not (evidence & remapped_event_ids):
             continue
         matched_occurrences.append(item)
 
@@ -512,16 +554,23 @@ def replay(
         current_time,
         run=run,
     )
-    receipt_key, _receipt = wait_for_receipt(
+    receipt_key, receipt = wait_for_receipt(
         outputs["landing_bucket"],
         outputs["raw_dlq_url"],
         object_hash,
+        upload_time=current_time,
         timeout_seconds=receipt_timeout,
         run=run,
+        now=now_fn,
         sleep=sleep,
         clock=clock,
     )
-    run_started_at = now_fn().astimezone(UTC)
+    wait_for_merge_settle(
+        receipt,
+        outputs["merge_read_settle_seconds"],
+        now=now_fn,
+        sleep=sleep,
+    )
     exec_name, _cycle_output = run_cycle(
         function_name=outputs["cycle_start_function_name"],
         state_machine_arn=outputs["cycle_state_machine_arn"],
@@ -536,7 +585,6 @@ def replay(
         expected_rules=expected_rules,
         min_shifted=min_shifted,
         max_shifted=max_shifted,
-        run_started_at=run_started_at,
         remapped_event_ids=remapped_event_ids,
     )
     summary = {
