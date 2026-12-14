@@ -74,13 +74,14 @@ under `fixtures/<rule_id>/<case>.json`:
   ],
   "expect": [
     [{"occurrence_key": "…", "anchor_time": "…", "severity": "high",
-      "event_count": 1, "dedup": ["account", "principal"]}]
+      "event_count": 1, "dedup": {"account_id": "…", "principal_key": "…"}}]
   ]
 }
 ```
 
 Each cycle gives exactly one of `records` and `records_from`, and `expect` has one
-list per cycle: the complete set the rule must produce at that slot. Records are
+list per cycle: the complete set the rule must produce at that slot, with
+`dedup` mapping each of the rule's `dedup_fields`, in order, to its value. Records are
 mapped by the real normaliser (`cloudtrail_row`) and staged as the merge stages
 them (the first delivery of an event wins). Result rows are read by
 `detect.occurrence()`, as Reconcile reads them, so the result contract is

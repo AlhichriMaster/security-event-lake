@@ -153,6 +153,10 @@ def run_case(rule, case, engine):
     staged, results = Staged(), []
     for index, (cycle, expected) in enumerate(zip(case["cycles"], case["expect"], strict=True)):
         staged.stage(cycle_records(cycle), cycle["staged_at"])
+        for entry in expected:
+            dedup = entry["dedup"]
+            if not isinstance(dedup, dict) or list(dedup) != rule["dedup_fields"]:
+                raise FixtureError(f"{rule['id']}: dedup maps the rule's dedup_fields in order")
         header, rows = engine(rule, cycle["slot"], staged)
         results.append(
             (

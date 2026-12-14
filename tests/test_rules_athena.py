@@ -28,8 +28,10 @@ CREATE = re.compile(
 
 
 class FakeAthena:
-    def __init__(self, fail=None, hang=False, poll_error=None):
-        self.poll_error = poll_error
+    def __init__(self, fail=None, hang=False, poll_error=None, stop_works=True):
+        self.poll_error = poll_error  # the first status poll of a matching statement raises
+        self.poll_failed = set()
+        self.stop_works = stop_works
         self.db = duckdb.connect()
         self.statements = []
         self.states = {}
@@ -86,7 +88,9 @@ class FakeAthena:
         return header, [[fixtures.cell(value) for value in row] for row in result.fetchall()]
 
     def get_query_execution(self, QueryExecutionId):  # noqa: N803
-        if self.poll_error and self.poll_error(self.statements[int(QueryExecutionId[1:])]):
+        sql = self.statements[int(QueryExecutionId[1:])]
+        if self.poll_error and self.poll_error(sql) and QueryExecutionId not in self.poll_failed:
+            self.poll_failed.add(QueryExecutionId)
             raise ConnectionError("network")
         state = self.states[QueryExecutionId][0]
         status = {"State": state}
@@ -96,6 +100,8 @@ class FakeAthena:
 
     def stop_query_execution(self, QueryExecutionId):  # noqa: N803
         self.stopped.append(QueryExecutionId)
+        if self.stop_works and self.states[QueryExecutionId][0] == "RUNNING":
+            self.states[QueryExecutionId] = ("CANCELLED", None)
 
     def get_paginator(self, name):
         assert name == "get_query_results"
@@ -186,7 +192,7 @@ def test_a_redelivered_event_is_inserted_once():
     athena = FakeAthena()
     rules = fixtures.load_rules()
     case = fixtures.load_case(fixtures.case_paths("logging_tampering")["threshold_plus_1"])
-    engine, inserted = rules_athena.athena_engine(
+    engine, inserted, _ = rules_athena.athena_engine(
         rules_athena.Runner(athena, WORKGROUP),
         rules_athena.dataclasses.replace(fixtures.CONFIG, workgroup=WORKGROUP, staged_db=DATABASE),
     )
@@ -422,3 +428,45 @@ def test_a_transient_delete_error_is_retried(monkeypatch):
     failures, _ = run(FakeAthena(), s3)
     assert failures == 0
     assert s3.deleted == [key]
+
+
+def test_an_insert_whose_polling_fails_is_still_reset():
+    # Each INSERT carrying S59's event commits, then its first status poll fails
+    # (fires, cycle 2, and threshold_exact).
+    def first_insert(sql):
+        return sql.startswith("INSERT") and "163cd816" in sql
+
+    athena = FakeAthena(poll_error=first_insert)
+    failures, out = run(athena)
+    assert "FAILED (insert api_activity: polling failed (ConnectionError))" in out
+    reset = f'DELETE FROM "{DATABASE}"."api_activity"'  # noqa: S608 -- fixed test name
+    failing = [i for i, sql in enumerate(athena.statements) if first_insert(sql)]
+    assert len(failing) == 2
+    assert all(athena.statements[i + 1] == reset for i in failing)
+    # Only those cases fail: every other case starts from empty tables.
+    assert failures == 2, out
+    assert "logging_tampering/threshold_plus_1: ok (1, 1)" in out
+
+
+def test_a_query_that_will_not_stop_aborts_the_run():
+    athena = FakeAthena(hang=True, stop_works=False)
+    clock = iter(range(0, 100_000, 10))
+    runner = rules_athena.Runner(athena, WORKGROUP, sleep=lambda _: None, clock=lambda: next(clock))
+    with pytest.raises(rules_athena.UnsettledQuery):
+        runner.query("SELECT 1", "probe")
+
+
+def test_dedup_must_map_the_rules_fields(monkeypatch):
+    load = fixtures.load_case
+
+    def as_list(path):
+        case = copy.deepcopy(load(path))
+        for expected in case.get("expect", []):
+            for entry in expected:
+                entry["dedup"] = list(entry["dedup"].values())
+        return case
+
+    monkeypatch.setattr(fixtures, "load_case", as_list)
+    failures, out = run(FakeAthena())
+    assert "threshold_exact: FAILED (FixtureError)" in out
+    assert failures == 5  # every case with an expected occurrence

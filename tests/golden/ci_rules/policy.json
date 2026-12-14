@@ -17,6 +17,7 @@
         "glue:CreateDatabase",
         "glue:GetDatabase",
         "glue:DeleteDatabase",
+        "glue:GetTables",
         "glue:CreateTable",
         "glue:GetTable",
         "glue:UpdateTable",

@@ -313,7 +313,10 @@ def test_rules_role_policy_is_frozen_and_scoped_to_ci(tmp_path):
         for action in (row["Action"] if isinstance(row["Action"], list) else [row["Action"]])
     }
     assert not any(action.endswith(":*") for action in actions)
-    assert not {"glue:GetDatabases", "glue:GetTables", "s3:ListAllMyBuckets"} & actions
+    # GetTables (DROP DATABASE checks the tables) is scoped to ci_* above;
+    # listing every database or bucket is not needed.
+    assert "glue:GetTables" in statements["CiCatalog"]["Action"]
+    assert not {"glue:GetDatabases", "s3:ListAllMyBuckets"} & actions
 
 
 def test_ci_workgroup_is_separate_from_the_writer():

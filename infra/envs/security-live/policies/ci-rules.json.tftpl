@@ -8,7 +8,7 @@
     },
     {
       "Sid": "CiCatalog", "Effect": "Allow",
-      "Action": ["glue:CreateDatabase", "glue:GetDatabase", "glue:DeleteDatabase", "glue:CreateTable", "glue:GetTable", "glue:UpdateTable", "glue:DeleteTable", "glue:GetPartitions", "glue:BatchGetPartition"],
+      "Action": ["glue:CreateDatabase", "glue:GetDatabase", "glue:DeleteDatabase", "glue:GetTables", "glue:CreateTable", "glue:GetTable", "glue:UpdateTable", "glue:DeleteTable", "glue:GetPartitions", "glue:BatchGetPartition"],
       "Resource": ["${glue_arn}:catalog", "${glue_arn}:database/ci_*", "${glue_arn}:table/ci_*/*"]
     },
     {

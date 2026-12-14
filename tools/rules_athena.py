@@ -52,10 +52,16 @@ DML_TYPES = {
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
 INSERT_BATCH = 25
 QUERY_TIMEOUT_S = 300
+SETTLE_TIMEOUT_S = 60
 
 
 class AthenaError(RuntimeError):
     """Safe to print: a label and Athena's state and error category only."""
+
+
+class UnsettledQuery(RuntimeError):
+    """A query could not be confirmed finished: tables may still change, so the
+    run aborts to cleanup rather than evaluate another case on them."""
 
 
 def database_name(now, token):
@@ -144,9 +150,8 @@ class Runner:
                     raise AthenaError(f"{label}: timed out")
                 self.sleep(0.5)
         except Exception as exc:
-            # Never leave a submitted statement running behind the cleanup.
-            with contextlib.suppress(Exception):  # best effort; the drops use IF EXISTS
-                self.client.stop_query_execution(QueryExecutionId=query_id)
+            # Never leave a submitted statement running behind a reset or cleanup.
+            self.settle(query_id, label)
             if isinstance(exc, AthenaError):
                 raise
             raise AthenaError(f"{label}: polling failed ({type(exc).__name__})") from None
@@ -158,20 +163,40 @@ class Runner:
             )
         return query_id
 
+    def settle(self, query_id, label):
+        """Stop a query and wait until Athena reports it finished."""
+        with contextlib.suppress(Exception):
+            self.client.stop_query_execution(QueryExecutionId=query_id)
+        deadline = self.clock() + SETTLE_TIMEOUT_S
+        while True:  # poll at least once, however coarse the clock
+            with contextlib.suppress(Exception):
+                execution = self.client.get_query_execution(QueryExecutionId=query_id)
+                if execution["QueryExecution"]["Status"]["State"] in TERMINAL:
+                    return
+            if self.clock() > deadline:
+                break
+            self.sleep(1)
+        raise UnsettledQuery(f"{label}: could not confirm the query finished")
+
     def rows(self, sql, label):
         return detect.result_rows(self.client, self.query(sql, label))
 
 
 def athena_engine(runner, config):
     """A rule_fixtures engine: insert only rows not yet in Athena, as later
-    merges add only new events, then run the rendered rule unchanged."""
+    merges add only new events, then run the rendered rule unchanged.
+
+    `touched` names every table an INSERT was submitted to, recorded before
+    submission: an INSERT can commit even when its status poll fails."""
     inserted = {name: set() for name in fixtures.STAGED}
+    touched = set()
 
     def engine(rule, slot, staged):
         for name, rows in staged.tables.items():
             new = [(key, row) for key, row in rows.items() if key not in inserted[name]]
             for start in range(0, len(new), INSERT_BATCH):
                 batch = new[start : start + INSERT_BATCH]
+                touched.add(name)
                 runner.query(
                     insert_sql(config.staged_db, name, [row for _, row in batch]),
                     f"insert {name}",
@@ -179,7 +204,7 @@ def athena_engine(runner, config):
                 inserted[name].update(key for key, _ in batch)
         return runner.rows(detect.render(rule, slot, config), f"rule {rule['id']}")
 
-    return engine, inserted
+    return engine, inserted, touched
 
 
 def run_cases(runner, config, rules, out):
@@ -192,7 +217,7 @@ def run_cases(runner, config, rules, out):
             if case.get("not_applicable"):
                 print(f"{label}: n/a", file=out)
                 continue
-            engine, inserted = athena_engine(runner, config)
+            engine, _, touched = athena_engine(runner, config)
             try:
                 results = fixtures.run_case(rule, case, engine)
             except (AthenaError, detect.DetectionError, fixtures.FixtureError) as exc:
@@ -213,7 +238,7 @@ def run_cases(runner, config, rules, out):
                     counts = ", ".join(str(len(got)) for _, got, _ in results)
                     print(f"{label}: ok ({counts})", file=out)
             finally:
-                for name in [name for name, keys in inserted.items() if keys]:
+                for name in sorted(touched):
                     runner.query(f"DELETE FROM {table(config.staged_db, name)}", f"reset {name}")
     return failures
 
