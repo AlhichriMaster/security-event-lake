@@ -20,7 +20,8 @@
       {"name": "alert_id", "type": "string"},
       {"name": "last_produced_slot", "type": "string"},
       {"name": "created_at", "type": "timestamp"},
-      {"name": "updated_at", "type": "timestamp"}
+      {"name": "updated_at", "type": "timestamp"},
+      {"name": "revision", "type": "string", "source": "updated_at"}
     ]
   },
   "alerts": {
@@ -40,7 +41,8 @@
       {"name": "notified_at", "type": "timestamp"},
       {"name": "close_reason", "type": "string"},
       {"name": "created_at", "type": "timestamp"},
-      {"name": "updated_at", "type": "timestamp"}
+      {"name": "updated_at", "type": "timestamp"},
+      {"name": "revision", "type": "string", "source": "updated_at"}
     ]
   }
 }

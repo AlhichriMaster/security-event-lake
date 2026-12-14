@@ -498,7 +498,11 @@ def notify(event, *, state, sns, topic_arn, cloudwatch, namespace, now):
             }
             | PROJECT,
             ["notify_pending", "notify_since"],
-            condition="max_severity = :sent AND attribute_exists(notify_pending)",
+            # updated_at as read too: a change since (alert-ack, perhaps stamped
+            # by a faster clock) must never be overwritten with an earlier time.
+            condition=(
+                "max_severity = :sent AND attribute_exists(notify_pending) AND updated_at = :read"
+            ),
             values={":sent": alert["max_severity"]},
         )
         client = state.meta.client
@@ -506,7 +510,8 @@ def notify(event, *, state, sns, topic_arn, cloudwatch, namespace, now):
             fenced_write(state, execution_arn, [mark])
             counts["sent"] += 1
         except client.exceptions.TransactionCanceledException:
-            # Escalated since it was read: still pending, so the next cycle sends again.
+            # Escalated or otherwise changed since it was read: still pending, so
+            # the next cycle re-reads it and sends again (at least once).
             counts["changed"] += 1
             still_pending.append(alert)
     current = now()

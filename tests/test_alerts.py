@@ -903,6 +903,34 @@ def test_an_alert_changed_during_notifys_member_reads_waits_for_the_next_cycle()
     assert run_notify(state, clock)[0]["sent"] == 1
 
 
+def test_an_ack_during_publishing_is_never_overwritten_with_an_earlier_time():
+    """Codex PROJ-002: mark-sent is conditional on the updated_at it read, so an
+    ack stamped meanwhile by a faster clock keeps its later updated_at."""
+    state, clock = assigned(occurrence("e1", 0))
+    (key,) = alert_items(state)
+    ahead = "2026-12-14T09:00:00.000000Z"
+
+    class AckDuringPublish(FakeSNS):
+        def publish(self, **kwargs):
+            super().publish(**kwargs)
+            state.items[(key, "ALERT")].update(status="acknowledged", updated_at=ahead)
+
+    sns, cloudwatch = AckDuringPublish(), FakeCloudWatch()
+    counts = alerts.notify(
+        EVENT,
+        state=state,
+        sns=sns,
+        topic_arn="topic",
+        cloudwatch=cloudwatch,
+        namespace="SecurityEventLake/sec-live",
+        now=clock,
+    )
+    assert counts == {"sent": 0, "cleared": 0, "changed": 1}
+    alert = alert_items(state)[key]
+    assert alert["updated_at"] == ahead and alert["notify_pending"] == "1"
+    assert "notified_severity" not in alert
+
+
 def test_notify_when_superseded_sends_nothing():
     state, clock = assigned(occurrence("e1", 0))
     state.items[("STATE", "STATE")]["active_execution"] = OTHER

@@ -718,9 +718,10 @@ crash can delay a projection but never change the state.
 | `alerts` | alert | `alert_id` | `month(created_at)` | the alert attributes above, without the work-queue flags and `notify_since` |
 
 Columns are listed in `pipeline/projection.json`, which both the code and
-Terraform read. Timestamps are `timestamp(6)` (UTC), `dedup_values` is a JSON
-string, `evidence_event_uids` is an array of strings, and an attribute an item
-does not have yet is NULL.
+Terraform read. Timestamps are UTC (Athena keeps Iceberg timestamps to the
+millisecond), `dedup_values` is a JSON string, `evidence_event_uids` is an array
+of strings, and an attribute an item does not have yet is NULL. `revision` is
+the item's `updated_at` text, exact to the microsecond: it orders versions.
 
 **What is projected.** Every write that moves an occurrence's or alert's
 `updated_at` also sets `project_pending = "1"`: Reconcile's creates, updates and
@@ -733,8 +734,10 @@ bookkeeping (clearing a work-queue flag, parking) leaves `updated_at` and
 
 **`updated_at` only moves forward.** Each writer stamps `max(now, previous +
 1 µs)`, so two changes in one step, or a host whose clock lags the cycle's, still
-give a strictly later value. The projection relies on this to let only newer
-content win.
+give a strictly later value. Every writer of an existing item is also
+conditional on the `updated_at` it read (Notify's mark-sent included), so a
+later stamp is never overwritten by an earlier one. The projection relies on
+this to let only newer content win.
 
 **Each run.**
 
@@ -745,12 +748,16 @@ content win.
    `s3://<platform>/projection/<table>/batch=<batch_id>/rows.json` (lake key; the
    prefix expires after 7 days), checks the cycle claim, and runs one `MERGE`
    from the external table `<table>_batch` (JSON, injected `batch` partition):
-   insert a new id; replace a row only when the staged `updated_at` is later.
+   insert a new id; replace a row only when the staged `revision` is later. The
+   guard never compares timestamps, which Athena rounds to the millisecond.
    Item values never enter SQL text, only the hex `batch_id`.
 3. Removes each flag, conditional on the `updated_at` it read. An item changed
    since then keeps its flag (`requeued`) and is projected again next cycle.
-4. Sets `STATE.projected_through` to the cycle time when nothing was deferred.
-   It is a monitoring marker; work is chosen by the queue, not by time.
+4. Sets `STATE.projected_through` to the cycle time only when nothing was
+   deferred or requeued and a final index read finds the queue empty. That read
+   is eventually consistent, so a change committed a moment earlier may not show
+   yet; it is projected next cycle all the same. The marker is for monitoring;
+   work is chosen by the queue, not by time.
 
 A run that did work, or failed, writes a `run_log` row with step `project`; a
 failure also sends a summary (stage, check, counts; no values) to the ops topic
@@ -758,9 +765,10 @@ and fails the cycle with every flag still set. A run that lost the cycle claim
 stops without writing anything more. An empty queue runs no query.
 
 **Idempotence.** Re-running Project, including after a crash between the `MERGE`
-and the flag removals, changes nothing: every staged row's `updated_at` equals
+and the flag removals, changes nothing: every staged row's `revision` equals
 the row already in the table, so nothing is updated, and the flags are then
-removed. An older batch can never overwrite a newer row.
+removed. An older batch can never overwrite a newer row, even one changed less
+than a millisecond later.
 
 **Rebuilding.** `make project-requeue ENV=security-live [KIND=alerts|detections]`
 sets `project_pending` on every occurrence and/or alert (a keys-only scan;

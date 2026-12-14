@@ -92,11 +92,15 @@ def cell(kind, column, value):
 
 
 def row(kind, item):
+    """`revision` is the item's updated_at text: fixed-width, so it orders exactly
+    as updated_at does, to the microsecond. Athena keeps Iceberg timestamps only
+    to the millisecond, so the MERGE guard compares revision, never updated_at."""
     spec = TABLES[kind]
     values = {
-        column["name"]: cell(kind, column, item.get(column["name"])) for column in spec["columns"]
+        column["name"]: cell(kind, column, item.get(column.get("source", column["name"])))
+        for column in spec["columns"]
     }
-    for required in (spec["id"], "updated_at", "created_at"):
+    for required in (spec["id"], "updated_at", "created_at", "revision"):
         if values[required] is None:
             raise ProjectionError(f"{kind}.{required} is missing")
     return values
@@ -113,7 +117,7 @@ def batch_id(execution_arn, cycle, kind):
 def source_column(column):
     name = ident(column["name"])
     if column["type"] == "timestamp":
-        # Microseconds matter: updated_at moves forward by as little as 1 us.
+        # For analytics; Athena may keep only milliseconds, so ordering uses revision.
         return f"CAST(replace(replace({name}, 'T', ' '), 'Z', '') AS timestamp(6)) AS {name}"
     return name
 
@@ -124,14 +128,14 @@ def merge_sql(database, kind, batch):
         raise ProjectionError("batch id must be 32 lowercase hex characters")
     spec = TABLES[kind]
     names = [ident(column["name"]) for column in spec["columns"]]
-    key, updated = ident(spec["id"]), ident("updated_at")
+    key, revision = ident(spec["id"]), ident("revision")
     select = ", ".join(source_column(column) for column in spec["columns"])
     return (
         f"MERGE INTO {table(database, kind)} t "
         f"USING (SELECT {select} FROM {table(database, kind + '_batch')} "
         f"WHERE batch = {literal(batch)}) s "
         f"ON t.{key} = s.{key} "
-        f"WHEN MATCHED AND s.{updated} > t.{updated} THEN UPDATE SET "
+        f"WHEN MATCHED AND s.{revision} > t.{revision} THEN UPDATE SET "
         + ", ".join(f"{name} = s.{name}" for name in names)
         + f" WHEN NOT MATCHED THEN INSERT ({', '.join(names)}) "
         f"VALUES ({', '.join('s.' + name for name in names)})"
@@ -227,8 +231,15 @@ def project(event, *, config, state, athena, s3, sns, now, run_id, monotonic=tim
         if items:
             current = "run_log"
             audit("succeeded")
-        if not counts["deferred"]:
-            current = "marker"
+        # Advance only when this run left nothing behind and the queue looks empty
+        # (an index read, so eventually consistent: a change committed in the last
+        # moment may not show yet; it is projected next cycle all the same).
+        current = "marker"
+        if (
+            not counts["deferred"]
+            and not counts["requeued"]
+            and not index_keys(state, INDEX, "1", limit=1)
+        ):
             try:
                 state.update_item(
                     Key=STATE_KEY,

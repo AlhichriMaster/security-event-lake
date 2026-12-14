@@ -21,7 +21,7 @@ from test_alerts import (
 )
 
 from pipeline import project
-from pipeline.detect import DetectionError
+from pipeline.detect import DetectionError, later
 from pipeline.merge import MergeFailure, QueryResult
 
 CONFIG = project.Config(
@@ -67,10 +67,22 @@ class FakeS3:
         self.objects[(kwargs["Bucket"], kwargs["Key"])] = kwargs["Body"].decode()
 
 
+GUARD = re.compile(r'WHEN MATCHED AND s\."(\w+)" > t\."(\w+)" THEN UPDATE')
+
+
+def stored(kind, values):
+    """A row as Athena keeps it: Iceberg timestamps to the millisecond only."""
+    kept = dict(values)
+    for column in project.TABLES[kind]["columns"]:
+        if column["type"] == "timestamp" and kept[column["name"]] is not None:
+            kept[column["name"]] = kept[column["name"]][:23] + "000Z"
+    return kept
+
+
 class FakeAthena:
     """Iceberg tables as dicts by id, with the MERGE's semantics: insert a new id,
-    replace a row only when the source updated_at is later (fixed-width ISO
-    timestamps order as strings, as timestamp(6) values do)."""
+    replace a row only when the guard column the SQL names is later in the source
+    than in the stored row, which keeps timestamps to the millisecond only."""
 
     def __init__(self, s3, fail=None):
         self.s3, self.fail = s3, fail
@@ -85,6 +97,8 @@ class FakeAthena:
             self.run_log.append(statement)
             return QueryResult([], 1)
         kind, batch = MERGE.match(statement).groups()
+        source_column, target_column = GUARD.search(statement).groups()
+        assert source_column == target_column
         assert table == kind and check == "merge"
         if self.fail == kind:
             raise MergeFailure("merge:athena_failed", kind)
@@ -92,9 +106,9 @@ class FakeAthena:
         body = self.s3.objects[("platform", f"projection/{kind}/batch={batch}/rows.json")]
         target, key, updated = self.tables[kind], project.TABLES[kind]["id"], 0
         for line in body.splitlines():
-            source = json.loads(line)
+            source = stored(kind, json.loads(line))
             old = target.get(source[key])
-            if old is None or source["updated_at"] > old["updated_at"]:
+            if old is None or source[source_column] > old[target_column]:
                 target[source[key]] = source
                 updated += 1
         return QueryResult([], updated)
@@ -139,7 +153,9 @@ def expected(state, kind):
     items = (
         occurrence_items(state).values() if kind == "detections" else alert_items(state).values()
     )
-    return {item[project.TABLES[kind]["id"]]: project.row(kind, item) for item in items}
+    return {
+        item[project.TABLES[kind]["id"]]: stored(kind, project.row(kind, item)) for item in items
+    }
 
 
 def queued(state):
@@ -216,14 +232,65 @@ def test_a_change_during_project_stays_queued_for_the_next_cycle():
             status="closed", updated_at="2026-12-14T06:00:00.000000Z", project_pending="1"
         )
 
-    athena.before_merge = close
+    def close_unseen():  # and the index has not caught up with it yet
+        close()
+        state.hidden_indexes.add("project_pending")
+
+    athena.before_merge = close_unseen
     counts = run_project(state, s3, athena, sns, clock)
     athena.before_merge = lambda: None
+    state.hidden_indexes.clear()
     assert counts["requeued"] == 1 and queued(state) == {key}
+    assert "projected_through" not in state.items[("STATE", "STATE")]  # work left behind
     assert athena.tables["alerts"][state.items[key]["alert_id"]]["status"] == "open"
     run_project(state, s3, athena, sns, clock)
     assert athena.tables["alerts"][state.items[key]["alert_id"]]["status"] == "closed"
     assert queued(state) == set()
+
+
+def test_versions_a_microsecond_apart_are_ordered_exactly():
+    """Codex PROJ-001: Athena keeps Iceberg timestamps to the millisecond, so the
+    guard compares the exact revision text, never the timestamp."""
+    state, s3, athena, sns, clock = alerted(flagged("e1", 0))
+    run_project(state, s3, athena, sns, clock)
+    first = copy.deepcopy(s3.objects)
+    (key,) = [key for key in state.items if key[1] == "ALERT"]
+    alert = state.items[key]
+    previous = alert["updated_at"]
+    alert.update(  # the next change, 1 us later (detect.later)
+        status="acknowledged",
+        updated_at=later(previous, previous),
+        project_pending="1",
+    )
+    assert alert["updated_at"][:23] == previous[:23]  # same millisecond
+    counts = run_project(state, s3, athena, sns, clock)
+    assert counts["rows_updated"] == 1
+    row = athena.tables["alerts"][alert["alert_id"]]
+    assert row["status"] == "acknowledged" and row["revision"] == alert["updated_at"]
+    newer = copy.deepcopy(athena.tables)
+    for (_, path), body in first.items():  # replaying the older batch changes nothing
+        kind, batch = re.match(r"projection/(\w+)/batch=(\w+)/", path).groups()
+        s3.objects[("platform", path)] = body
+        athena.execute(project.merge_sql(CONFIG.curated_db, kind, batch), table=kind, check="merge")
+    assert athena.tables == newer
+    alert["project_pending"] = "1"  # and re-projecting the same version changes nothing
+    assert run_project(state, s3, athena, sns, clock)["rows_updated"] == 0
+    assert athena.tables == newer
+
+
+def test_the_marker_waits_while_the_queue_still_has_work():
+    state, s3, athena, sns, clock = alerted(flagged("e1", 0))
+
+    def arrives():  # a change committed while Project runs, after its queue read
+        state.put(flagged("late", 30, dedup="z"))
+
+    athena.before_merge = arrives
+    counts = run_project(state, s3, athena, sns, clock)
+    assert counts["requeued"] == 0 and counts["deferred"] is False
+    assert "projected_through" not in state.items[("STATE", "STATE")]
+    athena.before_merge = lambda: None
+    run_project(state, s3, athena, sns, clock)
+    assert state.items[("STATE", "STATE")]["projected_through"]
 
 
 def test_index_lag_never_reprojects_an_item_already_cleared(monkeypatch):
@@ -333,6 +400,7 @@ def test_rows_carry_every_column_typed_for_the_batch_table():
     assert values["dedup_values"] == '{"account_id":"a"}'
     assert values["evidence_event_uids"] == ["u1", "u2"] and values["geo_version"] is None
     assert "project_pending" not in values and "assign_pending" not in values
+    assert values["revision"] == item["updated_at"]
 
 
 def test_the_merge_carries_no_values_and_keeps_microseconds():
@@ -340,11 +408,11 @@ def test_the_merge_carries_no_values_and_keeps_microseconds():
     assert sql.startswith('MERGE INTO "sec_live_curated"."alerts" t USING (SELECT ')
     assert 'FROM "sec_live_curated"."alerts_batch" WHERE batch = \'' + "0" * 32 + "') s" in sql
     assert 'ON t."alert_id" = s."alert_id"' in sql
-    assert 'WHEN MATCHED AND s."updated_at" > t."updated_at" THEN UPDATE SET' in sql
+    assert 'WHEN MATCHED AND s."revision" > t."revision" THEN UPDATE SET' in sql
     assert "WHEN NOT MATCHED THEN INSERT" in sql
     cast = "CAST(replace(replace(\"updated_at\", 'T', ' '), 'Z', '') AS timestamp(6))"
     assert f'{cast} AS "updated_at"' in sql
-    assert "from_iso8601" not in sql  # millisecond precision would hide 1 us steps
+    assert '"revision" = s."revision"' in sql
     for bad in ["0" * 31, "'; DROP", "G" * 32]:
         with pytest.raises(project.ProjectionError):
             project.merge_sql("sec_live_curated", "alerts", bad)
