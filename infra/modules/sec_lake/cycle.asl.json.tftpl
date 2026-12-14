@@ -124,11 +124,66 @@
       "Default": "Detect"
     },
     "Detect": {
-      "Type": "Pass",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${detect_function_arn}",
+        "Payload": {
+          "slot.$": "$.slot",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime",
+          "step": "detect"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.detect_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        }
+      ],
       "Next": "Reconcile"
     },
     "Reconcile": {
-      "Type": "Pass",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${detect_function_arn}",
+        "Payload": {
+          "slot.$": "$.slot",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime",
+          "step": "reconcile",
+          "detect.$": "$.detect_result.value"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.reconcile_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        }
+      ],
       "Next": "AssignAlerts"
     },
     "AssignAlerts": {

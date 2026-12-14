@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlhichriMaster/security-event-lake/detections/rule.schema.json",
+  "title": "Detection rule",
+  "description": "One file per rule at detections/rules/<id>.yaml (plan 7.1). See detections/README.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "version",
+    "severity",
+    "attack",
+    "sql",
+    "lookback",
+    "lookahead",
+    "suppression",
+    "dedup_fields",
+    "requires_baseline"
+  ],
+  "properties": {
+    "id": {
+      "description": "Unique rule id; must equal the file stem.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,62}$"
+    },
+    "version": {
+      "description": "Bump when the logic changes; old occurrences are then retracted and new ones created.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "severity": {"$ref": "#/$defs/severity"},
+    "attack": {
+      "description": "MITRE ATT&CK technique ids.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"}
+    },
+    "sql": {
+      "description": "Path of the rule's SQL, relative to the detections directory.",
+      "type": "string",
+      "pattern": "^sql/[a-z0-9_]+\\.sql$"
+    },
+    "lookback": {"$ref": "#/$defs/duration"},
+    "lookahead": {"$ref": "#/$defs/duration"},
+    "suppression": {"$ref": "#/$defs/duration"},
+    "dedup_fields": {
+      "description": "Result columns that identify one alert; account_id is always one of them.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "contains": {"const": "account_id"},
+      "items": {"$ref": "#/$defs/name"}
+    },
+    "requires_baseline": {"type": "boolean"},
+    "params": {
+      "description": "Rendered into the SQL as $param_<name> typed literals.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {
+        "oneOf": [
+          {"$ref": "#/$defs/scalar"},
+          {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/scalar"}}
+        ]
+      }
+    },
+    "allow_list": {
+      "description": "Rendered into the SQL as $allow_<field> string arrays.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"type": "string"}
+      }
+    }
+  },
+  "$defs": {
+    "severity": {"enum": ["low", "medium", "high", "critical"]},
+    "duration": {
+      "description": "A whole number of seconds, minutes, hours or days, e.g. 5m or 1h.",
+      "type": "string",
+      "pattern": "^[0-9]{1,6}[smhd]$"
+    },
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
+    "scalar": {"type": ["string", "integer", "number", "boolean"]}
+  }
+}

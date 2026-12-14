@@ -59,9 +59,11 @@ def invoke(env, run=subprocess.run):
         payload = json.loads(output.read_text())
         if not isinstance(payload, dict) or not (
             (
-                set(payload) == {"started", "reason"}
+                set(payload) == {"started", "reason", "name"}
                 and payload["started"] is False
                 and payload["reason"] == "duplicate"
+                and isinstance(payload["name"], str)
+                and re.fullmatch(r"manual-\d{8}T\d{6}Z", payload["name"])
             )
             or (
                 set(payload) == {"started", "name"}

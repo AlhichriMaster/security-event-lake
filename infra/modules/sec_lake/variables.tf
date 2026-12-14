@@ -170,3 +170,13 @@ variable "cycle_schedule_enabled" {
   type        = bool
   default     = false
 }
+
+variable "detection_horizon_hours" {
+  description = "Detection horizon H: each cycle re-evaluates anchors from slot - H to slot (plan D7)."
+  type        = number
+  default     = 24
+  validation {
+    condition     = var.detection_horizon_hours >= 1 && var.detection_horizon_hours <= 168 && floor(var.detection_horizon_hours) == var.detection_horizon_hours
+    error_message = "detection_horizon_hours must be a whole number of hours from 1 to 168."
+  }
+}

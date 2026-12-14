@@ -1,0 +1,135 @@
+{
+  "Statement": [
+    {
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:StopQueryExecution",
+        "athena:GetQueryResults"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:aws:athena:us-east-1:111111111111:workgroup/sec-live-writer",
+      "Sid": "WriterQueries"
+    },
+    {
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:GetPartitions",
+        "glue:BatchGetPartition"
+      ],
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:glue:us-east-1:111111111111:catalog",
+        "arn:aws:glue:us-east-1:111111111111:database/sec_live_staged",
+        "arn:aws:glue:us-east-1:111111111111:table/sec_live_staged/api_activity",
+        "arn:aws:glue:us-east-1:111111111111:table/sec_live_staged/authentication",
+        "arn:aws:glue:us-east-1:111111111111:table/sec_live_staged/detection_finding"
+      ],
+      "Sid": "StagedCatalog"
+    },
+    {
+      "Action": "s3:GetObject",
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::platform-offline/warehouse/sec_live_staged/*",
+      "Sid": "StagedObjects"
+    },
+    {
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::platform-offline/athena-results/writer/*",
+      "Sid": "QueryResults"
+    },
+    {
+      "Action": "s3:ListBucket",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "warehouse/sec_live_staged/*",
+            "athena-results/writer/*"
+          ]
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::platform-offline",
+      "Sid": "PlatformList"
+    },
+    {
+      "Action": "s3:GetBucketLocation",
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::platform-offline",
+      "Sid": "BucketLocation"
+    },
+    {
+      "Action": [
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:aws:kms:us-east-1:111111111111:key/offline",
+      "Sid": "LakeKey"
+    },
+    {
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:Query",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem"
+      ],
+      "Condition": {
+        "ForAllValues:StringLike": {
+          "dynamodb:LeadingKeys": [
+            "OCC#*"
+          ]
+        },
+        "Null": {
+          "dynamodb:LeadingKeys": "false"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state",
+      "Sid": "Occurrences"
+    },
+    {
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:ConditionCheckItem"
+      ],
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "dynamodb:LeadingKeys": [
+            "STATE"
+          ]
+        },
+        "Null": {
+          "dynamodb:LeadingKeys": "false"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state",
+      "Sid": "StateMarkers"
+    },
+    {
+      "Action": "sns:Publish",
+      "Effect": "Allow",
+      "Resource": "arn:aws:sns:us-east-1:111111111111:sec-live-ops",
+      "Sid": "OpsAlert"
+    },
+    {
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-live-detect:log-stream:*",
+      "Sid": "Logs"
+    }
+  ],
+  "Version": "2012-10-17"
+}

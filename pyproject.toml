@@ -8,8 +8,11 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "boto3>=1.42",
+    "jsonschema>=4.23",
     "pyarrow==24.*",
     "pytest>=8",
+    "pyyaml>=6",
     "ruff>=0.6",
 ]
 

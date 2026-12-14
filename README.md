@@ -34,9 +34,17 @@ markers. Guard fences old writer queries and exits successfully when busy.
 Retries preserve Guard's admission decision and do not duplicate cycle audits.
 The 20-minute no-success alarm watches MarkSuccess's `CycleSucceeded` metric,
 so busy exits cannot hide a stalled cycle.
-Detection through notification remain named Pass placeholders. Use
+AssignAlerts through notification remain named Pass placeholders. Use
 `make cycle ENV=security-live` for a manual run; the schedule is enabled only in
 security-live. See the [cycle state and audit contract](docs/data-dictionary.md#cycle-state-and-audit-rows-17).
+
+Detect and Reconcile run every rule over the last 24 hours on each full cycle
+and make the stored occurrences match: new ones are created, changed ones
+updated, and ones no longer produced are retracted. To add a rule, put
+`detections/rules/<id>.yaml` and `detections/sql/<id>.sql` side by side (see
+[detections/README.md](detections/README.md)); CI validates the YAML against
+`detections/rule.schema.json` and renders the SQL. See the
+[occurrence contract](docs/data-dictionary.md#detection-occurrences-18).
 
 ## Layout
 

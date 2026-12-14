@@ -1,0 +1,14 @@
+# Test-only rule (not deployed): exercises every placeholder kind the renderer
+# supports. Real rules live in detections/rules/ from #21 on.
+id: fixture_root_use
+version: 1
+severity: high
+attack: [T1078.004]
+sql: sql/fixture_root_use.sql
+lookback: 5m
+lookahead: 30m
+suppression: 1h
+dedup_fields: [account_id, principal_key]
+requires_baseline: false
+params: {min_calls: 1, sensitive_only: false, ratio: 0.5, label: "o'root", sources: [iam.amazonaws.com, sts.amazonaws.com]}
+allow_list: {event_name: [GetCallerIdentity], src_ip: []}
