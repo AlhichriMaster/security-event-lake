@@ -117,6 +117,7 @@ def terraform_outputs(env, run=subprocess.run):
     required = {
         "raw_bucket": BUCKET_RE,
         "landing_bucket": BUCKET_RE,
+        "raw_queue_url": SQS_URL_RE,
         "raw_dlq_url": SQS_URL_RE,
         "state_table_name": TABLE_RE,
         "cycle_start_function_name": FUNCTION_RE,
@@ -180,13 +181,13 @@ def upload_capture(raw_bucket, capture_name, run_id, records, upload_time, run=s
     return key, object_hash
 
 
-def dlq_count(raw_dlq_url, run=subprocess.run):
+def queue_counts(queue_url, run=subprocess.run):
     response = aws_json(
         [
             "sqs",
             "get-queue-attributes",
             "--queue-url",
-            raw_dlq_url,
+            queue_url,
             "--attribute-names",
             "ApproximateNumberOfMessages",
             "ApproximateNumberOfMessagesNotVisible",
@@ -194,9 +195,14 @@ def dlq_count(raw_dlq_url, run=subprocess.run):
         run=run,
     )
     attrs = response.get("Attributes") or {}
-    return int(attrs.get("ApproximateNumberOfMessages", 0)) + int(
+    return int(attrs.get("ApproximateNumberOfMessages", 0)), int(
         attrs.get("ApproximateNumberOfMessagesNotVisible", 0)
     )
+
+
+def dlq_count(raw_dlq_url, run=subprocess.run):
+    visible, in_flight = queue_counts(raw_dlq_url, run=run)
+    return visible + in_flight
 
 
 def find_receipt_key(landing_bucket, object_hash, *, prefixes, run=subprocess.run):
@@ -236,6 +242,7 @@ def wait_for_receipt(
     object_hash,
     *,
     upload_time,
+    raw_queue_url="",
     timeout_seconds=180,
     poll_interval=3.0,
     run=subprocess.run,
@@ -280,13 +287,14 @@ def wait_for_receipt(
             return receipt_key, receipt
         if clock() >= deadline:
             dlq_depth = dlq_count(raw_dlq_url, run=run)
-            if dlq_depth > 0:
-                raise RuntimeError(
-                    f"Normaliser receipt {object_hash} missing and replay DLQ has "
-                    f"{dlq_depth} message(s)"
-                )
+            if raw_queue_url:
+                q_vis, q_in_flight = queue_counts(raw_queue_url, run=run)
+                queue_detail = f"raw queue visible={q_vis}, in_flight={q_in_flight}; "
+            else:
+                queue_detail = ""
             raise RuntimeError(
-                f"Timed out after {timeout_seconds}s waiting for normaliser receipt {object_hash}"
+                f"Timed out after {timeout_seconds}s waiting for normaliser receipt {object_hash} "
+                f"({queue_detail}replay DLQ depth={dlq_depth}, may include earlier runs)"
             )
         sleep(poll_interval)
 
@@ -356,6 +364,7 @@ def run_cycle(
     timeout_seconds=300,
     poll_interval=3.0,
     max_busy_retries=2,
+    require_merged_rows=True,
     run=subprocess.run,
     sleep=time.sleep,
     clock=time.monotonic,
@@ -387,17 +396,18 @@ def run_cycle(
                 cycle_status = output.get("success", {}).get("value", {}).get("status")
                 if cycle_status != "succeeded":
                     raise RuntimeError(f"Unexpected cycle output status: {output!r}")
-                rows_out = output.get("merge_result", {}).get("value", {}).get("rows_out")
-                if not isinstance(rows_out, int) or isinstance(rows_out, bool) or rows_out <= 0:
-                    raise RuntimeError(
-                        f"Replay cycle merged zero rows (rows_out={rows_out!r}); "
-                        "check read_settle_seconds cutoff or event deduplication"
-                    )
-                if (
-                    output.get("decision_result", {}).get("value", {}).get("detection_ran")
-                    is not True
-                ):
-                    raise RuntimeError("Replay cycle skipped detection despite merged rows")
+                if require_merged_rows:
+                    rows_out = output.get("merge_result", {}).get("value", {}).get("rows_out")
+                    if not isinstance(rows_out, int) or isinstance(rows_out, bool) or rows_out <= 0:
+                        raise RuntimeError(
+                            f"Replay cycle merged zero rows (rows_out={rows_out!r}); "
+                            "check read_settle_seconds cutoff or event deduplication"
+                        )
+                    if (
+                        output.get("decision_result", {}).get("value", {}).get("detection_ran")
+                        is not True
+                    ):
+                        raise RuntimeError("Replay cycle skipped detection despite merged rows")
                 return exec_name, output
             if status in {"FAILED", "TIMED_OUT", "ABORTED"}:
                 raise RuntimeError(f"Replay cycle execution {exec_name} ended with {status}")
@@ -533,9 +543,7 @@ def replay(
 
     now_fn = now or (lambda: datetime.now(UTC))
     current_time = now_fn().astimezone(UTC)
-    effective_run_id = (
-        run_id or current_time.strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
-    )
+    effective_run_id = run_id or f"{current_time:%Y%m%dt%H%M%Sz}-{uuid.uuid4().hex[:8]}"
 
     records, _manifest, expected_rules = load_capture(
         capture_name, captures_root=captures_root, expected_override=expected_override
@@ -559,6 +567,7 @@ def replay(
         outputs["raw_dlq_url"],
         object_hash,
         upload_time=current_time,
+        raw_queue_url=outputs["raw_queue_url"],
         timeout_seconds=receipt_timeout,
         run=run,
         now=now_fn,
@@ -587,6 +596,34 @@ def replay(
         max_shifted=max_shifted,
         remapped_event_ids=remapped_event_ids,
     )
+    # AssignAlerts reads the eventually consistent assign_pending GSI; if rules
+    # fired but alerts lag behind by a cycle, run up to two follow-up cycles.
+    for _ in range(2):
+        if (
+            verification["passed"]
+            or verification["missing_rules"]
+            or verification["unexpected_rules"]
+            or not verification["missing_alerts"]
+        ):
+            break
+        sleep(2.0)
+        exec_name, _cycle_output = run_cycle(
+            function_name=outputs["cycle_start_function_name"],
+            state_machine_arn=outputs["cycle_state_machine_arn"],
+            timeout_seconds=cycle_timeout,
+            require_merged_rows=False,
+            run=run,
+            sleep=sleep,
+            clock=clock,
+        )
+        items = scan_state_table(outputs["state_table_name"], run=run)
+        verification = verify_replay_results(
+            items,
+            expected_rules=expected_rules,
+            min_shifted=min_shifted,
+            max_shifted=max_shifted,
+            remapped_event_ids=remapped_event_ids,
+        )
     summary = {
         "env": env,
         "capture": capture_name,

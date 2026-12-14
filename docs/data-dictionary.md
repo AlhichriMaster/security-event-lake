@@ -305,10 +305,12 @@ Terraform owns the Iceberg v2 tables under
 `day(event_time)`. The merge Lambda owns their data and uses the platform writer
 workgroup. Both `security-live` and `security-replay` enable these resources;
 the five-minute schedule is enabled only in `security-live`.
-Reserved concurrency is one, serializing manual and cycle invocations.
-Before deploying security-live, the host must check `aws lambda get-account-settings`
-and ensure the account's Lambda concurrency quota leaves at least 10 unreserved
-after this reservation. #17's cycle guard remains the real writer fence.
+Reserved concurrency is one on `merge` (and one on `project`), serializing
+invocations per environment. Before deploying `security-live` or `security-replay`,
+the host must check `aws lambda get-account-settings` and ensure the account's
+Lambda concurrency quota leaves at least 10 unreserved after those reservations
+(at least 14 when both stacks share the security account). #17's cycle guard
+remains the real writer fence.
 
 | Table | Natural key |
 | --- | --- |

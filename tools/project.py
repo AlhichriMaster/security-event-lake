@@ -1,6 +1,6 @@
 """Host-only projection requeue (#20). Offline tests substitute the runner.
 
-`make project-requeue ENV=security-live [KIND=alerts|detections]` sets
+`make project-requeue ENV=<security-live|security-replay> [KIND=alerts|detections]` sets
 `project_pending` on every occurrence and/or alert item, so the next cycles
 project them again; use it to rebuild an Iceberg table that was dropped and
 recreated. `updated_at` is left alone, so rows already in the table with the same

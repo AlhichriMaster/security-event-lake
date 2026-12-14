@@ -93,16 +93,21 @@ def discover_organization_id(bucket, run=subprocess.run):
     return orgs[0]
 
 
-def resolve_source(*, bucket="", organization_id="", account_id="", run=subprocess.run):
+def resolve_source(
+    *, bucket="", organization_id="", account_id="", role_name="", run=subprocess.run
+):
     resolved_bucket = bucket or terraform_output("security-live", "raw_bucket", run=run)
     if not BUCKET_RE.fullmatch(resolved_bucket):
         raise ValueError(f"Invalid raw bucket name: {resolved_bucket!r}")
 
     resolved_account = account_id
+    arn_role = ""
     if not resolved_account:
         role_arn = terraform_output("sandbox", "stratus_runner_role_arn", run=run)
         parts = role_arn.split(":")
         resolved_account = parts[4] if len(parts) >= 6 else ""
+        if ":role/" in role_arn:
+            arn_role = role_arn.split(":role/", 1)[1].rsplit("/", 1)[-1]
     if not ACCOUNT_RE.fullmatch(resolved_account):
         raise ValueError(f"Invalid 12-digit account id: {resolved_account!r}")
 
@@ -110,7 +115,8 @@ def resolve_source(*, bucket="", organization_id="", account_id="", run=subproce
     if not ORG_RE.fullmatch(resolved_org):
         raise ValueError(f"Invalid organization id: {resolved_org!r}")
 
-    return resolved_bucket, resolved_org, resolved_account
+    resolved_role = role_name or arn_role or "sec-stratus-runner"
+    return resolved_bucket, resolved_org, resolved_account, resolved_role
 
 
 def capture(
@@ -123,7 +129,7 @@ def capture(
     bucket="",
     organization_id="",
     account_id="",
-    role_name="sec-stratus-runner",
+    role_name="",
     session_prefix="stratus-",
     listing_slack_minutes=60,
     force=False,
@@ -142,10 +148,11 @@ def capture(
         raise ValueError(
             f"Capture {name!r} already exists in {out_dir}; pass --force or FORCE=1 to overwrite"
         )
-    resolved_bucket, resolved_org, resolved_account = resolve_source(
+    resolved_bucket, resolved_org, resolved_account, resolved_role = resolve_source(
         bucket=bucket,
         organization_id=organization_id,
         account_id=account_id,
+        role_name=role_name,
         run=run,
     )
     collect_args = SimpleNamespace(
@@ -154,7 +161,7 @@ def capture(
         account_id=resolved_account,
         start=start,
         end=end,
-        role_name=role_name,
+        role_name=resolved_role,
         session_prefix=session_prefix,
         listing_slack_minutes=listing_slack_minutes,
         out=out_dir,
@@ -170,7 +177,7 @@ def capture(
         "start": start,
         "end": end,
         "record_count": record_count,
-        "role_name": role_name,
+        "role_name": resolved_role,
         "session_prefix": session_prefix,
         "captured_at": captured_at,
     }
@@ -190,7 +197,7 @@ def build_parser():
     parser.add_argument("--bucket", default=os.environ.get("BUCKET", ""))
     parser.add_argument("--organization-id", default=os.environ.get("ORG_ID", ""))
     parser.add_argument("--account-id", default=os.environ.get("ACCOUNT_ID", ""))
-    parser.add_argument("--role-name", default="sec-stratus-runner")
+    parser.add_argument("--role-name", default="")
     parser.add_argument("--session-prefix", default="stratus-")
     parser.add_argument("--listing-slack-minutes", type=int, default=60)
     parser.add_argument(

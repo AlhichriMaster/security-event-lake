@@ -168,6 +168,61 @@ def test_capture_main_catches_collect_errors_without_traceback(monkeypatch, caps
     assert "capture failed:" in err and "Traceback" not in err
 
 
+def test_capture_uses_role_name_from_sandbox_arn_unless_overridden(tmp_path):
+    def run(args, **kwargs):
+        if args[0] == "terraform" and args[-1] == "raw_bucket":
+            return subprocess.CompletedProcess(args, 0, "sec-live-raw-8b41e614\n", "")
+        if args[0] == "terraform" and args[-1] == "stratus_runner_role_arn":
+            return subprocess.CompletedProcess(
+                args, 0, "arn:aws:iam::111111111111:role/custom-stratus-role\n", ""
+            )
+        if args[0] == "aws" and "list-objects-v2" in args:
+            body = json.dumps({"CommonPrefixes": [{"Prefix": "cloudtrail/AWSLogs/o-exampleorg1/"}]})
+            return subprocess.CompletedProcess(args, 0, body, "")
+        pytest.fail(f"unexpected command: {args}")
+
+    seen_roles = []
+
+    def fake_collect(args):
+        seen_roles.append(args.role_name)
+        return 1
+
+    assert (
+        cap.capture(
+            name="custom-role-auto",
+            start="2026-12-14T19:30:00Z",
+            end="2026-12-14T19:50:00Z",
+            captures_root=tmp_path,
+            run=run,
+            collect_fn=fake_collect,
+            now=lambda: datetime(2026, 12, 14, 20, 0, 0, tzinfo=UTC),
+        )
+        == 0
+    )
+    assert (
+        cap.capture(
+            name="custom-role-override",
+            start="2026-12-14T19:30:00Z",
+            end="2026-12-14T19:50:00Z",
+            role_name="explicit-role",
+            captures_root=tmp_path,
+            run=run,
+            collect_fn=fake_collect,
+            now=lambda: datetime(2026, 12, 14, 20, 0, 0, tzinfo=UTC),
+        )
+        == 0
+    )
+    assert seen_roles == ["custom-stratus-role", "explicit-role"]
+    assert (
+        json.loads((tmp_path / "custom-role-auto/manifest.json").read_text())["role_name"]
+        == "custom-stratus-role"
+    )
+    assert (
+        json.loads((tmp_path / "custom-role-override/manifest.json").read_text())["role_name"]
+        == "explicit-role"
+    )
+
+
 def test_capture_main_reports_errors_without_traceback(monkeypatch, capsys):
     monkeypatch.setenv("NAME", "")
     assert cap.main([]) == 1
@@ -222,6 +277,9 @@ def test_terraform_outputs_rejects_live_resources():
     live_outputs = {
         "raw_bucket": {"value": "sec-live-raw-8b41e614"},
         "landing_bucket": {"value": "sec-replay-landing-1111"},
+        "raw_queue_url": {
+            "value": "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects"
+        },
         "raw_dlq_url": {
             "value": "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects-dlq"
         },
@@ -244,6 +302,9 @@ def make_replay_outputs():
     return {
         "raw_bucket": {"value": "sec-replay-raw-11112222"},
         "landing_bucket": {"value": "sec-replay-landing-11112222"},
+        "raw_queue_url": {
+            "value": "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects"
+        },
         "raw_dlq_url": {
             "value": "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects-dlq"
         },
@@ -529,7 +590,7 @@ def test_run_cycle_fails_when_merge_outputs_zero_rows():
         )
 
 
-def test_wait_for_receipt_spans_utc_midnight_and_reports_dlq():
+def test_wait_for_receipt_spans_utc_midnight_and_reports_queues():
     seen_prefixes = []
     clock_state = {"t": 0.0, "now": datetime(2026, 12, 15, 23, 59, 58, tzinfo=UTC)}
 
@@ -539,31 +600,32 @@ def test_wait_for_receipt_spans_utc_midnight_and_reports_dlq():
             clock_state["now"] = datetime(2026, 12, 16, 0, 0, 2, tzinfo=UTC)
             return subprocess.CompletedProcess(args, 0, json.dumps({"IsTruncated": False}), "")
         if args[4:6] == ["sqs", "get-queue-attributes"]:
-            return subprocess.CompletedProcess(
-                args,
-                0,
-                json.dumps(
-                    {
-                        "Attributes": {
-                            "ApproximateNumberOfMessages": "1",
-                            "ApproximateNumberOfMessagesNotVisible": "0",
-                        }
-                    }
-                ),
-                "",
+            queue_url = args[args.index("--queue-url") + 1]
+            attrs = (
+                {"ApproximateNumberOfMessages": "0", "ApproximateNumberOfMessagesNotVisible": "1"}
+                if queue_url.endswith("raw-objects")
+                else {
+                    "ApproximateNumberOfMessages": "0",
+                    "ApproximateNumberOfMessagesNotVisible": "0",
+                }
             )
+            return subprocess.CompletedProcess(args, 0, json.dumps({"Attributes": attrs}), "")
         pytest.fail(f"unexpected command: {args}")
 
     def clock():
         clock_state["t"] += 2.0
         return clock_state["t"]
 
-    with pytest.raises(RuntimeError, match="replay DLQ has 1 message"):
+    with pytest.raises(
+        RuntimeError,
+        match=r"raw queue visible=0, in_flight=1; replay DLQ depth=0, may include earlier runs",
+    ):
         rep.wait_for_receipt(
             "sec-replay-landing-1111",
             "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects-dlq",
             "0" * 64,
             upload_time=datetime(2026, 12, 15, 23, 59, 58, tzinfo=UTC),
+            raw_queue_url="https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects",
             timeout_seconds=3,
             run=run,
             now=lambda: clock_state["now"],
@@ -572,3 +634,111 @@ def test_wait_for_receipt_spans_utc_midnight_and_reports_dlq():
         )
     assert "landing/_receipts/arrival_date=2026-12-15/" in seen_prefixes
     assert "landing/_receipts/arrival_date=2026-12-16/" in seen_prefixes
+
+
+def test_replay_default_run_id_and_alert_gsi_lag_retry(tmp_path, capsys):
+    write_capture(tmp_path)
+    clock_state = {"now": datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC), "mono": 0.0}
+    state = {"uploaded_key": "", "uploaded_hash": "", "uids": [], "cycles": 0, "scans": 0}
+
+    def now_fn():
+        return clock_state["now"]
+
+    def clock():
+        return clock_state["mono"]
+
+    def sleep(secs):
+        clock_state["mono"] += secs
+        clock_state["now"] += timedelta(seconds=secs)
+
+    def run(args, **kwargs):
+        if args[0] == "terraform":
+            return subprocess.CompletedProcess(args, 0, json.dumps(make_replay_outputs()), "")
+        if args[4:6] == ["s3api", "put-object"]:
+            key = args[args.index("--key") + 1]
+            payload = json.loads(gzip.decompress(Path(args[args.index("--body") + 1]).read_bytes()))
+            state["uploaded_key"] = key
+            state["uploaded_hash"] = hashlib.sha256((key + "etag1").encode()).hexdigest()
+            state["uids"] = [r["eventID"] for r in payload["Records"]]
+            return subprocess.CompletedProcess(args, 0, json.dumps({"ETag": '"etag1"'}), "")
+        if args[4:6] == ["s3api", "list-objects-v2"]:
+            receipt_key = (
+                "landing/_receipts/arrival_date=2026-12-15/arrival_hour=12/"
+                f"{state['uploaded_hash']}.json"
+            )
+            return subprocess.CompletedProcess(
+                args, 0, json.dumps({"Contents": [{"Key": receipt_key}], "IsTruncated": False}), ""
+            )
+        if args[4:6] == ["s3", "cp"]:
+            receipt = {
+                "rejected_count": 0,
+                "rows_per_table": {"api_activity": 2},
+                "_ingested_at": "2026-12-15T12:00:00Z",
+            }
+            return subprocess.CompletedProcess(args, 0, json.dumps(receipt), "")
+        if args[4:6] == ["lambda", "invoke"]:
+            state["cycles"] += 1
+            Path(args[-1]).write_text(
+                json.dumps({"started": True, "name": f"manual-20261215T12020{state['cycles']}Z"})
+            )
+            return subprocess.CompletedProcess(args, 0, json.dumps({"StatusCode": 200}), "")
+        if args[4:6] == ["stepfunctions", "describe-execution"]:
+            # Cycle 2 skips Detect (rows_out=0) while assigning lagged alerts.
+            out = (
+                {
+                    "guard_result": {"value": {"proceed": True}},
+                    "merge_result": {"value": {"rows_out": 2}},
+                    "decision_result": {"value": {"detection_ran": True}},
+                    "success": {"value": {"status": "succeeded"}},
+                }
+                if state["cycles"] == 1
+                else {
+                    "guard_result": {"value": {"proceed": True}},
+                    "merge_result": {"value": {"rows_out": 0}},
+                    "decision_result": {"value": {"detection_ran": False}},
+                    "success": {"value": {"status": "succeeded"}},
+                }
+            )
+            return subprocess.CompletedProcess(
+                args, 0, json.dumps({"status": "SUCCEEDED", "output": json.dumps(out)}), ""
+            )
+        if args[4:6] == ["dynamodb", "scan"]:
+            state["scans"] += 1
+            occ = {
+                "PK": {"S": "OCC#logging_tampering"},
+                "SK": {"S": "2026-12-15T11:58:00.000000Z#occ1"},
+                "rule_id": {"S": "logging_tampering"},
+                "status": {"S": "active"},
+                "anchor_time": {"S": "2026-12-15T11:58:00.000000Z"},
+                "evidence_event_uids": {"L": [{"S": state["uids"][0]}]},
+            }
+            if state["scans"] == 1:
+                # Simulate assign_pending GSI lag on first cycle: no alert_id yet.
+                return subprocess.CompletedProcess(args, 0, json.dumps({"Items": [occ]}), "")
+            occ["alert_id"] = {"S": "d" * 64}
+            alert = {
+                "PK": {"S": "ALERT#" + "d" * 64},
+                "SK": {"S": "ALERT"},
+                "alert_id": {"S": "d" * 64},
+                "rule_id": {"S": "logging_tampering"},
+                "status": {"S": "open"},
+            }
+            return subprocess.CompletedProcess(args, 0, json.dumps({"Items": [occ, alert]}), "")
+        pytest.fail(f"unexpected command: {args}")
+
+    rc = rep.replay(
+        "cloudtrail-stop",
+        captures_root=tmp_path,
+        run=run,
+        now=now_fn,
+        sleep=sleep,
+        clock=clock,
+    )
+    assert rc == 0
+    assert state["cycles"] == 2
+    assert state["scans"] == 2
+    summary = json.loads(capsys.readouterr().out)
+    assert rep.RUN_ID_RE.fullmatch(summary["run_id"])
+    assert summary["run_id"].startswith("20261215t120000z-")
+    assert summary["run_id"] in state["uploaded_key"]
+    assert summary["alert_ids"] == ["d" * 64]
