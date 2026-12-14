@@ -45,6 +45,10 @@ updated, and ones no longer produced are retracted. To add a rule, put
 [detections/README.md](detections/README.md)); CI validates the YAML against
 `detections/rule.schema.json` and renders the SQL. See the
 [occurrence contract](docs/data-dictionary.md#detection-occurrences-18).
+Occurrences are grouped into alerts by dedup key and the rule's suppression
+window, and alerts are emailed through SNS at least once per severity increase;
+`make alert-close`/`make alert-ack` change an alert's status (see
+[alerts](docs/data-dictionary.md#alerts-and-notifications-19)).
 
 ## Layout
 

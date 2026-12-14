@@ -51,6 +51,12 @@ variable "ops_alert_emails" {
   default     = []
 }
 
+variable "alert_emails" {
+  description = "Alert email subscribers; null means the ops_alert_emails list. Real addresses only in git-ignored tfvars."
+  type        = list(string)
+  default     = null
+}
+
 variable "env" {
   description = "Deployment this lake serves (docs/plan.md ADR-5)."
   type        = string

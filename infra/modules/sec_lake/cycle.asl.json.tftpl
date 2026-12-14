@@ -187,7 +187,34 @@
       "Next": "AssignAlerts"
     },
     "AssignAlerts": {
-      "Type": "Pass",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${alerts_function_arn}",
+        "Payload": {
+          "slot.$": "$.slot",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime",
+          "step": "assign_alerts"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.assign_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        }
+      ],
       "Next": "Project"
     },
     "Project": {
@@ -199,7 +226,34 @@
       "Next": "Notify"
     },
     "Notify": {
-      "Type": "Pass",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${alerts_function_arn}",
+        "Payload": {
+          "slot.$": "$.slot",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime",
+          "step": "notify"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.notify_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        }
+      ],
       "Next": "MarkSuccess"
     },
     "Maintain?": {

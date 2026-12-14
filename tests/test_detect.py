@@ -747,7 +747,31 @@ def test_new_occurrence_is_created_with_the_full_item():
         "created_at": "2026-12-13T14:06:01.000000Z",
         "updated_at": "2026-12-13T14:06:01.000000Z",
         "last_produced_slot": SLOT,
+        "assign_pending": "1",
     }
+
+
+def test_every_occurrence_write_flags_it_for_assign_alerts():
+    state, clock = FakeTable(), Clock()
+    run_reconcile(state, [row("evt-1"), row("evt-2")], clock=clock)
+    assert anchor_records(state)  # anchor records are not occurrences: never flagged
+    assert all(
+        "assign_pending" not in item for key, item in state.items.items() if key[0].endswith("#ID")
+    )
+    for item in occurrences(state).values():
+        del item["assign_pending"]  # as AssignAlerts leaves them
+    run_reconcile(state, [row("evt-1")], clock=clock)  # evt-2 retracted
+    run_reconcile(state, [row("evt-1", severity="critical")], clock=clock)  # evt-1 updated
+    assert {
+        item["occurrence_key"]: item.get("assign_pending") for item in occurrences(state).values()
+    } == {
+        "evt-1": "1",
+        "evt-2": "1",
+    }
+    for item in occurrences(state).values():
+        del item["assign_pending"]
+    run_reconcile(state, [row("evt-1", severity="critical")], clock=clock)  # unchanged
+    assert all("assign_pending" not in item for item in occurrences(state).values())
 
 
 def test_identical_rerun_writes_nothing():

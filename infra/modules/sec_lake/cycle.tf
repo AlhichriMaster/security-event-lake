@@ -137,6 +137,7 @@ resource "aws_iam_role_policy" "cycle_machine" {
     cycle_function_arn  = aws_lambda_function.cycle[0].arn
     merge_function_arn  = aws_lambda_function.merge[0].arn
     detect_function_arn = aws_lambda_function.detect[0].arn
+    alerts_function_arn = aws_lambda_function.alerts[0].arn
   })
 }
 
@@ -149,6 +150,7 @@ resource "aws_sfn_state_machine" "cycle" {
     cycle_function_arn  = aws_lambda_function.cycle[0].arn
     merge_function_arn  = aws_lambda_function.merge[0].arn
     detect_function_arn = aws_lambda_function.detect[0].arn
+    alerts_function_arn = aws_lambda_function.alerts[0].arn
   })
   depends_on = [aws_iam_role_policy.cycle_machine]
 }

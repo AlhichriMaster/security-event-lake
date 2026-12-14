@@ -33,6 +33,7 @@ CYCLE_BINDINGS = BINDINGS | {
     "aws_lambda_function.cycle[0].arn": FUNCTION + "cycle",
     "aws_lambda_function.merge[0].arn": FUNCTION + "merge",
     "aws_lambda_function.detect[0].arn": FUNCTION + "detect",
+    "aws_lambda_function.alerts[0].arn": FUNCTION + "alerts",
     "aws_lambda_function.cycle_start[0].arn": FUNCTION + "cycle-start",
     "data.aws_caller_identity.current.account_id": ACCOUNT,
     **{
@@ -115,13 +116,22 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Notify",
         "MarkSuccess",
     }
-    for name in ["AssignAlerts", "Project", "Maintain", "Notify"]:
+    for name in ["Project", "Maintain"]:  # #20 and maintenance
         assert states[name]["Type"] == "Pass"
         assert set(states[name]) == {"Type", "Next"}  # preserve all state data
     assert states["Busy"] == {"Type": "Succeed"}
     assert states["MarkSuccess"]["End"] is True
     tasks = {name: task for name, task in states.items() if task["Type"] == "Task"}
-    assert set(tasks) == {"Guard", "Merge", "Decide", "Detect", "Reconcile", "MarkSuccess"}
+    assert set(tasks) == {
+        "Guard",
+        "Merge",
+        "Decide",
+        "Detect",
+        "Reconcile",
+        "AssignAlerts",
+        "Notify",
+        "MarkSuccess",
+    }
     common = {
         "slot.$": "$.slot",
         "execution_arn.$": "$$.Execution.Id",
@@ -134,6 +144,8 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         | {"step": "decide", "guard.$": "$.guard_result.value", "merge.$": "$.merge_result.value"},
         "Detect": common | {"step": "detect"},
         "Reconcile": common | {"step": "reconcile", "detect.$": "$.detect_result.value"},
+        "AssignAlerts": common | {"step": "assign_alerts"},
+        "Notify": common | {"step": "notify"},
         "MarkSuccess": common
         | {
             "step": "mark_success",
@@ -147,13 +159,21 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Decide": "$.decision_result",
         "Detect": "$.detect_result",
         "Reconcile": "$.reconcile_result",
+        "AssignAlerts": "$.assign_result",
+        "Notify": "$.notify_result",
         "MarkSuccess": "$.success",
     }
     for name, task in tasks.items():
         assert task["Resource"] == "arn:aws:states:::lambda:invoke"
         assert task["Parameters"] == {
             "FunctionName": FUNCTION
-            + {"Merge": "merge", "Detect": "detect", "Reconcile": "detect"}.get(name, "cycle"),
+            + {
+                "Merge": "merge",
+                "Detect": "detect",
+                "Reconcile": "detect",
+                "AssignAlerts": "alerts",
+                "Notify": "alerts",
+            }.get(name, "cycle"),
             "Payload": payloads[name],
         }
         assert task["ResultSelector"] == {"value.$": "$.Payload"}
@@ -255,6 +275,10 @@ def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, ho
             assert data["detect_result"]["value"]["queries"] == {"fixture_rule": "query-1"}
             assert data["detect_result"]["value"]["evaluation_digest"] == "d"
             value = {"rules": {}}
+        elif name == "AssignAlerts":
+            value = {"assigned": 0}
+        elif name == "Notify":
+            value = {"sent": 0}
         elif name == "MarkSuccess":
             assert data["decision_result"]["value"]["detection_ran"] is not skip
             value = {"status": "succeeded"}

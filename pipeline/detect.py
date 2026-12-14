@@ -39,6 +39,10 @@ SEVERITIES = ("low", "medium", "high", "critical")
 # them (and only them) is a write, so an unchanged re-run writes nothing.
 # anchor_time is not content: it is part of the sort key and must be a function
 # of occurrence_key, so a changed anchor is a contract violation instead.
+# Set on every occurrence write so AssignAlerts (#19) finds exactly what changed;
+# AssignAlerts clears it once the occurrence's alert is up to date.
+PENDING = {"assign_pending": "1"}
+
 CONTENT = (
     "status",
     "rule_version",
@@ -468,19 +472,25 @@ def reconcile_rule(rule, header, rows, *, slot, execution_arn, config, state, no
     ]
     written_at = iso(now())
     for item in creates:
-        created = item | {
-            "created_at": written_at,
-            "updated_at": written_at,
-            "last_produced_slot": slot,
-        }
+        created = (
+            item
+            | PENDING
+            | {
+                "created_at": written_at,
+                "updated_at": written_at,
+                "last_produced_slot": slot,
+            }
+        )
         fenced_write(state, execution_arn, create_operations(rule_id, created))
         counts["created"] += 1
     for old, changes in updates:
-        fenced_write(state, execution_arn, update_operations(old, changes, written_at))
+        fenced_write(state, execution_arn, update_operations(old, changes | PENDING, written_at))
         counts["updated"] += 1
     for old in retractions:
         fenced_write(
-            state, execution_arn, update_operations(old, {"status": "retracted"}, written_at)
+            state,
+            execution_arn,
+            update_operations(old, {"status": "retracted"} | PENDING, written_at),
         )
         counts["retracted"] += 1
     LOG.info("reconciled %s: %s", rule_id, counts)

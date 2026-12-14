@@ -574,6 +574,7 @@ confused with a separator:
 | `created_at`, `updated_at` | `updated_at` changes on every content change; #20 projects by it |
 | `last_produced_slot` | Slot of the last create or change |
 | `alert_id` | Written by AssignAlerts (#19); Reconcile never removes it |
+| `assign_pending` | `"1"` after every Reconcile write; AssignAlerts removes it (#19) |
 
 **Reconcile** writes only while `STATE.active_execution` is its own execution.
 It checks once before reading results, and every write is a DynamoDB transaction
@@ -597,3 +598,79 @@ bump changes `occurrence_id`, so the old version's occurrences in the horizon ar
 retracted and new ones created. Occurrences of a rule deleted from the repo, and
 anchors older than the horizon, are left untouched. A conditional-write conflict
 fails the step; the next cycle repeats it.
+
+## Alerts and notifications (#19)
+
+`pipeline/alerts.py` runs as the cycle's AssignAlerts and Notify tasks (Lambda
+`<prefix>-<env>-alerts`). The decisions are pure functions (`choose`,
+`assign_batch`, `recompute`); the step code only reads and writes the state
+table. Every write is a transaction fenced on the cycle claim, as in Reconcile,
+and conditional on the `updated_at` it read.
+
+**Alert items** (`PK=ALERT#<alert_id>`, `SK=ALERT`):
+
+| Attribute | Notes |
+| --- | --- |
+| `alert_id` | `sha256(json([dedup_key, occurrence_id]))` of the occurrence that opened it |
+| `rule_id`, `dedup_key`, `dedup_values` | From that occurrence |
+| `status` | `open`, `acknowledged`, `closed`, `false_positive` or `withdrawn` |
+| `first_seen`, `last_seen` | Min and max `anchor_time` of its active occurrences |
+| `event_count` | Distinct evidence event ids over its active occurrences (each occurrence keeps at most 50) |
+| `max_severity` | Highest severity of its active occurrences (`low` < `medium` < `high` < `critical`) |
+| `notified_severity`, `notified_at` | Last severity sent and when SNS accepted it |
+| `open_dedup_key` | Present only while `open` or `acknowledged` |
+| `notify_pending`, `notify_since` | Present only while a notification is due |
+| `close_reason` | Set by `make alert-close` |
+| `created_at`, `updated_at` | `updated_at` changes on every change except flag bookkeeping; #20 projects by it |
+
+**Indexes.** Four sparse, KEYS_ONLY GSIs: `assign_pending` (`assign_pending`,
+`SK`), `open_by_dedup` (`open_dedup_key`, `last_seen`), `by_alert` (`alert_id`,
+`SK`) and `notify_pending` (`notify_pending`, `notify_since`). Index reads are
+eventually consistent, so every item found through one is read again with
+`ConsistentRead` before anything is decided. Index lag can delay an occurrence
+by one cycle; it cannot lose one, because its flag stays set.
+
+**AssignAlerts** (detection branch only) takes flagged occurrences, earliest
+anchor first, at most 1,000 per cycle (`deferred: true` when more remain):
+
+1. Each active occurrence without an `alert_id`, in (`anchor_time`,
+   `occurrence_id`) order, joins the open or acknowledged alert with its
+   `dedup_key` whose window `[first_seen - suppression, last_seen + suppression]`
+   contains its anchor (nearest `last_seen`, then smallest `alert_id`), or opens a
+   new alert. One transaction writes the occurrence's `alert_id` and the alert's
+   widened bounds. `suppression` comes from the deployed rule; an occurrence of a
+   rule no longer deployed stays flagged (`unknown_rule`).
+2. Every alert of a flagged occurrence is recomputed from all its occurrences and
+   written only if something changed. An alert left with no active occurrences
+   becomes `withdrawn`; a withdrawn alert whose occurrence is active again returns
+   to `open`. `closed` and `false_positive` alerts keep their status and are never
+   notified. `notify_pending` is set while the alert is open or acknowledged and
+   `max_severity` ranks above `notified_severity` (none ranks below `low`).
+3. Each flag is removed, conditional on the occurrence's `updated_at`, which does
+   not change.
+
+A crash at any point leaves flags behind, so the next cycle completes the work
+and reaches the same alerts. Within one cycle the result does not depend on the
+order occurrences arrived in. Across cycles assignment is sticky: an occurrence
+that would have bridged two alerts, but arrived after both were opened, joins one
+of them, and alerts are never merged afterwards.
+
+**Notify** runs every cycle, skipped or not. For each alert in `notify_pending`
+(read again consistently): an alert no longer open or acknowledged has its flag
+cleared without sending; otherwise it is published to SNS topic
+`<prefix>-<env>-alerts` (encrypted with the lake key; email subscribers from
+`alert_emails`, default the ops list) with subject `[<SEVERITY>] <rule_id> alert`,
+a JSON body (`alert_id`, `rule_id`, `severity`, `status`, `dedup_values`,
+`first_seen`, `last_seen`, `event_count`, up to 10 `evidence_event_uids`) and
+message attribute `alert_id`. It is then marked sent, conditional on
+`max_severity` being unchanged; an escalation in between leaves it pending for
+the next cycle. Delivery is at least once: a crash after publishing re-sends, and
+duplicates carry the same `alert_id`. Notify publishes
+`NotifyPendingOldestSeconds` (0 when nothing waits); alarm
+`<prefix>-<env>-notify-pending-stale` fires above 600 seconds.
+
+**Status changes.** `make alert-close ENV=security-live ID=<alert_id> REASON=fp`
+(any other lower-case word closes as `closed`) and `make alert-ack ... ID=…` are
+single conditional updates: close needs `open` or `acknowledged`, ack needs
+`open`. A cycle that read the alert before the change fails its conditional write
+and repeats on the next cycle.
