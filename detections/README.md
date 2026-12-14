@@ -102,4 +102,7 @@ Both run the same cases through [`tools/rule_fixtures.py`](../tools/rule_fixture
   workgroup. It creates a throwaway Glue database `ci_<time>_<random>` with Iceberg
   staged tables, inserts each cycle's new rows, runs the rule, and always drops
   the tables, the database and their files. It prints only case names and counts.
+  If a query cannot be confirmed finished, nothing is removed (it could race a
+  writer) and the run prints the database name; once Athena shows the query
+  done, `RULES_ATHENA_CLEANUP=<database> make rules-athena` removes it.
   It needs security-account credentials: the `sec-ci-rules-security` role in CI.

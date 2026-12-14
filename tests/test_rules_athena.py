@@ -3,6 +3,7 @@ DuckDB (DDL by shape, the rest transpiled Trino -> DuckDB), so the escaped
 INSERT literals, per-case reset and cleanup are exercised end to end."""
 
 import copy
+import hashlib
 import io
 import re
 from datetime import UTC, datetime
@@ -470,3 +471,52 @@ def test_dedup_must_map_the_rules_fields(monkeypatch):
     failures, out = run(FakeAthena())
     assert "threshold_exact: FAILED (FixtureError)" in out
     assert failures == 5  # every case with an expected occurrence
+
+
+def test_an_insert_that_will_not_stop_leaves_everything_in_place(monkeypatch):
+    # The INSERT never reports finished, even after a stop: no reset, drop or
+    # file deletion may race it; the database is left for a later cleanup.
+    def stuck(sql):
+        return sql.startswith("INSERT") and "163cd816" in sql
+
+    class Stuck(FakeAthena):
+        def start_query_execution(self, **kwargs):
+            result = super().start_query_execution(**kwargs)
+            if stuck(kwargs["QueryString"]):
+                self.states[result["QueryExecutionId"]] = ("RUNNING", None)
+            return result
+
+    monkeypatch.setattr(rules_athena, "QUERY_TIMEOUT_S", -1)
+    monkeypatch.setattr(rules_athena, "SETTLE_TIMEOUT_S", -1)
+    athena = Stuck(stop_works=False)
+    s3 = FakeS3([f"warehouse/{DATABASE}/api_activity/data/x.parquet"])
+    with pytest.raises(rules_athena.UnsettledQuery):
+        run(athena, s3)
+    after = athena.statements[next(i for i, sql in enumerate(athena.statements) if stuck(sql)) :]
+    assert not [sql for sql in after if sql.startswith(("DELETE", "DROP"))]
+    assert s3.deleted == []
+    assert DATABASE in athena.schemas()
+    # Once it has finished, the recovery path removes everything.
+    for query_id, (state, _) in list(athena.states.items()):
+        if state == "RUNNING":
+            athena.states[query_id] = ("SUCCEEDED", None)
+    out = io.StringIO()
+    assert rules_athena.cleanup_only(athena, s3, WORKGROUP, DATABASE, out) == 0
+    assert DATABASE not in athena.schemas()
+    assert s3.deleted == [f"warehouse/{DATABASE}/api_activity/data/x.parquet"]
+
+
+def test_records_without_an_event_id_stay_distinct_and_dedupe_by_hash():
+    case = fixtures.load_case(fixtures.case_paths("logging_tampering")["threshold_exact"])
+    record = fixtures.cycle_records(case["cycles"][0])[0]
+    first = {k: v for k, v in record.items() if k != "eventID"} | {"userAgent": "fixture ü"}
+    second = first | {"eventTime": "2026-12-10T22:25:46Z"}
+    staged = fixtures.Staged()
+    staged.stage([first, second, copy.deepcopy(first)], "2026-12-10T22:30:00Z")
+    rows = staged.tables["api_activity"]
+    assert len(rows) == 2
+    # The production normaliser's hash: canonical JSON without ASCII escaping.
+    from ingestion.normaliser import handler  # noqa: PLC0415
+
+    expected = hashlib.sha256(handler.canonical(first).encode("utf-8")).hexdigest()
+    assert rows[expected]["event_uid"] == expected == rows[expected]["_record_hash"]

@@ -132,6 +132,7 @@ class Runner:
         self.workgroup = workgroup
         self.sleep = sleep
         self.clock = clock
+        self.unsettled = {}  # query id -> label: may still be writing
 
     def query(self, sql, label):
         query_id = self.client.start_query_execution(
@@ -176,7 +177,16 @@ class Runner:
             if self.clock() > deadline:
                 break
             self.sleep(1)
+        self.unsettled[query_id] = label
         raise UnsettledQuery(f"{label}: could not confirm the query finished")
+
+    def settle_all(self):
+        """Retry every unsettled query; True when none may still be writing."""
+        for query_id, label in list(self.unsettled.items()):
+            del self.unsettled[query_id]
+            with contextlib.suppress(UnsettledQuery):
+                self.settle(query_id, label)
+        return not self.unsettled
 
     def rows(self, sql, label):
         return detect.result_rows(self.client, self.query(sql, label))
@@ -238,7 +248,9 @@ def run_cases(runner, config, rules, out):
                     counts = ", ".join(str(len(got)) for _, got, _ in results)
                     print(f"{label}: ok ({counts})", file=out)
             finally:
-                for name in sorted(touched):
+                # A writer that may still be running would race the reset;
+                # the UnsettledQuery propagating from here aborts to cleanup.
+                for name in sorted(touched) if not runner.unsettled else []:
                     runner.query(f"DELETE FROM {table(config.staged_db, name)}", f"reset {name}")
     return failures
 
@@ -273,7 +285,17 @@ def run(athena, s3, workgroup, database, rules, out=sys.stdout):
 
 def cleanup(runner, s3, bucket, database, created, out):
     """Drop what was created, then delete any file left under the database's
-    prefix (DROP TABLE removes Iceberg data, this is the backstop)."""
+    prefix (DROP TABLE removes Iceberg data, this is the backstop).
+
+    While a query may still be writing, nothing is removed: the database is
+    left for `RULES_ATHENA_CLEANUP=<database> make rules-athena`."""
+    if not runner.settle_all():
+        print(
+            f"cleanup incomplete: {len(runner.unsettled)} query(ies) may still be running; "
+            f"left {database} for RULES_ATHENA_CLEANUP={database} make rules-athena",
+            file=out,
+        )
+        return 1
     failed = 0
     for name in [name for name in reversed(created) if name is not None]:
         try:
@@ -309,19 +331,38 @@ def cleanup(runner, s3, bucket, database, created, out):
     return failed
 
 
+def cleanup_only(athena, s3, workgroup, database, out=sys.stdout):
+    """Remove a database an earlier run left behind (cleanup incomplete)."""
+    if not WORKGROUP.fullmatch(workgroup):
+        raise ValueError("bad workgroup name")
+    if not DATABASE.fullmatch(database):
+        raise ValueError("bad CI database name")
+    output = athena.get_work_group(WorkGroup=workgroup)["WorkGroup"]["Configuration"][
+        "ResultConfiguration"
+    ]["OutputLocation"]
+    runner = Runner(athena, workgroup)
+    failures = cleanup(runner, s3, bucket_of(output), database, [None, *fixtures.STAGED], out)
+    print(f"cleanup of {database}: {failures} failure(s)", file=out)
+    return failures
+
+
 def main():
     import boto3  # noqa: PLC0415 -- host-only; offline tests inject fakes
 
     workgroup = os.environ.get("RULES_WORKGROUP") or DEFAULT_WORKGROUP
-    database = database_name(datetime.now(UTC), secrets.token_hex(4))
+    leftover = os.environ.get("RULES_ATHENA_CLEANUP")
+    database = leftover or database_name(datetime.now(UTC), secrets.token_hex(4))
     try:
-        failures = run(
-            boto3.client("athena"),
-            boto3.client("s3"),
-            workgroup,
-            database,
-            fixtures.load_rules(),
-        )
+        if leftover:
+            failures = cleanup_only(boto3.client("athena"), boto3.client("s3"), workgroup, database)
+        else:
+            failures = run(
+                boto3.client("athena"),
+                boto3.client("s3"),
+                workgroup,
+                database,
+                fixtures.load_rules(),
+            )
     except Exception as exc:  # noqa: BLE001 -- print the type only, never AWS text
         print(f"rules-athena failed ({type(exc).__name__})")
         return 1

@@ -105,13 +105,16 @@ class Staged:
             if mapped is None:
                 raise FixtureError(f"fixture record rejected by the normaliser: {reason}")
             name, row = mapped
+            # As handler.process_batch: the canonical record hash, which also
+            # stands in for a missing eventID.
+            record_hash = hashlib.sha256(handler.canonical(record).encode("utf-8")).hexdigest()
+            row["event_uid"] = row["event_uid"] or record_hash
             if row["event_uid"] in self.tables[name]:
                 continue  # MERGE ... WHEN NOT MATCHED THEN INSERT
-            canonical = json.dumps(record, sort_keys=True, separators=(",", ":"))
             full = {column["name"]: row.get(column["name"]) for column in STAGED[name]}
             full.update(
                 _source_file="fixture",
-                _record_hash=hashlib.sha256(canonical.encode()).hexdigest(),
+                _record_hash=record_hash,
                 _run_id="fixture",
                 _ingested_at=utc(staged_at),
                 data_origin="fixture",
