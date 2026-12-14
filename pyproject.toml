@@ -9,6 +9,7 @@ dependencies = []
 [dependency-groups]
 dev = [
     "boto3>=1.42",
+    "hypothesis>=6.120",
     "jsonschema>=4.23",
     "pyarrow==24.*",
     "pytest>=8",

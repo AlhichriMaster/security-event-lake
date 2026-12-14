@@ -1,0 +1,129 @@
+{
+  "Statement": [
+    {
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:UpdateItem"
+      ],
+      "Condition": {
+        "ForAllValues:StringLike": {
+          "dynamodb:LeadingKeys": [
+            "OCC#*"
+          ]
+        },
+        "Null": {
+          "dynamodb:LeadingKeys": "false"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state",
+      "Sid": "Occurrences"
+    },
+    {
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:Query",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem"
+      ],
+      "Condition": {
+        "ForAllValues:StringLike": {
+          "dynamodb:LeadingKeys": [
+            "ALERT#*"
+          ]
+        },
+        "Null": {
+          "dynamodb:LeadingKeys": "false"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state",
+      "Sid": "Alerts"
+    },
+    {
+      "Action": [
+        "dynamodb:Query",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem"
+      ],
+      "Condition": {
+        "ForAllValues:StringLike": {
+          "dynamodb:LeadingKeys": [
+            "DEDUP#*"
+          ]
+        },
+        "Null": {
+          "dynamodb:LeadingKeys": "false"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state",
+      "Sid": "OpenAlertRegistry"
+    },
+    {
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:ConditionCheckItem"
+      ],
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "dynamodb:LeadingKeys": [
+            "STATE"
+          ]
+        },
+        "Null": {
+          "dynamodb:LeadingKeys": "false"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state",
+      "Sid": "StateMarkers"
+    },
+    {
+      "Action": "dynamodb:Query",
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state/index/assign_pending",
+        "arn:aws:dynamodb:us-east-1:111111111111:table/sec-live-state/index/notify_pending"
+      ],
+      "Sid": "AlertIndexes"
+    },
+    {
+      "Action": [
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:aws:kms:us-east-1:111111111111:key/offline",
+      "Sid": "LakeKey"
+    },
+    {
+      "Action": "sns:Publish",
+      "Effect": "Allow",
+      "Resource": "arn:aws:sns:us-east-1:111111111111:sec-live-alerts",
+      "Sid": "AlertTopic"
+    },
+    {
+      "Action": "cloudwatch:PutMetricData",
+      "Condition": {
+        "StringEquals": {
+          "cloudwatch:namespace": "SecurityEventLake/sec-live"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "*",
+      "Sid": "NotifyMetric"
+    },
+    {
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-live-alerts:log-stream:*",
+      "Sid": "Logs"
+    }
+  ],
+  "Version": "2012-10-17"
+}

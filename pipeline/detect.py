@@ -37,14 +37,17 @@ RESERVED_COLUMNS = set(LEADING_COLUMNS) | set(TRAILING_COLUMNS)
 SEVERITIES = ("low", "medium", "high", "critical")
 # Stored attributes that make up an occurrence's content; a change to any of
 # them (and only them) is a write, so an unchanged re-run writes nothing.
-# anchor_time is not content: it is part of the sort key and must be a function
-# of occurrence_key, so a changed anchor is a contract violation instead.
+# anchor_time, dedup_key and dedup_values are not content: they must be functions
+# of occurrence_key (the anchor is in the sort key; the dedup values decide the
+# occurrence's alert, #19), so a change is a contract violation instead.
+# Set on every occurrence write so AssignAlerts (#19) finds exactly what changed;
+# AssignAlerts clears it once the occurrence's alert is up to date.
+PENDING = {"assign_pending": "1"}
+
 CONTENT = (
     "status",
     "rule_version",
     "occurrence_key",
-    "dedup_key",
-    "dedup_values",
     "severity",
     "condition_event_time",
     "condition_staged_at",
@@ -455,6 +458,8 @@ def reconcile_rule(rule, header, rows, *, slot, execution_arn, config, state, no
             continue
         if old["anchor_time"] != item["anchor_time"]:
             raise DetectionError(f"{rule_id}: anchor_time changed for an existing occurrence")
+        if (old["dedup_key"], old["dedup_values"]) != (item["dedup_key"], item["dedup_values"]):
+            raise DetectionError(f"{rule_id}: dedup values changed for an existing occurrence")
         changes = {field: item[field] for field in CONTENT if old.get(field) != item[field]}
         if changes:
             # alert_id (#19) and created_at are never in CONTENT, so they are preserved.
@@ -468,19 +473,25 @@ def reconcile_rule(rule, header, rows, *, slot, execution_arn, config, state, no
     ]
     written_at = iso(now())
     for item in creates:
-        created = item | {
-            "created_at": written_at,
-            "updated_at": written_at,
-            "last_produced_slot": slot,
-        }
+        created = (
+            item
+            | PENDING
+            | {
+                "created_at": written_at,
+                "updated_at": written_at,
+                "last_produced_slot": slot,
+            }
+        )
         fenced_write(state, execution_arn, create_operations(rule_id, created))
         counts["created"] += 1
     for old, changes in updates:
-        fenced_write(state, execution_arn, update_operations(old, changes, written_at))
+        fenced_write(state, execution_arn, update_operations(old, changes | PENDING, written_at))
         counts["updated"] += 1
     for old in retractions:
         fenced_write(
-            state, execution_arn, update_operations(old, {"status": "retracted"}, written_at)
+            state,
+            execution_arn,
+            update_operations(old, {"status": "retracted"} | PENDING, written_at),
         )
         counts["retracted"] += 1
     LOG.info("reconciled %s: %s", rule_id, counts)

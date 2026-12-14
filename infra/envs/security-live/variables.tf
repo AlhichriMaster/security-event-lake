@@ -9,6 +9,12 @@ variable "ops_alert_emails" {
   default     = []
 }
 
+variable "alert_emails" {
+  description = "Alert email subscribers; null means the ops_alert_emails list. Real addresses only in git-ignored tfvars."
+  type        = list(string)
+  default     = null
+}
+
 variable "region" {
   description = "Home region for the lake (decision D2)."
   type        = string

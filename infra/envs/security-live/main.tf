@@ -19,6 +19,7 @@ module "sec_lake" {
   env                    = "live"
   kms_key_arn            = module.platform.kms_key_arn
   ops_alert_emails       = var.ops_alert_emails
+  alert_emails           = var.alert_emails
   enable_merge           = true
   cycle_schedule_enabled = true
   writer_workgroup       = module.platform.writer_workgroup

@@ -11,6 +11,8 @@ help:
 	@echo "make apply ENV=<env>        terraform apply for one environment (asks for approval)"
 	@echo "make merge ENV=security-live [START=… END=…]  invoke staging merge"
 	@echo "make cycle ENV=security-live  invoke a manual cycle through the starter"
+	@echo "make alert-close ENV=security-live ID=… REASON=fp|<word>  close an alert"
+	@echo "make alert-ack ENV=security-live ID=…  acknowledge an alert"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -69,3 +71,12 @@ merge:
 cycle: export ENV := $(ENV)
 cycle:
 	@uv run --no-sync python -m tools.cycle
+
+.PHONY: alert-close alert-ack
+alert-close alert-ack: export ENV := $(ENV)
+alert-close alert-ack: export ID := $(ID)
+alert-close: export REASON := $(REASON)
+alert-close:
+	@uv run --no-sync python -m tools.alerts close
+alert-ack:
+	@uv run --no-sync python -m tools.alerts ack
