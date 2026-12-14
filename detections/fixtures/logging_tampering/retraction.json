@@ -1,0 +1,4 @@
+{
+  "description": "Not applicable (docs/fixture-inventory.md): one event is the whole condition, and a later event cannot change it, so the rule never retracts.",
+  "not_applicable": true
+}

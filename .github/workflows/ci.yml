@@ -41,4 +41,5 @@ jobs:
             terraform -chdir="$d" validate
           done
       - run: tflint --init && tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl"
-      # Terraform plans: terraform-plan.yml; Athena rule tests and dbt build arrive later.
+      # Terraform plans: terraform-plan.yml; rule fixtures on Athena: rules-athena.yml;
+      # dbt build arrives later.

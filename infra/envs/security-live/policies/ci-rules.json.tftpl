@@ -1,0 +1,33 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CiQueries", "Effect": "Allow",
+      "Action": ["athena:StartQueryExecution", "athena:GetQueryExecution", "athena:GetQueryResults", "athena:StopQueryExecution", "athena:GetWorkGroup"],
+      "Resource": "${workgroup_arn}"
+    },
+    {
+      "Sid": "CiCatalog", "Effect": "Allow",
+      "Action": ["glue:CreateDatabase", "glue:GetDatabase", "glue:DeleteDatabase", "glue:CreateTable", "glue:GetTable", "glue:UpdateTable", "glue:DeleteTable", "glue:GetPartitions", "glue:BatchGetPartition"],
+      "Resource": ["${glue_arn}:catalog", "${glue_arn}:database/ci_*", "${glue_arn}:table/ci_*/*"]
+    },
+    {
+      "Sid": "CiObjects", "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+      "Resource": ["arn:aws:s3:::${platform_bucket}/warehouse/ci_*", "arn:aws:s3:::${platform_bucket}/athena-results/ci/*"]
+    },
+    {
+      "Sid": "CiList", "Effect": "Allow",
+      "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::${platform_bucket}",
+      "Condition": {"StringLike": {"s3:prefix": ["warehouse/ci_*", "athena-results/ci/*"]}}
+    },
+    {
+      "Sid": "BucketLocation", "Effect": "Allow",
+      "Action": "s3:GetBucketLocation", "Resource": "arn:aws:s3:::${platform_bucket}"
+    },
+    {
+      "Sid": "LakeKey", "Effect": "Allow",
+      "Action": ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"], "Resource": "${kms_key_arn}"
+    }
+  ]
+}

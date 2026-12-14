@@ -9,12 +9,14 @@ dependencies = []
 [dependency-groups]
 dev = [
     "boto3>=1.42",
+    "duckdb==1.4.3",
     "hypothesis>=6.120",
     "jsonschema>=4.23",
     "pyarrow==24.*",
     "pytest>=8",
     "pyyaml>=6",
     "ruff>=0.6",
+    "sqlglot==28.5.0",
 ]
 
 [tool.ruff]

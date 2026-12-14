@@ -1,0 +1,285 @@
+{
+  "description": "S58 Stratus cloudtrail-stop (successful StopLogging and DeleteTrail: critical), then S59 denied StopLogging (high), then synthetic DeleteDetector (critical), UpdateTrail (high), denied PutEventSelectors and failed DeleteTrail (high).",
+  "cycles": [
+    {
+      "slot": "2026-12-10T22:35:00Z",
+      "staged_at": "2026-12-10T22:32:00Z",
+      "records_from": "tests/fixtures/cloudtrail/stratus/cloudtrail-stop/records.json"
+    },
+    {
+      "slot": "2026-12-10T22:40:00Z",
+      "staged_at": "2026-12-10T22:37:00Z",
+      "records_from": "tests/fixtures/cloudtrail/stratus/org-trail-stop-denied/records.json"
+    },
+    {
+      "slot": "2026-12-10T22:45:00Z",
+      "staged_at": "2026-12-10T22:42:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-10T22:30:00Z",
+          "eventSource": "guardduty.amazonaws.com",
+          "eventName": "DeleteDetector",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000001",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-10T22:30:05Z",
+          "eventSource": "cloudtrail.amazonaws.com",
+          "eventName": "UpdateTrail",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000002",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-10T22:30:10Z",
+          "eventSource": "cloudtrail.amazonaws.com",
+          "eventName": "PutEventSelectors",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000003",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorCode": "AccessDenied",
+          "errorMessage": "fixture: not authorized"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "AssumedRole",
+            "principalId": "AROAEXAMPLEEXAMPLE:operator",
+            "arn": "arn:aws:sts::111111111111:assumed-role/example-admin/operator",
+            "accountId": "111111111111",
+            "sessionContext": {
+              "sessionIssuer": {
+                "type": "Role",
+                "principalId": "AROAEXAMPLEEXAMPLE",
+                "arn": "arn:aws:iam::111111111111:role/example-admin",
+                "accountId": "111111111111",
+                "userName": "example-admin"
+              }
+            }
+          },
+          "eventTime": "2026-12-10T22:30:15Z",
+          "eventSource": "cloudtrail.amazonaws.com",
+          "eventName": "DeleteTrail",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": {
+            "name": "example-trail"
+          },
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000004",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorCode": "TrailNotFoundException",
+          "errorMessage": "fixture: not authorized"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "e80d5527-62dd-422a-a5ba-7a4e45f8ec03",
+        "anchor_time": "2026-12-10T22:25:27.000000Z",
+        "severity": "critical",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "333333333333",
+          "principal_key": "arn:aws:iam::333333333333:role/sec-stratus-runner"
+        }
+      },
+      {
+        "occurrence_key": "80be65a9-b327-41fe-b969-0ce4caaeb97c",
+        "anchor_time": "2026-12-10T22:25:35.000000Z",
+        "severity": "critical",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "333333333333",
+          "principal_key": "arn:aws:iam::333333333333:role/sec-stratus-runner"
+        }
+      }
+    ],
+    [
+      {
+        "occurrence_key": "e80d5527-62dd-422a-a5ba-7a4e45f8ec03",
+        "anchor_time": "2026-12-10T22:25:27.000000Z",
+        "severity": "critical",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "333333333333",
+          "principal_key": "arn:aws:iam::333333333333:role/sec-stratus-runner"
+        }
+      },
+      {
+        "occurrence_key": "80be65a9-b327-41fe-b969-0ce4caaeb97c",
+        "anchor_time": "2026-12-10T22:25:35.000000Z",
+        "severity": "critical",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "333333333333",
+          "principal_key": "arn:aws:iam::333333333333:role/sec-stratus-runner"
+        }
+      },
+      {
+        "occurrence_key": "163cd816-5d1c-4b5b-9fb7-0eab4560a18a",
+        "anchor_time": "2026-12-10T22:25:45.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "333333333333",
+          "principal_key": "arn:aws:iam::333333333333:role/sec-stratus-runner"
+        }
+      }
+    ],
+    [
+      {
+        "occurrence_key": "e80d5527-62dd-422a-a5ba-7a4e45f8ec03",
+        "anchor_time": "2026-12-10T22:25:27.000000Z",
+        "severity": "critical",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "333333333333",
+          "principal_key": "arn:aws:iam::333333333333:role/sec-stratus-runner"
+        }
+      },
+      {
+        "occurrence_key": "80be65a9-b327-41fe-b969-0ce4caaeb97c",
+        "anchor_time": "2026-12-10T22:25:35.000000Z",
+        "severity": "critical",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "333333333333",
+          "principal_key": "arn:aws:iam::333333333333:role/sec-stratus-runner"
+        }
+      },
+      {
+        "occurrence_key": "163cd816-5d1c-4b5b-9fb7-0eab4560a18a",
+        "anchor_time": "2026-12-10T22:25:45.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "333333333333",
+          "principal_key": "arn:aws:iam::333333333333:role/sec-stratus-runner"
+        }
+      },
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000001",
+        "anchor_time": "2026-12-10T22:30:00.000000Z",
+        "severity": "critical",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:role/example-admin"
+        }
+      },
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000002",
+        "anchor_time": "2026-12-10T22:30:05.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:role/example-admin"
+        }
+      },
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000003",
+        "anchor_time": "2026-12-10T22:30:10.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:role/example-admin"
+        }
+      },
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000004",
+        "anchor_time": "2026-12-10T22:30:15.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:role/example-admin"
+        }
+      }
+    ]
+  ]
+}

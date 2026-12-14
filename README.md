@@ -68,4 +68,4 @@ an occurrence or alert is projected into the Iceberg tables `detections` and
 
 ## Test data
 
-Rule fixtures combine Splunk Attack Data (referenced by pinned commit, not committed), our sanitised Stratus captures and synthetic scenarios. The [fixture inventory](docs/fixture-inventory.md) records source evidence and lists where synthetic data fills gaps. Synthetic scenarios run only in the replay environment or CI.
+Rule fixtures combine Splunk Attack Data (referenced by pinned commit, not committed), our sanitised Stratus captures and synthetic scenarios. The [fixture inventory](docs/fixture-inventory.md) records source evidence and lists where synthetic data fills gaps. Synthetic scenarios run only in the replay environment or CI. Each rule's eight fixture cases run on DuckDB in `make check` and on real Athena with `make rules-athena` (see [detections/README.md](detections/README.md#harnesses)).

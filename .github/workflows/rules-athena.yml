@@ -1,0 +1,50 @@
+name: rules-athena
+
+# Every rule's fixture cases on real Athena (docs/plan.md 8.1 "Rules (truth)"),
+# in a throwaway ci_* database through the CI workgroup. Output is case names
+# and counts only; the run id, SQL, values and bucket are never printed.
+on:
+  pull_request:
+    paths:
+      - 'detections/**'
+      - 'pipeline/**'
+      - 'ingestion/normaliser/**'
+      - 'tools/rule_fixtures.py'
+      - 'tools/rules_athena.py'
+      - '.github/workflows/rules-athena.yml'
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rules-athena-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  athena:
+    if: (github.event_name == 'schedule') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+
+      - name: Assume the rules role
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_SECURITY_ACCOUNT_ID }}:role/sec-ci-rules-security
+          role-session-name: ci-rules-${{ github.run_id }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      - name: Rule fixtures on Athena
+        run: make rules-athena

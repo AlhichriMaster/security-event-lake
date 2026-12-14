@@ -92,6 +92,17 @@ variable "ci_plan_role_name" {
   }
 }
 
+variable "ci_rules_role_name" {
+  description = "IAM role name for GitHub OIDC rule fixture runs on Athena (make rules-athena)."
+  type        = string
+  default     = "sec-ci-rules-security"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_+=,.@-]{1,64}$", var.ci_rules_role_name))
+    error_message = "ci_rules_role_name must be 1-64 characters using letters, digits, or _+=,.@-."
+  }
+}
+
 variable "state_bucket_name" {
   description = "Existing security-account state bucket; the only objects the CI plan role may read."
   type        = string

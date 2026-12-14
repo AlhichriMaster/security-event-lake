@@ -1,0 +1,82 @@
+{
+  "Statement": [
+    {
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults",
+        "athena:StopQueryExecution",
+        "athena:GetWorkGroup"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:aws:athena:us-east-1:111111111111:workgroup/sec-live-ci",
+      "Sid": "CiQueries"
+    },
+    {
+      "Action": [
+        "glue:CreateDatabase",
+        "glue:GetDatabase",
+        "glue:DeleteDatabase",
+        "glue:CreateTable",
+        "glue:GetTable",
+        "glue:UpdateTable",
+        "glue:DeleteTable",
+        "glue:GetPartitions",
+        "glue:BatchGetPartition"
+      ],
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:glue:us-east-1:111111111111:catalog",
+        "arn:aws:glue:us-east-1:111111111111:database/ci_*",
+        "arn:aws:glue:us-east-1:111111111111:table/ci_*/*"
+      ],
+      "Sid": "CiCatalog"
+    },
+    {
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:s3:::sec-live-platform-example/warehouse/ci_*",
+        "arn:aws:s3:::sec-live-platform-example/athena-results/ci/*"
+      ],
+      "Sid": "CiObjects"
+    },
+    {
+      "Action": "s3:ListBucket",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "warehouse/ci_*",
+            "athena-results/ci/*"
+          ]
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::sec-live-platform-example",
+      "Sid": "CiList"
+    },
+    {
+      "Action": "s3:GetBucketLocation",
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::sec-live-platform-example",
+      "Sid": "BucketLocation"
+    },
+    {
+      "Action": [
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:aws:kms:us-east-1:111111111111:key/offline-test",
+      "Sid": "LakeKey"
+    }
+  ],
+  "Version": "2012-10-17"
+}

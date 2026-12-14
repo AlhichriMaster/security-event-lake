@@ -42,3 +42,63 @@ CI. Write `$$` for a literal `$` (for example `"$$path"`).
 Filter anchors to `BETWEEN $anchor_start AND $anchor_end`; a row outside the
 horizon fails the cycle. A row's `anchor_time` must be determined by its
 `occurrence_key`: a stored occurrence whose anchor changes fails the cycle too. Test-only rules live under `tests/fixtures/detections/`.
+
+## Rules
+
+| Rule | Severity | Fires on |
+| --- | --- | --- |
+| [`logging_tampering`](rules/logging_tampering.yaml) | `critical` for a successful `StopLogging`, `DeleteTrail` or GuardDuty `DeleteDetector`; `high` for a successful `UpdateTrail` or `PutEventSelectors` and for any denied or failed attempt | One occurrence per matching CloudTrail event (`occurrence_key` = `event_uid`); alerts group by account and principal for 1 hour |
+
+`logging_tampering` matches `event_source:event_name` pairs from `params.events`,
+so a `StopLogging` under another service does not match. Left out for now:
+`PutInsightSelectors` (Insights, not logging), CloudTrail Lake event data stores
+(not used here) and GuardDuty `UpdateDetector` disabling or member
+disassociation (needs request-parameter parsing).
+
+## Fixtures
+
+Every rule has the eight cases of the [fixture inventory](../docs/fixture-inventory.md)
+under `fixtures/<rule_id>/<case>.json`:
+
+```json
+{
+  "description": "what the case shows and where its records come from",
+  "cycles": [
+    {
+      "slot": "2026-12-11T00:00:00Z",
+      "staged_at": "2026-12-10T23:59:30Z",
+      "records": ["raw CloudTrail records"],
+      "records_from": "or a repo path to a JSON array of records",
+      "event_names": ["optional filter for records_from"]
+    }
+  ],
+  "expect": [
+    [{"occurrence_key": "…", "anchor_time": "…", "severity": "high",
+      "event_count": 1, "dedup": ["account", "principal"]}]
+  ]
+}
+```
+
+Each cycle gives exactly one of `records` and `records_from`, and `expect` has one
+list per cycle: the complete set the rule must produce at that slot. Records are
+mapped by the real normaliser (`cloudtrail_row`) and staged as the merge stages
+them (the first delivery of an event wins). Result rows are read by
+`detect.occurrence()`, as Reconcile reads them, so the result contract is
+checked too. Unknown keys fail. A case that cannot apply is
+`{"description": "why", "not_applicable": true}`; `logging_tampering/retraction`
+is one, because later events never change whether a tampering call happened.
+Synthetic records use account `111111111111`, documentation IPs (`192.0.2.x`)
+and no real names.
+
+## Harnesses
+
+Both run the same cases through [`tools/rule_fixtures.py`](../tools/rule_fixtures.py):
+
+- **Fast:** `make check` runs [`tests/test_rules.py`](../tests/test_rules.py) on
+  DuckDB, with the Athena SQL transpiled by pinned `sqlglot`.
+- **Truth:** `make rules-athena` (and the `rules-athena` workflow on pull requests,
+  nightly and on demand) runs the untranslated SQL on Athena in the `sec-live-ci`
+  workgroup. It creates a throwaway Glue database `ci_<time>_<random>` with Iceberg
+  staged tables, inserts each cycle's new rows, runs the rule, and always drops
+  the tables, the database and their files. It prints only case names and counts.
+  It needs security-account credentials: the `sec-ci-rules-security` role in CI.

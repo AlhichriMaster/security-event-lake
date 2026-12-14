@@ -1,0 +1,18 @@
+{
+  "description": "S58 without its qualifying events: the CreateTrail, StartLogging and GetTrailStatus controls around them produce nothing.",
+  "cycles": [
+    {
+      "slot": "2026-12-10T22:35:00Z",
+      "staged_at": "2026-12-10T22:32:00Z",
+      "records_from": "tests/fixtures/cloudtrail/stratus/cloudtrail-stop/records.json",
+      "event_names": [
+        "CreateTrail",
+        "StartLogging",
+        "GetTrailStatus"
+      ]
+    }
+  ],
+  "expect": [
+    []
+  ]
+}
