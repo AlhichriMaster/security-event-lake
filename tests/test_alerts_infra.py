@@ -163,10 +163,12 @@ def test_state_table_work_queues_are_sparse_and_keys_only():
     assert found == {
         "assign_pending": ("assign_pending", "SK", "KEYS_ONLY"),
         "notify_pending": ("notify_pending", "notify_since", "KEYS_ONLY"),
+        "project_pending": ("project_pending", "updated_at", "KEYS_ONLY"),
     }
     source = (ROOT / "pipeline/alerts.py").read_text()
-    for name in found:
+    for name in ["assign_pending", "notify_pending"]:
         assert f'index_keys(state, "{name}"' in source
+    assert "index_keys(state, INDEX," in (ROOT / "pipeline/project.py").read_text()
 
 
 def test_archive_ships_rules_json_and_imports_without_dependencies(tmp_path):

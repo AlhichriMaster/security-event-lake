@@ -19,6 +19,7 @@ from pipeline.detect import (
     duration,
     fenced_write,
     iso,
+    later,
     load_rules,
     sdk_config,
 )
@@ -32,6 +33,8 @@ OPEN = ("open", "acknowledged")
 ASSIGN_BATCH = 1000
 MESSAGE_EVIDENCE = 10
 METRIC = "NotifyPendingOldestSeconds"
+# Every write that changes updated_at queues the item for Project (#20).
+PROJECT = {"project_pending": "1"}
 
 
 def rank(severity):
@@ -116,7 +119,8 @@ def recompute(alert, occurrences, now):
     """The alert after recomputing its aggregates from its occurrences (plan 7.3).
 
     Returns the alert unchanged (same dict contents) when nothing differs, so a
-    re-run writes nothing. `now` stamps updated_at and a new notify_since only.
+    re-run writes nothing. `now` stamps updated_at (always forward, see `later`)
+    and a new notify_since only.
     """
     new = dict(alert)
     active = [item for item in occurrences if item["status"] == "active"]
@@ -144,7 +148,7 @@ def recompute(alert, occurrences, now):
         new.pop("notify_pending", None)
         new.pop("notify_since", None)
     if new != alert:
-        new["updated_at"] = now
+        new["updated_at"] = later(alert.get("updated_at"), now)
     return new
 
 
@@ -297,7 +301,7 @@ def refresh(state, execution_arn, alert, written_at):
     if new == alert:
         return alert, occurrences, False
     sets, removes = changes(alert, new)
-    operations = [update(alert, sets, removes)]
+    operations = [update(alert, sets | PROJECT, removes)]
     was_open, is_open = alert["status"] in OPEN, new["status"] in OPEN
     if was_open and not is_open:
         operations.append(("Delete", {"Key": registry(alert)}))
@@ -375,10 +379,11 @@ def assign_alerts(event, *, rules, state, now):
     for occurrence, alert_id, _created, first_seen, last_seen in assign_batch(
         unassigned, open_alerts, suppression.__getitem__
     ):
+        stamped = later(occurrence["updated_at"], written_at)
         operations = [
             update(
                 occurrence,
-                {"alert_id": alert_id, "updated_at": written_at},
+                {"alert_id": alert_id, "updated_at": stamped} | PROJECT,
                 condition="updated_at = :read AND attribute_not_exists(alert_id)",
             ),
             (
@@ -391,7 +396,11 @@ def assign_alerts(event, *, rules, state, now):
         ]
         alert = stored.get(alert_id)
         if alert is None:
-            alert = new_alert(occurrence) | {"created_at": written_at, "updated_at": written_at}
+            alert = (
+                new_alert(occurrence)
+                | {"created_at": written_at, "updated_at": written_at}
+                | PROJECT
+            )
             operations.append(
                 ("Put", {"Item": alert, "ConditionExpression": "attribute_not_exists(PK)"})
             )
@@ -400,13 +409,17 @@ def assign_alerts(event, *, rules, state, now):
         else:
             # Always conditional on the alert as read, even when the bounds do not
             # move: an alert closed since it was read refuses the assignment.
-            bounds = {"first_seen": first_seen, "last_seen": last_seen, "updated_at": written_at}
+            bounds = {
+                "first_seen": first_seen,
+                "last_seen": last_seen,
+                "updated_at": later(alert["updated_at"], written_at),
+            } | PROJECT
             operations.append(update(alert, bounds))
             alert = alert | bounds
         fenced_write(state, execution_arn, operations)
         stored[alert_id] = alert
         occurrence["alert_id"] = alert_id
-        occurrence["updated_at"] = written_at
+        occurrence["updated_at"] = stamped
         counts["assigned"] += 1
 
     for alert_id in sorted({item["alert_id"] for item in pending if item.get("alert_id")}):
@@ -481,8 +494,9 @@ def notify(event, *, state, sns, topic_arn, cloudwatch, namespace, now):
             {
                 "notified_severity": alert["max_severity"],
                 "notified_at": written_at,
-                "updated_at": written_at,
-            },
+                "updated_at": later(alert["updated_at"], written_at),
+            }
+            | PROJECT,
             ["notify_pending", "notify_since"],
             condition="max_severity = :sent AND attribute_exists(notify_pending)",
             values={":sent": alert["max_severity"]},

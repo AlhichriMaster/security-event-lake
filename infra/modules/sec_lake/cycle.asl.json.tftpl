@@ -218,7 +218,41 @@
       "Next": "Project"
     },
     "Project": {
-      "Type": "Pass",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${project_function_arn}",
+        "Payload": {
+          "slot.$": "$.slot",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime",
+          "step": "project"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.project_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        },
+        {
+          "ErrorEquals": [
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 10,
+          "BackoffRate": 1.5,
+          "MaxAttempts": 8
+        }
+      ],
       "Next": "Maintain?"
     },
     "Maintain": {

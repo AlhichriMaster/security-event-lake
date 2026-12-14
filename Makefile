@@ -13,6 +13,7 @@ help:
 	@echo "make cycle ENV=security-live  invoke a manual cycle through the starter"
 	@echo "make alert-close ENV=security-live ID=… REASON=fp|<word>  close an alert"
 	@echo "make alert-ack ENV=security-live ID=…  acknowledge an alert"
+	@echo "make project-requeue ENV=security-live [KIND=alerts|detections]  re-project items"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -80,3 +81,9 @@ alert-close:
 	@uv run --no-sync python -m tools.alerts close
 alert-ack:
 	@uv run --no-sync python -m tools.alerts ack
+
+.PHONY: project-requeue
+project-requeue: export ENV := $(ENV)
+project-requeue: export KIND := $(KIND)
+project-requeue:
+	@uv run --no-sync python -m tools.project

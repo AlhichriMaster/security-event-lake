@@ -373,7 +373,12 @@ def test_catalog_columns_match_arrow_schemas_and_json_contracts(landing_tables):
 def test_every_landing_table_uses_projection_and_correct_storage(landing_tables):
     database = resources("aws_glue_catalog_database")["landing"]
     setting(database, "name", '"${var.name_prefix}_${var.env}_landing"')
-    assert set(resources("aws_glue_catalog_table")) == {"landing", "staged"}
+    assert set(resources("aws_glue_catalog_table")) == {
+        "landing",
+        "staged",
+        "projection",
+        "projection_batch",
+    }
     table = resources("aws_glue_catalog_table")["landing"]
     setting(table, "for_each", "local.landing_tables")
     setting(table, "name", "each.key")
