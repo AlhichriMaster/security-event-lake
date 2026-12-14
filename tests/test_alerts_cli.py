@@ -123,7 +123,7 @@ def test_a_missing_alert_is_refused_before_writing():
 @pytest.mark.parametrize(
     "env,action,alert_id,reason,message",
     [
-        ("security-replay", "close", ALERT, "fp", "ENV=security-live"),
+        ("sandbox", "close", ALERT, "fp", "ENV=security-live or ENV=security-replay"),
         ("security-live", "close", "short", "fp", "64-character"),
         ("security-live", "close", ALERT, "", "REASON is required"),
         ("security-live", "close", ALERT, "Not Valid", "REASON is required"),
@@ -135,6 +135,13 @@ def test_bad_input_never_reaches_aws(env, action, alert_id, reason, message):
     with pytest.raises(ValueError, match=message):
         alerts.update(env, action, alert_id, reason, run=run, now=NOW)
     assert all(args[0] != "aws" for args, _ in run.calls)
+
+
+def test_accepts_security_replay(capsys):
+    run = Runner(table="sec-replay-state")
+    assert alerts.update("security-replay", "ack", ALERT, run=run, now=NOW) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "acknowledged"
+    assert any("security-replay" in args[1] for args, _ in run.calls if args[0] == "terraform")
 
 
 def test_main_reports_failures_without_a_traceback(monkeypatch, capsys):

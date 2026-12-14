@@ -76,3 +76,13 @@ output "cycle_start_function_name" {
   description = "Cycle starter Lambda function name for manual invocations."
   value       = one(aws_lambda_function.cycle_start[*].function_name)
 }
+
+output "cycle_state_machine_arn" {
+  description = "Cycle Step Functions state machine ARN."
+  value       = one(aws_sfn_state_machine.cycle[*].arn)
+}
+
+output "alerts_topic_arn" {
+  description = "Alerts SNS topic ARN."
+  value       = one(aws_sns_topic.alerts[*].arn)
+}

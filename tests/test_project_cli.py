@@ -73,7 +73,7 @@ def test_other_update_failures_stop_without_values():
 @pytest.mark.parametrize(
     "env,kind,message",
     [
-        ("security-replay", "", "ENV=security-live"),
+        ("sandbox", "", "ENV=security-live or ENV=security-replay"),
         ("security-live", "occurrences", "KIND must be"),
     ],
 )
@@ -84,7 +84,14 @@ def test_bad_input_never_reaches_aws(env, kind, message):
     assert run.calls == []
 
 
+def test_accepts_security_replay(capsys):
+    run = Runner([ALERT])
+    assert project.requeue("security-replay", "alerts", run=run) == 0
+    assert json.loads(capsys.readouterr().out) == {"gone": 0, "kinds": ["alerts"], "queued": 1}
+    assert any("security-replay" in args[1] for args, _ in run.calls if args[0] == "terraform")
+
+
 def test_main_reports_failures_without_a_traceback(monkeypatch, capsys):
-    monkeypatch.setenv("ENV", "security-replay")
+    monkeypatch.setenv("ENV", "sandbox")
     assert project.main([]) == 1
     assert "project requeue failed" in capsys.readouterr().err

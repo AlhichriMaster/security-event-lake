@@ -9,11 +9,12 @@ from pathlib import Path
 from pipeline.merge import parse_time
 
 ROOT = Path(__file__).resolve().parents[1]
+VALID_ENVS = frozenset({"security-live", "security-replay"})
 
 
 def invoke(env, start, end, run=subprocess.run):
-    if env != "security-live":
-        raise ValueError("set ENV=security-live; replay merge is not wired (#22)")
+    if env not in VALID_ENVS:
+        raise ValueError("set ENV=security-live or ENV=security-replay")
     if bool(start) != bool(end):
         raise ValueError("START and END must be supplied together")
     payload = {}

@@ -332,7 +332,10 @@ def test_all_cycle_resources_are_gated_and_only_live_enables_schedule():
     setting(var, "type", "bool")
     setting(var, "default", "false")
     setting(LIVE_HCL, "cycle_schedule_enabled", "true")
-    for env in ["security-replay", "sandbox", "management"]:
+    setting(
+        (ROOT / "infra/envs/security-replay/main.tf").read_text(), "cycle_schedule_enabled", "false"
+    )
+    for env in ["sandbox", "management"]:
         assert "cycle_schedule_enabled" not in (ROOT / f"infra/envs/{env}/main.tf").read_text()
     for hcl, expected in [
         (LAKE_HCL, "one(aws_lambda_function.cycle_start[*].function_name)"),
@@ -519,7 +522,7 @@ def test_manual_cli_prints_only_small_result(result, capsys):
     makefile = (ROOT / "Makefile").read_text()
     assert "cycle:\n\t@uv run --no-sync python -m tools.cycle" in makefile
     assert "cycle: export ENV := $(ENV)" in makefile
-    assert 'echo "make cycle ENV=security-live' in makefile
+    assert 'echo "make cycle ENV=<security-live|security-replay>' in makefile
 
 
 @pytest.mark.parametrize(
@@ -552,9 +555,15 @@ def test_cli_missing_tools_and_bad_outputs_fail_cleanly(kwargs, monkeypatch, cap
     assert "cycle invocation failed:" in output.err and "Traceback" not in output.err
 
 
-@pytest.mark.parametrize("env", ["", "security-replay", "sandbox", "../security-live"])
+@pytest.mark.parametrize("env", ["", "management", "sandbox", "../security-live"])
 def test_cli_invalid_environment_never_calls_tools(env):
     run, calls = cli_runner()
-    with pytest.raises(ValueError, match="ENV=security-live"):
+    with pytest.raises(ValueError, match="ENV=security-live or ENV=security-replay"):
         cli.invoke(env, run=run)
     assert not calls
+
+
+def test_cli_accepts_security_replay():
+    run, calls = cli_runner()
+    assert cli.invoke("security-replay", run=run) == 0
+    assert "security-replay" in calls[0][1]

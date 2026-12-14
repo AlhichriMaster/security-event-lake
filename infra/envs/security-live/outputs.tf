@@ -100,3 +100,13 @@ output "cycle_start_function_name" {
   description = "Cycle starter Lambda function name for manual invocations."
   value       = module.sec_lake.cycle_start_function_name
 }
+
+output "cycle_state_machine_arn" {
+  description = "Cycle Step Functions state machine ARN."
+  value       = module.sec_lake.cycle_state_machine_arn
+}
+
+output "alerts_topic_arn" {
+  description = "Alerts SNS topic ARN."
+  value       = module.sec_lake.alerts_topic_arn
+}

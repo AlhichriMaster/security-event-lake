@@ -116,9 +116,12 @@ def aws(run, arguments):
     )
 
 
+VALID_ENVS = frozenset({"security-live", "security-replay"})
+
+
 def update(env, action, alert_id, reason="", run=subprocess.run, now=None):
-    if env != "security-live":
-        raise ValueError("set ENV=security-live; replay alerts are not wired (#22)")
+    if env not in VALID_ENVS:
+        raise ValueError("set ENV=security-live or ENV=security-replay")
     check(action, alert_id, reason)
     now = now or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     table = run(  # noqa: S603 -- fixed executable, validated environment, no shell

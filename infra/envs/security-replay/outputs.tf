@@ -1,0 +1,98 @@
+output "landing_bucket" {
+  description = "Normaliser landing bucket name."
+  value       = module.sec_lake.landing_bucket
+}
+
+output "normaliser_function_name" {
+  description = "Normaliser Lambda function name."
+  value       = module.sec_lake.normaliser_function_name
+}
+
+output "platform" {
+  description = "Shared platform resources: KMS key, buckets, workgroups, run_log."
+  value = {
+    kms_key_arn      = module.platform.kms_key_arn
+    kms_alias        = module.platform.kms_alias
+    platform_bucket  = module.platform.platform_bucket
+    ops_database     = module.platform.ops_database
+    run_log_table    = module.platform.run_log_table
+    writer_workgroup = module.platform.writer_workgroup
+    reader_workgroup = module.platform.reader_workgroup
+    ci_workgroup     = module.platform.ci_workgroup
+  }
+}
+
+output "raw_bucket" {
+  description = "Raw source-of-truth bucket name."
+  value       = module.sec_lake.raw_bucket
+}
+
+output "raw_bucket_arn" {
+  description = "Raw source-of-truth bucket ARN."
+  value       = module.sec_lake.raw_bucket_arn
+}
+
+output "raw_queue_arn" {
+  description = "Raw object notification queue ARN."
+  value       = module.sec_lake.raw_queue_arn
+}
+
+output "raw_queue_url" {
+  description = "Raw object notification queue URL."
+  value       = module.sec_lake.raw_queue_url
+}
+
+output "raw_dlq_arn" {
+  description = "Raw object processing and EventBridge delivery DLQ ARN."
+  value       = module.sec_lake.raw_dlq_arn
+}
+
+output "raw_dlq_url" {
+  description = "Raw object processing and EventBridge delivery DLQ URL."
+  value       = module.sec_lake.raw_dlq_url
+}
+
+output "ops_topic_arn" {
+  description = "Operational alarm SNS topic ARN."
+  value       = module.sec_lake.ops_topic_arn
+}
+
+output "alerts_topic_arn" {
+  description = "Alerts SNS topic ARN."
+  value       = module.sec_lake.alerts_topic_arn
+}
+
+output "raw_cloudtrail_rule_name" {
+  description = "Default-bus rule forwarding raw CloudTrail objects."
+  value       = module.sec_lake.raw_cloudtrail_rule_name
+}
+
+output "landing_database_name" {
+  description = "Glue database containing projected normaliser landing tables."
+  value       = module.sec_lake.landing_database_name
+}
+
+output "merge_function_name" {
+  description = "Staging merge Lambda function name."
+  value       = module.sec_lake.merge_function_name
+}
+
+output "state_table_name" {
+  description = "DynamoDB cycle state table name."
+  value       = module.sec_lake.state_table_name
+}
+
+output "staged_database_name" {
+  description = "Glue database containing staged Iceberg tables."
+  value       = module.sec_lake.staged_database_name
+}
+
+output "cycle_start_function_name" {
+  description = "Cycle starter Lambda function name for manual invocations."
+  value       = module.sec_lake.cycle_start_function_name
+}
+
+output "cycle_state_machine_arn" {
+  description = "Cycle Step Functions state machine ARN."
+  value       = module.sec_lake.cycle_state_machine_arn
+}

@@ -9,11 +9,13 @@ help:
 	@echo "make init ENV=<env>         terraform init with infra/envs/<env>/backend.hcl"
 	@echo "make plan ENV=<env>         terraform plan for one environment"
 	@echo "make apply ENV=<env>        terraform apply for one environment (asks for approval)"
-	@echo "make merge ENV=security-live [START=… END=…]  invoke staging merge"
-	@echo "make cycle ENV=security-live  invoke a manual cycle through the starter"
-	@echo "make alert-close ENV=security-live ID=… REASON=fp|<word>  close an alert"
-	@echo "make alert-ack ENV=security-live ID=…  acknowledge an alert"
-	@echo "make project-requeue ENV=security-live [KIND=alerts|detections]  re-project items"
+	@echo "make merge ENV=<security-live|security-replay> [START=… END=…]  invoke staging merge"
+	@echo "make cycle ENV=<security-live|security-replay>  invoke a manual cycle through the starter"
+	@echo "make alert-close ENV=<security-live|security-replay> ID=… REASON=fp|<word>  close an alert"
+	@echo "make alert-ack ENV=<security-live|security-replay> ID=…  acknowledge an alert"
+	@echo "make project-requeue ENV=<security-live|security-replay> [KIND=alerts|detections]  re-project items"
+	@echo "make capture NAME=… START=… END=… [TECHNIQUE=… EXPECTED=…]  capture Stratus CloudTrail events"
+	@echo "make replay CAPTURE=… [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
@@ -94,3 +96,21 @@ project-requeue:
 .PHONY: rules-athena
 rules-athena:
 	@uv run --no-sync python -m tools.rules_athena
+
+.PHONY: capture
+capture: export NAME := $(NAME)
+capture: export START := $(START)
+capture: export END := $(END)
+capture: export TECHNIQUE := $(TECHNIQUE)
+capture: export EXPECTED := $(EXPECTED)
+capture: export BUCKET := $(BUCKET)
+capture: export ORG_ID := $(ORG_ID)
+capture: export ACCOUNT_ID := $(ACCOUNT_ID)
+capture:
+	@uv run --no-sync python -m tools.capture
+
+.PHONY: replay
+replay: export CAPTURE := $(CAPTURE)
+replay: export EXPECTED := $(EXPECTED)
+replay:
+	@uv run --no-sync python -m tools.replay
