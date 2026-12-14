@@ -322,14 +322,18 @@ def pending_occurrences(state, rules, execution_arn, counts):
     ASSIGN_BATCH. Occurrences of a rule that is no longer deployed are parked
     under assign_pending = parked#<rule_id> so they cannot starve the queue; they
     rejoin it when the rule is deployed again."""
-    keys = index_keys(state, "assign_pending", "1", limit=ASSIGN_BATCH)
-    counts["deferred"] = len(keys) == ASSIGN_BATCH
-    for rule_id in sorted(rules):
-        room = ASSIGN_BATCH - len(keys)
-        if room <= 0:
-            counts["deferred"] = True
-            break
-        keys += index_keys(state, "assign_pending", f"parked#{rule_id}", limit=room)
+    # Each queue is read earliest first; merging them by SK (anchor, then
+    # occurrence id) before the limit means a parked occurrence of a redeployed
+    # rule waits behind only earlier work, never behind a sustained backlog.
+    queues = ["1"] + [f"parked#{rule_id}" for rule_id in sorted(rules)]
+    candidates = []
+    for queue in queues:
+        found = index_keys(state, "assign_pending", queue, limit=ASSIGN_BATCH)
+        candidates += found
+        counts["deferred"] = counts["deferred"] or len(found) == ASSIGN_BATCH
+    candidates.sort(key=lambda key: (key["SK"], key["PK"]))
+    counts["deferred"] = counts["deferred"] or len(candidates) > ASSIGN_BATCH
+    keys = candidates[:ASSIGN_BATCH]
     pending = []
     for key in keys:
         item = read(state, key)
@@ -450,6 +454,17 @@ def notify(event, *, state, sns, topic_arn, cloudwatch, namespace, now):
         alert, occurrences, _ = refresh(state, execution_arn, alert, iso(now()))
         if not alert.get("notify_pending"):  # withdrawn, closed, or no longer due
             counts["cleared"] += 1
+            continue
+        # Last check before the one step that cannot be fenced: this execution
+        # still holds the claim and the alert is unchanged since it was refreshed.
+        # A takeover between this check and SNS accepting the message can still
+        # send once; the mark-sent transaction is fenced, so the new owner then
+        # re-evaluates the alert (delivery is at least once, not exactly once).
+        check_claim(state, execution_arn)
+        latest = read(state, alert_key(alert["alert_id"]))
+        if latest is None or latest.get("updated_at") != alert.get("updated_at"):
+            counts["changed"] += 1
+            still_pending.append(alert)
             continue
         body = message(alert) | {"evidence_event_uids": evidence(occurrences)[:MESSAGE_EVIDENCE]}
         sns.publish(

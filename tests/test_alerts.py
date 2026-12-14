@@ -86,6 +86,7 @@ class FakeTable:
         self.page_size = page_size
         self.hidden_indexes = set()  # simulates index lag
         self.before_write = lambda: None
+        self.on_partition_read = lambda pk: None  # interleave during consistent reads
         self.crash_after = None
         self.meta = SimpleNamespace(
             client=SimpleNamespace(
@@ -137,6 +138,7 @@ class FakeTable:
 
     def query_table(self, **kwargs):
         assert kwargs["ConsistentRead"]
+        self.on_partition_read(kwargs["ExpressionAttributeValues"][":pk"])
         assert kwargs["KeyConditionExpression"] == "PK = :pk AND begins_with(SK, :prefix)"
         values = kwargs["ExpressionAttributeValues"]
         keys = sorted(
@@ -514,6 +516,19 @@ def test_an_undeployed_rule_is_parked_and_rejoins_when_deployed_again():
     assert "assign_pending" not in occurrence_items(state)["e1"]
 
 
+def test_a_redeployed_rules_parked_work_is_not_starved_by_a_full_queue(monkeypatch):
+    """Codex ALERT-202: queues are merged by anchor before the batch limit."""
+    monkeypatch.setattr(alerts, "ASSIGN_BATCH", 2)
+    state, clock = table_with(occurrence("old", 0, rule="gone")), Clock()
+    run(state, clock)  # parked while "gone" is not deployed
+    redeployed = RULES | {"gone": {"id": "gone", "suppression": "1h"}}
+    for minutes in (100, 110, 120):  # a full ordinary queue of later work
+        state.put(occurrence(f"new{minutes}", minutes))
+    counts = run(state, clock, rules=redeployed)
+    assert counts["deferred"] is True and counts["assigned"] == 2
+    assert occurrence_items(state)["old"].get("alert_id")  # earliest first, parked or not
+
+
 def test_parked_occurrences_cannot_starve_the_queue(monkeypatch):
     monkeypatch.setattr(alerts, "ASSIGN_BATCH", 2)
     gone = [occurrence(f"g{index}", index, rule="gone") for index in range(2)]
@@ -780,6 +795,45 @@ def test_a_member_with_another_dedup_key_fails_the_step():
     occurrence_items(state)["e1"].update(dedup_key="other", assign_pending="1")
     with pytest.raises(DetectionError, match="another dedup_key"):
         run(state, clock)
+
+
+def test_a_takeover_during_notifys_member_reads_sends_nothing():
+    """Codex ALERT-201: the refresh writes nothing (aggregates unchanged), so the
+    claim is checked again immediately before publishing."""
+    state, clock = assigned(occurrence("e1", 0))
+
+    def takeover(pk):
+        if pk.startswith("ALERT#"):
+            state.items[("STATE", "STATE")]["active_execution"] = OTHER
+
+    state.on_partition_read = takeover
+    sns = FakeSNS()
+    with pytest.raises(DetectionError, match="superseded"):
+        alerts.notify(
+            EVENT,
+            state=state,
+            sns=sns,
+            topic_arn="topic",
+            cloudwatch=FakeCloudWatch(),
+            namespace="n",
+            now=clock,
+        )
+    assert sns.published == []
+
+
+def test_an_alert_changed_during_notifys_member_reads_waits_for_the_next_cycle():
+    state, clock = assigned(occurrence("e1", 0))
+    (key,) = alert_items(state)
+
+    def elsewhere(pk):  # e.g. alert-ack while Notify reads the members
+        if pk.startswith("ALERT#"):
+            state.items[(key, "ALERT")]["updated_at"] = "changed-elsewhere"
+
+    state.on_partition_read = elsewhere
+    counts, published, metric = run_notify(state, clock)
+    assert published == [] and counts["changed"] == 1 and metric["Value"] > 0
+    state.on_partition_read = lambda pk: None
+    assert run_notify(state, clock)[0]["sent"] == 1
 
 
 def test_notify_when_superseded_sends_nothing():

@@ -642,7 +642,9 @@ flag stays set.
 **AssignAlerts** runs every cycle, including cycles that skip detection, so
 leftover work (index lag, a deferred batch) waits at most one cycle. It takes
 flagged occurrences, earliest
-anchor first, at most 1,000 per cycle (`deferred: true` when more remain). An
+anchor first across the ordinary queue and the parked queues of deployed rules,
+at most 1,000 per cycle (`deferred: true` when more remain), so a busy queue
+cannot starve a redeployed rule's older work. An
 occurrence of a rule that is not deployed is parked (`assign_pending =
 parked#<rule_id>`) so it cannot hold up the queue, and rejoins it when that rule
 is deployed again (`parked` count).
@@ -675,15 +677,19 @@ of them, and alerts are never merged afterwards.
 first recomputed from its members, read consistently, and written if anything
 changed, so a retraction AssignAlerts has not reached yet is never sent. An alert
 that is then withdrawn, closed or no longer due has its flag cleared without
-sending; otherwise it is published to SNS topic
+sending. Immediately before publishing, Notify checks the cycle claim and the
+alert's `updated_at` again; a takeover stops the cycle, and an alert changed in
+between waits for the next cycle. Otherwise it is published to SNS topic
 `<prefix>-<env>-alerts` (encrypted with the lake key; email subscribers from
 `alert_emails`, default the ops list) with subject `[<SEVERITY>] <rule_id> alert`,
 a JSON body (`alert_id`, `rule_id`, `severity`, `status`, `dedup_values`,
 `first_seen`, `last_seen`, `event_count`, up to 10 `evidence_event_uids`) and
 message attribute `alert_id`. It is then marked sent, conditional on
 `max_severity` being unchanged; an escalation in between leaves it pending for
-the next cycle. Delivery is at least once: a crash after publishing re-sends, and
-duplicates carry the same `alert_id`. Notify publishes
+the next cycle. SNS publishing cannot join a DynamoDB condition, so a change in
+the moment between that last check and the publish can still send once more.
+Delivery is at least once: a crash after publishing re-sends, and duplicates
+carry the same `alert_id`. Notify publishes
 `NotifyPendingOldestSeconds` (0 when nothing waits); alarm
 `<prefix>-<env>-notify-pending-stale` fires above 600 seconds.
 
