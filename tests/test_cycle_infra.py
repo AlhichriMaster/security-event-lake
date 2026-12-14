@@ -34,6 +34,7 @@ CYCLE_BINDINGS = BINDINGS | {
     "aws_lambda_function.merge[0].arn": FUNCTION + "merge",
     "aws_lambda_function.detect[0].arn": FUNCTION + "detect",
     "aws_lambda_function.alerts[0].arn": FUNCTION + "alerts",
+    "aws_lambda_function.project[0].arn": FUNCTION + "project",
     "aws_lambda_function.cycle_start[0].arn": FUNCTION + "cycle-start",
     "data.aws_caller_identity.current.account_id": ACCOUNT,
     **{
@@ -116,9 +117,8 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Notify",
         "MarkSuccess",
     }
-    for name in ["Project", "Maintain"]:  # #20 and maintenance
-        assert states[name]["Type"] == "Pass"
-        assert set(states[name]) == {"Type", "Next"}  # preserve all state data
+    assert states["Maintain"]["Type"] == "Pass"  # maintenance
+    assert set(states["Maintain"]) == {"Type", "Next"}  # preserve all state data
     assert states["Busy"] == {"Type": "Succeed"}
     assert states["MarkSuccess"]["End"] is True
     tasks = {name: task for name, task in states.items() if task["Type"] == "Task"}
@@ -129,6 +129,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Detect",
         "Reconcile",
         "AssignAlerts",
+        "Project",
         "Notify",
         "MarkSuccess",
     }
@@ -145,6 +146,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Detect": common | {"step": "detect"},
         "Reconcile": common | {"step": "reconcile", "detect.$": "$.detect_result.value"},
         "AssignAlerts": common | {"step": "assign_alerts"},
+        "Project": common | {"step": "project"},
         "Notify": common | {"step": "notify"},
         "MarkSuccess": common
         | {
@@ -160,6 +162,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Detect": "$.detect_result",
         "Reconcile": "$.reconcile_result",
         "AssignAlerts": "$.assign_result",
+        "Project": "$.project_result",
         "Notify": "$.notify_result",
         "MarkSuccess": "$.success",
     }
@@ -172,6 +175,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
                 "Detect": "detect",
                 "Reconcile": "detect",
                 "AssignAlerts": "alerts",
+                "Project": "project",
                 "Notify": "alerts",
             }.get(name, "cycle"),
             "Payload": payloads[name],
@@ -192,7 +196,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
                 "MaxAttempts": 6,
             }
         ]
-        if name == "Merge":
+        if name in {"Merge", "Project"}:  # reserved concurrency 1: outlast a running call
             expected_retries[0]["ErrorEquals"].remove("Lambda.TooManyRequestsException")
             expected_retries.append(
                 {
@@ -208,7 +212,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
                 for attempt in range(throttling["MaxAttempts"])
             )
             assert budget > int(
-                re.search(r"timeout\s*=\s*(\d+)", resources("aws_lambda_function")["merge"])[1]
+                re.search(r"timeout\s*=\s*(\d+)", resources("aws_lambda_function")[name.lower()])[1]
             )
         assert task["Retry"] == expected_retries
 

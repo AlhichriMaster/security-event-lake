@@ -48,7 +48,10 @@ updated, and ones no longer produced are retracted. To add a rule, put
 Occurrences are grouped into alerts by dedup key and the rule's suppression
 window, and alerts are emailed through SNS at least once per severity increase;
 `make alert-close`/`make alert-ack` change an alert's status (see
-[alerts](docs/data-dictionary.md#alerts-and-notifications-19)).
+[alerts](docs/data-dictionary.md#alerts-and-notifications-19)). Every change to
+an occurrence or alert is projected into the Iceberg tables `detections` and
+`alerts` by an idempotent `MERGE` each cycle, for Athena and Grafana (see
+[projection](docs/data-dictionary.md#projection-iceberg-detections-and-alerts-20)).
 
 ## Layout
 

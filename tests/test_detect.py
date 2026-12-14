@@ -748,30 +748,28 @@ def test_new_occurrence_is_created_with_the_full_item():
         "updated_at": "2026-12-13T14:06:01.000000Z",
         "last_produced_slot": SLOT,
         "assign_pending": "1",
+        "project_pending": "1",
     }
 
 
-def test_every_occurrence_write_flags_it_for_assign_alerts():
+@pytest.mark.parametrize("flag", ["assign_pending", "project_pending"])
+def test_every_occurrence_write_flags_it_for_assign_alerts_and_project(flag):
     state, clock = FakeTable(), Clock()
     run_reconcile(state, [row("evt-1"), row("evt-2")], clock=clock)
     assert anchor_records(state)  # anchor records are not occurrences: never flagged
-    assert all(
-        "assign_pending" not in item for key, item in state.items.items() if key[0].endswith("#ID")
-    )
+    assert all(flag not in item for key, item in state.items.items() if key[0].endswith("#ID"))
     for item in occurrences(state).values():
-        del item["assign_pending"]  # as AssignAlerts leaves them
+        del item[flag]  # as AssignAlerts / Project leave them
     run_reconcile(state, [row("evt-1")], clock=clock)  # evt-2 retracted
     run_reconcile(state, [row("evt-1", severity="critical")], clock=clock)  # evt-1 updated
-    assert {
-        item["occurrence_key"]: item.get("assign_pending") for item in occurrences(state).values()
-    } == {
+    assert {item["occurrence_key"]: item.get(flag) for item in occurrences(state).values()} == {
         "evt-1": "1",
         "evt-2": "1",
     }
     for item in occurrences(state).values():
-        del item["assign_pending"]
+        del item[flag]
     run_reconcile(state, [row("evt-1", severity="critical")], clock=clock)  # unchanged
-    assert all("assign_pending" not in item for item in occurrences(state).values())
+    assert all(flag not in item for item in occurrences(state).values())
 
 
 def test_identical_rerun_writes_nothing():
@@ -808,6 +806,16 @@ def test_changed_content_is_updated_once(change):
     item = state.items[key]
     assert item["updated_at"] > created["updated_at"]
     assert item["created_at"] == created["created_at"]
+
+
+def test_an_update_stamps_after_a_stored_updated_at_from_a_faster_clock():
+    """#20: the projection lets only a later updated_at win."""
+    state, clock = FakeTable(), Clock()
+    run_reconcile(state, [row("evt-1")], clock=clock)
+    (key,) = occurrences(state)
+    state.items[key]["updated_at"] = "2099-01-01T00:00:00.000000Z"
+    run_reconcile(state, [row("evt-1", severity="critical")], clock=clock)
+    assert state.items[key]["updated_at"] == "2099-01-01T00:00:00.000001Z"
 
 
 def test_not_produced_is_retracted_and_reactivated_when_produced_again():

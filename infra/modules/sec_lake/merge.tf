@@ -79,7 +79,7 @@ resource "aws_dynamodb_table" "state" {
   # are eventually consistent, so they only find work: alert membership and the
   # open-alert registry are base-table items, read consistently.
   dynamic "attribute" {
-    for_each = ["assign_pending", "notify_pending", "notify_since"]
+    for_each = ["assign_pending", "notify_pending", "notify_since", "project_pending", "updated_at"]
     content {
       name = attribute.value
       type = "S"
@@ -105,6 +105,19 @@ resource "aws_dynamodb_table" "state" {
     }
     key_schema {
       attribute_name = "notify_since"
+      key_type       = "RANGE"
+    }
+    projection_type = "KEYS_ONLY"
+  }
+  # Project's work queue (#20): oldest change first.
+  global_secondary_index {
+    name = "project_pending"
+    key_schema {
+      attribute_name = "project_pending"
+      key_type       = "HASH"
+    }
+    key_schema {
+      attribute_name = "updated_at"
       key_type       = "RANGE"
     }
     projection_type = "KEYS_ONLY"

@@ -60,6 +60,20 @@ resource "aws_s3_bucket_lifecycle_configuration" "platform" {
     }
   }
 
+  # Project's staged NDJSON batches (#20) are read once by a MERGE.
+  rule {
+    id     = "expire-projection-batches"
+    status = "Enabled"
+
+    filter {
+      prefix = "projection/"
+    }
+
+    expiration {
+      days = 7
+    }
+  }
+
   rule {
     id     = "abort-incomplete-uploads"
     status = "Enabled"

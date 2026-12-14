@@ -1,0 +1,48 @@
+{
+  "detections": {
+    "id": "occurrence_id",
+    "partition": {"column": "anchor_time", "transform": "day", "name": "anchor_time_day"},
+    "columns": [
+      {"name": "occurrence_id", "type": "string"},
+      {"name": "rule_id", "type": "string"},
+      {"name": "rule_version", "type": "int"},
+      {"name": "occurrence_key", "type": "string"},
+      {"name": "status", "type": "string"},
+      {"name": "severity", "type": "string"},
+      {"name": "anchor_time", "type": "timestamp"},
+      {"name": "condition_event_time", "type": "timestamp"},
+      {"name": "condition_staged_at", "type": "timestamp"},
+      {"name": "dedup_key", "type": "string"},
+      {"name": "dedup_values", "type": "json"},
+      {"name": "evidence_event_uids", "type": "array<string>"},
+      {"name": "event_count", "type": "int"},
+      {"name": "geo_version", "type": "string"},
+      {"name": "alert_id", "type": "string"},
+      {"name": "last_produced_slot", "type": "string"},
+      {"name": "created_at", "type": "timestamp"},
+      {"name": "updated_at", "type": "timestamp"},
+      {"name": "revision", "type": "string", "source": "updated_at"}
+    ]
+  },
+  "alerts": {
+    "id": "alert_id",
+    "partition": {"column": "created_at", "transform": "month", "name": "created_at_month"},
+    "columns": [
+      {"name": "alert_id", "type": "string"},
+      {"name": "rule_id", "type": "string"},
+      {"name": "dedup_key", "type": "string"},
+      {"name": "dedup_values", "type": "json"},
+      {"name": "status", "type": "string"},
+      {"name": "first_seen", "type": "timestamp"},
+      {"name": "last_seen", "type": "timestamp"},
+      {"name": "event_count", "type": "int"},
+      {"name": "max_severity", "type": "string"},
+      {"name": "notified_severity", "type": "string"},
+      {"name": "notified_at", "type": "timestamp"},
+      {"name": "close_reason", "type": "string"},
+      {"name": "created_at", "type": "timestamp"},
+      {"name": "updated_at", "type": "timestamp"},
+      {"name": "revision", "type": "string", "source": "updated_at"}
+    ]
+  }
+}

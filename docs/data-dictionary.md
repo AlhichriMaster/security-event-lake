@@ -440,14 +440,15 @@ audits use the execution-specific receipts described below to prevent duplicates
 
 Detection is skipped only when merge inserted zero rows, the previous cycle
 succeeded, and the last full evaluation is between zero and strictly less than
-one hour before the slot. The detection branch contains Detect, Reconcile,
-AssignAlerts and Project placeholders. Both branches evaluate Maintain: minute
-`00` runs Maintain even when detection was skipped. Both then pass through Notify
-and MarkSuccess. These placeholders do not yet perform detection or notifications.
-Merge alone retries `Lambda.TooManyRequestsException` with a 10-second initial
-interval, 1.5 backoff and eight attempts (about 493 seconds total backoff), enough
-to outlast one 300-second manual merge invocation. Other retry errors and merge
-function-error handling are unchanged.
+one hour before the slot. The detection branch runs Detect and Reconcile (#18);
+both branches then run AssignAlerts (#19) and Project (#20) and evaluate
+Maintain: minute `00` runs Maintain even when detection was skipped. Both then
+run Notify and MarkSuccess. Maintain is still a placeholder.
+Merge and Project, each limited to one invocation at a time, retry
+`Lambda.TooManyRequestsException` with a 10-second initial interval, 1.5 backoff
+and eight attempts (about 493 seconds total backoff), enough to outlast one
+300-second invocation still running. Other retry errors and function-error
+handling are unchanged.
 
 No `run_log` columns are added. The existing `step` column records whether cycle
 detection ran or was skipped; successful cycle rows keep `error` null:
@@ -574,10 +575,11 @@ confused with a separator:
 | `severity`, `anchor_time`, `condition_event_time`, `condition_staged_at` | |
 | `evidence_event_uids` | At most 50 |
 | `event_count`, `geo_version` | |
-| `created_at`, `updated_at` | `updated_at` changes on every content change; #20 projects by it |
+| `created_at`, `updated_at` | `updated_at` changes on every content change and only ever moves forward (see Projection) |
 | `last_produced_slot` | Slot of the last create or change |
 | `alert_id` | Written by AssignAlerts (#19); Reconcile never removes it |
 | `assign_pending` | `"1"` after every Reconcile write; AssignAlerts removes it, or parks it as `parked#<rule_id>` while the rule is not deployed (#19) |
+| `project_pending` | `"1"` with every change to `updated_at`; Project removes it (#20) |
 
 **Reconcile** writes only while `STATE.active_execution` is its own execution.
 It checks once before reading results, and every write is a DynamoDB transaction
@@ -622,7 +624,8 @@ and conditional on the `updated_at` it read.
 | `notified_severity`, `notified_at` | Last severity sent and when SNS accepted it |
 | `notify_pending`, `notify_since` | Present only while a notification is due |
 | `close_reason` | Set by `make alert-close` |
-| `created_at`, `updated_at` | `updated_at` changes on every change except flag bookkeeping; #20 projects by it |
+| `created_at`, `updated_at` | `updated_at` changes on every change except flag bookkeeping, and only ever moves forward (see Projection) |
+| `project_pending` | `"1"` with every change to `updated_at`; Project removes it (#20) |
 
 **Membership and registry items**, written in the same transactions as the
 alert changes they describe and always read with `ConsistentRead`:
@@ -695,6 +698,83 @@ carry the same `alert_id`. Notify publishes
 
 **Status changes.** `make alert-close ENV=security-live ID=<alert_id> REASON=fp`
 (any other lower-case word closes as `closed`) and `make alert-ack ... ID=…` are
-conditional: close needs `open` or `acknowledged` and removes the registry entry
-in the same transaction; ack needs `open`. A cycle that read the alert before the change fails its conditional write
-and repeats on the next cycle.
+conditional: both read the alert and write only if its `updated_at` is unchanged;
+close needs `open` or `acknowledged` and removes the registry entry in the same
+transaction; ack needs `open`. A cycle that read the alert before the change
+fails its conditional write and repeats on the next cycle.
+
+## Projection: Iceberg detections and alerts (#20)
+
+`pipeline/project.py` runs as the cycle's Project task (Lambda
+`<prefix>-<env>-project`, one invocation at a time), after AssignAlerts and
+before Notify, on every cycle, skipped or not. It keeps two Iceberg tables in
+the Glue database `<prefix>_<env>_curated` equal to the state table, for Athena
+and Grafana. They are projections: DynamoDB stays the only source of truth, and a
+crash can delay a projection but never change the state.
+
+| Table | One row per | Key | Partition | Columns |
+| --- | --- | --- | --- | --- |
+| `detections` | occurrence | `occurrence_id` | `day(anchor_time)` | the occurrence attributes above |
+| `alerts` | alert | `alert_id` | `month(created_at)` | the alert attributes above, without the work-queue flags and `notify_since` |
+
+Columns are listed in `pipeline/projection.json`, which both the code and
+Terraform read. Timestamps are UTC (Athena keeps Iceberg timestamps to the
+millisecond), `dedup_values` is a JSON string, `evidence_event_uids` is an array
+of strings, and an attribute an item does not have yet is NULL. `revision` is
+the item's `updated_at` text, exact to the microsecond: it orders versions.
+
+**What is projected.** Every write that moves an occurrence's or alert's
+`updated_at` also sets `project_pending = "1"`: Reconcile's creates, updates and
+retractions; AssignAlerts' assignments, new alerts, bounds and recomputations;
+Notify's mark-sent (so `notified_at` reaches the table); and `make alert-close` /
+`make alert-ack`. A third sparse, KEYS_ONLY GSI, `project_pending`
+(`project_pending`, `updated_at`), lists them oldest change first. Flag
+bookkeeping (clearing a work-queue flag, parking) leaves `updated_at` and
+`project_pending` alone.
+
+**`updated_at` only moves forward.** Each writer stamps `max(now, previous +
+1 µs)`, so two changes in one step, or a host whose clock lags the cycle's, still
+give a strictly later value. Every writer of an existing item is also
+conditional on the `updated_at` it read (Notify's mark-sent included), so a
+later stamp is never overwritten by an earlier one. The projection relies on
+this to let only newer content win.
+
+**Each run.**
+
+1. Takes at most 1,000 queued keys (`deferred: true` when more remain) and reads
+   each item again with `ConsistentRead`; an item no longer flagged (index lag)
+   is skipped.
+2. Per table, writes the rows as NDJSON to
+   `s3://<platform>/projection/<table>/batch=<batch_id>/rows.json` (lake key; the
+   prefix expires after 7 days), checks the cycle claim, and runs one `MERGE`
+   from the external table `<table>_batch` (JSON, injected `batch` partition):
+   insert a new id; replace a row only when the staged `revision` is later. The
+   guard never compares timestamps, which Athena rounds to the millisecond.
+   Item values never enter SQL text, only the hex `batch_id`.
+3. Removes each flag, conditional on the `updated_at` it read. An item changed
+   since then keeps its flag (`requeued`) and is projected again next cycle.
+4. Sets `STATE.projected_through` to the cycle time only when nothing was
+   deferred or requeued and a final index read finds the queue empty. That read
+   is eventually consistent, so a change committed a moment earlier may not show
+   yet; it is projected next cycle all the same. The marker is for monitoring;
+   work is chosen by the queue, not by time.
+
+A run that did work, or failed, writes a `run_log` row with step `project`; a
+failure also sends a summary (stage, check, counts; no values) to the ops topic
+and fails the cycle with every flag still set. A run that lost the cycle claim
+stops without writing anything more: the claim is checked again before the
+success audit and before any failure is reported, because a new owner's Guard
+has already inspected the writer workgroup. A failure whose ownership cannot be
+checked is not reported either; the failed cycle still raises its alarm. An
+empty queue runs no query.
+
+**Idempotence.** Re-running Project, including after a crash between the `MERGE`
+and the flag removals, changes nothing: every staged row's `revision` equals
+the row already in the table, so nothing is updated, and the flags are then
+removed. An older batch can never overwrite a newer row, even one changed less
+than a millisecond later.
+
+**Rebuilding.** `make project-requeue ENV=security-live [KIND=alerts|detections]`
+sets `project_pending` on every occurrence and/or alert (a keys-only scan;
+`updated_at` is left alone), so the next cycles insert any row missing from the
+table. To rebuild a table from scratch, recreate it empty, then requeue.

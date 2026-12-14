@@ -25,6 +25,7 @@ EVENT = {"slot": "2026-12-14T04:00:00Z", "execution_arn": ARN}
 INDEXES = {
     "assign_pending": ("assign_pending", "SK"),
     "notify_pending": ("notify_pending", "notify_since"),
+    "project_pending": ("project_pending", "updated_at"),
 }
 TIMESTAMPS = {"updated_at", "created_at", "notify_since", "notified_at"}
 
@@ -609,6 +610,72 @@ def test_every_write_is_fenced_and_assignment_is_one_transaction():
     ]
 
 
+def test_every_change_to_updated_at_queues_the_item_for_projection():
+    """#20: an alert or occurrence whose updated_at changes carries project_pending
+    in the same write; flag bookkeeping (clears, parking) leaves both alone."""
+    seen = []
+    state = table_with(occurrence("e1", 0), occurrence("e2", 10), occurrence("x", 0, rule="gone"))
+    original = state.transact_write_items
+
+    def record(TransactItems):  # noqa: N803
+        seen.extend(TransactItems)
+        before = {key: item.get("updated_at") for key, item in state.items.items()}
+        result = original(TransactItems=TransactItems)
+        for key, item in state.items.items():
+            old, new = before.get(key), item.get("updated_at")
+            if new != old:
+                assert old is None or new > old, (key, old, new)  # only ever forward
+        return result
+
+    state.transact_write_items = state.meta.client.transact_write_items = record
+    clock = Clock()
+    run(state, clock)  # create, join (bounds), refresh, clears, parking
+    occ = occurrence_items(state)["e2"]
+    occ.update(assign_pending="1", severity="critical")
+    run(state, clock)  # escalation refresh
+    run_notify(state, clock)  # mark sent
+    occurrence_items(state)["e1"].update(status="retracted", assign_pending="1")
+    occurrence_items(state)["e2"].update(status="retracted", assign_pending="1")
+    run(state, clock)  # withdrawal
+    stamped = bookkeeping = 0
+    for entry in seen:
+        ((kind, body),) = entry.items()
+        if kind == "Update":
+            values = body.get("ExpressionAttributeValues", {})
+            written = {
+                body["ExpressionAttributeNames"].get(name, name)
+                for name in re.findall(r"(#\w+) = ", body["UpdateExpression"])
+            }
+            if "updated_at" in written:
+                stamped += 1
+                assert "project_pending" in written, body
+                assert "1" in values.values()
+            else:
+                bookkeeping += 1
+                assert "project_pending" not in written, body
+        elif kind == "Put" and body["Item"]["SK"] == "ALERT":
+            stamped += 1
+            assert body["Item"]["project_pending"] == "1"
+    assert stamped >= 6 and bookkeeping >= 4
+    assert "project_pending" not in occurrence_items(state)["x"]  # parked, unchanged
+
+
+def test_updated_at_moves_forward_even_against_a_lagging_clock():
+    from pipeline.detect import later
+
+    assert later(None, "2026-12-14T04:00:00.000000Z") == "2026-12-14T04:00:00.000000Z"
+    assert later("2026-12-14T03:00:00.000000Z", "2026-12-14T04:00:00.000000Z") == (
+        "2026-12-14T04:00:00.000000Z"
+    )
+    for previous in ["2026-12-14T04:00:00.000000Z", "2026-12-14T09:00:00.999999Z"]:
+        stamp = later(previous, "2026-12-14T04:00:00.000000Z")
+        assert stamp > previous and len(stamp) == len(previous)
+    ahead = occurrence("e1", 0) | {"updated_at": "2026-12-15T00:00:00.000000Z"}
+    state = table_with(ahead)
+    run(state)
+    assert occurrence_items(state)["e1"]["updated_at"] == "2026-12-15T00:00:00.000001Z"
+
+
 def test_a_superseded_execution_writes_nothing():
     state = table_with(occurrence("e1", 0), owner=OTHER)
     with pytest.raises(DetectionError, match="superseded"):
@@ -637,7 +704,7 @@ def test_a_concurrent_alert_change_fails_the_step():
     (key,) = alert_items(state)
 
     def elsewhere():  # e.g. alert-close between the read and the write
-        state.items[(key, "ALERT")]["updated_at"] = "changed-elsewhere"
+        state.items[(key, "ALERT")]["updated_at"] = "2026-12-14T09:00:00.000000Z"
 
     state.before_write = elsewhere
     with pytest.raises(Cancelled):
@@ -827,13 +894,41 @@ def test_an_alert_changed_during_notifys_member_reads_waits_for_the_next_cycle()
 
     def elsewhere(pk):  # e.g. alert-ack while Notify reads the members
         if pk.startswith("ALERT#"):
-            state.items[(key, "ALERT")]["updated_at"] = "changed-elsewhere"
+            state.items[(key, "ALERT")]["updated_at"] = "2026-12-14T09:00:00.000000Z"
 
     state.on_partition_read = elsewhere
     counts, published, metric = run_notify(state, clock)
     assert published == [] and counts["changed"] == 1 and metric["Value"] > 0
     state.on_partition_read = lambda pk: None
     assert run_notify(state, clock)[0]["sent"] == 1
+
+
+def test_an_ack_during_publishing_is_never_overwritten_with_an_earlier_time():
+    """Codex PROJ-002: mark-sent is conditional on the updated_at it read, so an
+    ack stamped meanwhile by a faster clock keeps its later updated_at."""
+    state, clock = assigned(occurrence("e1", 0))
+    (key,) = alert_items(state)
+    ahead = "2026-12-14T09:00:00.000000Z"
+
+    class AckDuringPublish(FakeSNS):
+        def publish(self, **kwargs):
+            super().publish(**kwargs)
+            state.items[(key, "ALERT")].update(status="acknowledged", updated_at=ahead)
+
+    sns, cloudwatch = AckDuringPublish(), FakeCloudWatch()
+    counts = alerts.notify(
+        EVENT,
+        state=state,
+        sns=sns,
+        topic_arn="topic",
+        cloudwatch=cloudwatch,
+        namespace="SecurityEventLake/sec-live",
+        now=clock,
+    )
+    assert counts == {"sent": 0, "cleared": 0, "changed": 1}
+    alert = alert_items(state)[key]
+    assert alert["updated_at"] == ahead and alert["notify_pending"] == "1"
+    assert "notified_severity" not in alert
 
 
 def test_notify_when_superseded_sends_nothing():
@@ -921,8 +1016,8 @@ def test_writes_are_serialized_once_at_the_sdk_boundary():
             "status": {"S": "open"},
             "first_seen": {"S": item["anchor_time"]},
             "last_seen": {"S": item["anchor_time"]},
-            "created_at": {"S": "t"},
-            "updated_at": {"S": "t"},
+            "created_at": {"S": "2026-12-14T03:00:00.000000Z"},
+            "updated_at": {"S": "2026-12-14T03:00:00.000000Z"},
         }
         stubber.add_response("get_item", {"Item": copy.deepcopy(stored_alert)})
         member = {

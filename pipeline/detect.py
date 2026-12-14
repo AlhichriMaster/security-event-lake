@@ -35,15 +35,15 @@ TRAILING_COLUMNS = (
 )
 RESERVED_COLUMNS = set(LEADING_COLUMNS) | set(TRAILING_COLUMNS)
 SEVERITIES = ("low", "medium", "high", "critical")
+# Set on every occurrence write so AssignAlerts (#19) and Project (#20) find
+# exactly what changed; each clears its own flag once its work is done.
+PENDING = {"assign_pending": "1", "project_pending": "1"}
+
 # Stored attributes that make up an occurrence's content; a change to any of
 # them (and only them) is a write, so an unchanged re-run writes nothing.
 # anchor_time, dedup_key and dedup_values are not content: they must be functions
 # of occurrence_key (the anchor is in the sort key; the dedup values decide the
 # occurrence's alert, #19), so a change is a contract violation instead.
-# Set on every occurrence write so AssignAlerts (#19) finds exactly what changed;
-# AssignAlerts clears it once the occurrence's alert is up to date.
-PENDING = {"assign_pending": "1"}
-
 CONTENT = (
     "status",
     "rule_version",
@@ -129,6 +129,17 @@ def load_rules(path=RULES_PATH):
 def iso(value):
     """Fixed-width UTC timestamps, so sort keys order lexically by time."""
     return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def later(previous, now):
+    """The next updated_at of an item last stamped `previous`: `now`, or one
+    microsecond after `previous` if a writer's clock lags or two changes share a
+    step. Every change therefore moves updated_at strictly forward, which the
+    Iceberg projection relies on to let only newer content win (#20)."""
+    if previous is None or now > previous:
+        return now
+    stamp = datetime.strptime(previous, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=UTC)
+    return iso(stamp + timedelta(microseconds=1))
 
 
 def horizon(slot, config):
@@ -396,7 +407,8 @@ def update_operations(item, changes, now):
                 "UpdateExpression": "SET " + ", ".join([*assignments, "updated_at = :now"]),
                 "ConditionExpression": "updated_at = :read",
                 "ExpressionAttributeNames": names,
-                "ExpressionAttributeValues": values | {":now": now, ":read": item["updated_at"]},
+                "ExpressionAttributeValues": values
+                | {":now": later(item["updated_at"], now), ":read": item["updated_at"]},
             },
         )
     ]
