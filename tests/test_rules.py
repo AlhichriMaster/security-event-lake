@@ -142,3 +142,19 @@ def test_the_contract_check_applies_to_duckdb_results():
     case = fixtures.load_case(fixtures.case_paths("logging_tampering")["window_boundary"])
     with pytest.raises(detect.DetectionError, match="outside the horizon"):
         fixtures.run_case(rule, case, duckdb_engine)
+
+
+@pytest.mark.parametrize("change", ["reordered", "extra", "missing"])
+@pytest.mark.parametrize("rows", ["empty", "one"])
+def test_the_result_header_must_match_the_contract(change, rows):
+    rule = RULES["logging_tampering"]
+    header = detect.expected_columns(rule)
+    if change == "reordered":
+        header = [header[1], header[0], *header[2:]]
+    elif change == "extra":
+        header = [*header, "note"]
+    else:
+        header = header[:-1]
+    row = [None] * len(header)
+    with pytest.raises(detect.DetectionError, match="result columns"):
+        fixtures.produced(rule, "2026-12-11T00:00:00Z", header, [] if rows == "empty" else [row])

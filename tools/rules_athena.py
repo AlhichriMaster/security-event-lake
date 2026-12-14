@@ -14,6 +14,7 @@ public repository are public, so no SQL, values, bucket or Athena messages.
 # by merge_sql, as in the merge. Athena DDL does not bind parameters.
 # ruff: noqa: S608
 
+import contextlib
 import dataclasses
 import math
 import os
@@ -31,13 +32,22 @@ DEFAULT_WORKGROUP = "sec-live-ci"
 DATABASE = re.compile(r"^ci_[a-z0-9_]{1,60}$")
 BUCKET = re.compile(r"^s3://([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])/athena-results/ci/$")
 WORKGROUP = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
-ATHENA_TYPES = {
+# Athena DDL (Hive names) and DML (Trino names) spell types differently.
+DDL_TYPES = {
     "string": "string",
     "boolean": "boolean",
     "int": "int",
     "bigint": "bigint",
     "double": "double",
     "timestamp": "timestamp",
+}
+DML_TYPES = {
+    "string": "varchar",
+    "boolean": "boolean",
+    "int": "integer",
+    "bigint": "bigint",
+    "double": "double",
+    "timestamp": "timestamp(6)",
 }
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
 INSERT_BATCH = 25
@@ -63,7 +73,7 @@ def bucket_of(output_location):
 
 
 def value_sql(value, kind):
-    athena_type = ATHENA_TYPES[kind]
+    athena_type = DML_TYPES[kind]
     if value is None:
         return f"CAST(NULL AS {athena_type})"
     if kind == "timestamp":
@@ -91,7 +101,7 @@ def value_sql(value, kind):
 
 def create_table_sql(database, name, bucket):
     columns = ", ".join(
-        f"`{column['name']}` {ATHENA_TYPES[column['type']]}" for column in fixtures.STAGED[name]
+        f"`{column['name']}` {DDL_TYPES[column['type']]}" for column in fixtures.STAGED[name]
     )
     # As the staged tables (infra/modules/sec_lake/merge.tf): Iceberg, by day.
     return (
@@ -124,15 +134,22 @@ class Runner:
             ResultReuseConfiguration={"ResultReuseByAgeConfiguration": {"Enabled": False}},
         )["QueryExecutionId"]
         deadline = self.clock() + QUERY_TIMEOUT_S
-        while True:
-            execution = self.client.get_query_execution(QueryExecutionId=query_id)["QueryExecution"]
-            status = execution["Status"]
-            if status["State"] in TERMINAL:
-                break
-            if self.clock() > deadline:
+        try:
+            while True:
+                execution = self.client.get_query_execution(QueryExecutionId=query_id)
+                status = execution["QueryExecution"]["Status"]
+                if status["State"] in TERMINAL:
+                    break
+                if self.clock() > deadline:
+                    raise AthenaError(f"{label}: timed out")
+                self.sleep(0.5)
+        except Exception as exc:
+            # Never leave a submitted statement running behind the cleanup.
+            with contextlib.suppress(Exception):  # best effort; the drops use IF EXISTS
                 self.client.stop_query_execution(QueryExecutionId=query_id)
-                raise AthenaError(f"{label}: timed out")
-            self.sleep(0.5)
+            if isinstance(exc, AthenaError):
+                raise
+            raise AthenaError(f"{label}: polling failed ({type(exc).__name__})") from None
         if status["State"] != "SUCCEEDED":
             category = status.get("AthenaError", {}).get("ErrorCategory", "?")
             error_type = status.get("AthenaError", {}).get("ErrorType", "?")
@@ -215,11 +232,13 @@ def run(athena, s3, workgroup, database, rules, out=sys.stdout):
     created = []
     failures = 0
     try:
-        runner.query(f"CREATE DATABASE `{database}`", "create database")
+        # Recorded before submission: a statement may succeed even if its
+        # polling fails, and every drop below is IF EXISTS.
         created.append(None)
+        runner.query(f"CREATE DATABASE `{database}`", "create database")
         for name in fixtures.STAGED:
-            runner.query(create_table_sql(database, name, bucket), f"create {name}")
             created.append(name)
+            runner.query(create_table_sql(database, name, bucket), f"create {name}")
         failures = run_cases(runner, config, rules, out)
     finally:
         failures += cleanup(runner, s3, bucket, database, created, out)
@@ -247,8 +266,18 @@ def cleanup(runner, s3, bucket, database, created, out):
         prefix = f"warehouse/{database}/"
         for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
             keys = [{"Key": item["Key"]} for item in page.get("Contents", [])]
+            for attempt in range(3):
+                if not keys:
+                    break
+                response = s3.delete_objects(Bucket=bucket, Delete={"Objects": keys, "Quiet": True})
+                # DeleteObjects reports per-key failures in its response, not as errors.
+                failed_keys = {error["Key"] for error in response.get("Errors", [])}
+                keys = [key for key in keys if key["Key"] in failed_keys]
+                if keys and attempt < 2:
+                    time.sleep(1)
             if keys:
-                s3.delete_objects(Bucket=bucket, Delete={"Objects": keys, "Quiet": True})
+                failed += 1
+                print(f"cleanup: {len(keys)} warehouse file(s) not removed", file=out)
     except Exception as exc:  # noqa: BLE001
         failed += 1
         print(f"cleanup: warehouse files not removed ({type(exc).__name__})", file=out)

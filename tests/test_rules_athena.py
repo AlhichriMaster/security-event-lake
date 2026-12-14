@@ -28,7 +28,8 @@ CREATE = re.compile(
 
 
 class FakeAthena:
-    def __init__(self, fail=None, hang=False):
+    def __init__(self, fail=None, hang=False, poll_error=None):
+        self.poll_error = poll_error
         self.db = duckdb.connect()
         self.statements = []
         self.states = {}
@@ -76,6 +77,8 @@ class FakeAthena:
         if match := re.fullmatch(r"DROP DATABASE IF EXISTS `(ci_[a-z0-9_]+)`", sql):
             self.db.execute(f'DROP SCHEMA IF EXISTS "{match[1]}"')
             return None
+        # Athena DML takes Trino type names only; DuckDB would accept Hive's.
+        assert not re.search(r"\bAS (string|int)\)", sql), "Hive type name in DML"
         result = self.db.execute(sqlglot.transpile(sql, read="trino", write="duckdb")[0])
         if result.description is None or not sql.lstrip().startswith(("WITH", "SELECT", "--")):
             return None
@@ -83,6 +86,8 @@ class FakeAthena:
         return header, [[fixtures.cell(value) for value in row] for row in result.fetchall()]
 
     def get_query_execution(self, QueryExecutionId):  # noqa: N803
+        if self.poll_error and self.poll_error(self.statements[int(QueryExecutionId[1:])]):
+            raise ConnectionError("network")
         state = self.states[QueryExecutionId][0]
         status = {"State": state}
         if state == "FAILED":
@@ -122,9 +127,10 @@ class FakeAthena:
 
 
 class FakeS3:
-    def __init__(self, keys=()):
+    def __init__(self, keys=(), refuse=0):
         self.keys = list(keys)
         self.deleted = []
+        self.refuse = refuse  # DeleteObjects calls that report every key as failed
 
     def get_paginator(self, name):
         assert name == "list_objects_v2"
@@ -140,7 +146,12 @@ class FakeS3:
 
     def delete_objects(self, Bucket, Delete):  # noqa: N803
         assert Bucket == BUCKET
-        self.deleted.extend(item["Key"] for item in Delete["Objects"])
+        keys = [item["Key"] for item in Delete["Objects"]]
+        if self.refuse:
+            self.refuse -= 1
+            return {"Errors": [{"Key": key, "Code": "InternalError"} for key in keys]}
+        self.deleted.extend(keys)
+        return {}
 
 
 def run(athena, s3=None, rules=None):
@@ -288,11 +299,12 @@ def test_a_hung_query_is_stopped():
     ("value", "kind", "sql"),
     [
         ("it's", "string", "'it''s'"),
-        (None, "string", "CAST(NULL AS string)"),
-        (None, "timestamp", "CAST(NULL AS timestamp)"),
+        (None, "string", "CAST(NULL AS varchar)"),
+        (None, "int", "CAST(NULL AS integer)"),
+        (None, "timestamp", "CAST(NULL AS timestamp(6))"),
         (True, "boolean", "TRUE"),
         (False, "boolean", "FALSE"),
-        (7, "int", "CAST(7 AS int)"),
+        (7, "int", "CAST(7 AS integer)"),
         (2**40, "bigint", "CAST(1099511627776 AS bigint)"),
         (1.5, "double", "CAST(1.5 AS double)"),
         (
@@ -379,3 +391,34 @@ def test_workflow_triggers_scope_and_credentials():
     runs = re.findall(r"^\s+(?:- )?run: (.*)$", jobs, re.M)
     assert runs == ["uv sync --locked", "make rules-athena"]
     assert "upload-artifact" not in WORKFLOW
+
+
+def test_a_create_whose_polling_fails_is_still_dropped():
+    # The CREATE TABLE ran; only its status poll failed.
+    athena = FakeAthena(
+        poll_error=lambda sql: sql.startswith("CREATE TABLE") and "`authentication`" in sql
+    )
+    with pytest.raises(rules_athena.AthenaError, match="create authentication: polling failed"):
+        run(athena)
+    assert f"DROP TABLE IF EXISTS `{DATABASE}`.`authentication`" in athena.statements
+    create = next(sql for sql in athena.statements if "`authentication` (" in sql)
+    assert athena.stopped == [f"q{athena.statements.index(create)}"]
+    assert DATABASE not in athena.schemas()
+
+
+def test_warehouse_files_s3_refuses_to_delete_are_a_failure(monkeypatch):
+    monkeypatch.setattr(rules_athena.time, "sleep", lambda _: None)
+    key = f"warehouse/{DATABASE}/api_activity/data/x.parquet"
+    failures, out = run(FakeAthena(), FakeS3([key], refuse=3))
+    assert failures == 1
+    assert "cleanup: 1 warehouse file(s) not removed" in out
+    assert key not in out
+
+
+def test_a_transient_delete_error_is_retried(monkeypatch):
+    monkeypatch.setattr(rules_athena.time, "sleep", lambda _: None)
+    key = f"warehouse/{DATABASE}/api_activity/data/x.parquet"
+    s3 = FakeS3([key], refuse=2)
+    failures, _ = run(FakeAthena(), s3)
+    assert failures == 0
+    assert s3.deleted == [key]

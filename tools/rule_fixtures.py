@@ -122,6 +122,9 @@ class Staged:
 
 def produced(rule, slot, header, rows):
     """Result rows read as Reconcile reads them, reduced to the expect shape."""
+    # As detect.reconcile_rule: the header is checked even when no row comes back.
+    if header != detect.expected_columns(rule):
+        raise detect.DetectionError(f"{rule['id']}: result columns do not match the contract")
     anchor_start, anchor_end = detect.horizon(slot, CONFIG)
     found = []
     for row in rows:
