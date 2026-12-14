@@ -2,3 +2,5 @@
 aws_profile = "sec-security-admin"
 region      = "us-east-1"
 security_account_id = "000000000000"
+# ops_alert_emails = []
+# alert_emails     = []

@@ -192,7 +192,9 @@ def test_live_only_gating_outputs_and_inputs():
     for variable in ["writer_workgroup", "platform_bucket", "run_log_table"]:
         setting(LIVE_HCL, variable, f"module.platform.{variable}")
     replay = (ROOT / "infra/envs/security-replay/main.tf").read_text()
-    assert "enable_merge" not in replay
+    setting(replay, "enable_merge", "true")
+    for variable in ["writer_workgroup", "platform_bucket", "run_log_table"]:
+        setting(replay, variable, f"module.platform.{variable}")
     for name, reference in {
         "merge_function_name": "one(aws_lambda_function.merge[*].function_name)",
         "state_table_name": "one(aws_dynamodb_table.state[*].name)",
@@ -234,20 +236,21 @@ def test_archive_imports_without_arrow_or_boto3(tmp_path):
     assert result.stdout.strip() == "3"
 
 
+@pytest.mark.parametrize("env", ["security-live", "security-replay"])
 @pytest.mark.parametrize("bounded", [False, True])
-def test_make_merge_cli_and_json_result(bounded, capsys):
+def test_make_merge_cli_and_json_result(env, bounded, capsys):
     calls = []
 
     def run(args, **kwargs):
         calls.append(args)
         assert kwargs == {"check": True, "capture_output": True, "text": True}
         if args[0] == "terraform":
-            return SimpleNamespace(stdout="sec-live-merge\n")
+            return SimpleNamespace(stdout=f"{env}-merge\n")
         Path(args[-1]).write_text('{"status":"succeeded"}')
         return SimpleNamespace(stdout='{"StatusCode":200}')
 
     start, end = ("2026-12-13T00:00:00Z", "2026-12-13T01:00:00Z") if bounded else ("", "")
-    assert invoke("security-live", start, end, run=run) == 0
+    assert invoke(env, start, end, run=run) == 0
     payload = json.loads(calls[1][calls[1].index("--payload") + 1])
     assert payload == ({"start": start, "end": end} if bounded else {})
     assert calls[1][:3] == ["aws", "lambda", "invoke"]
@@ -259,7 +262,7 @@ def test_make_merge_cli_and_json_result(bounded, capsys):
 
 @pytest.mark.parametrize(
     "args",
-    [("security-replay", "", ""), ("security-live", "start", ""), ("security-live", "bad", "bad")],
+    [("sandbox", "", ""), ("security-live", "start", ""), ("security-live", "bad", "bad")],
 )
 def test_cli_rejects_invalid_input_without_calls(args):
     def forbidden(*args, **kwargs):

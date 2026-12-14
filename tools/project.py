@@ -1,6 +1,6 @@
 """Host-only projection requeue (#20). Offline tests substitute the runner.
 
-`make project-requeue ENV=security-live [KIND=alerts|detections]` sets
+`make project-requeue ENV=<security-live|security-replay> [KIND=alerts|detections]` sets
 `project_pending` on every occurrence and/or alert item, so the next cycles
 project them again; use it to rebuild an Iceberg table that was dropped and
 recreated. `updated_at` is left alone, so rows already in the table with the same
@@ -21,6 +21,7 @@ OCCURRENCE = (
 )
 ALERT = (re.compile(r"ALERT#[0-9a-f]{64}"), re.compile(r"ALERT"))
 KINDS = {"detections": OCCURRENCE, "alerts": ALERT}
+VALID_ENVS = frozenset({"security-live", "security-replay"})
 
 
 def aws(run, arguments):
@@ -38,8 +39,8 @@ def wanted(kinds, item):
 
 
 def requeue(env, kind="", run=subprocess.run):
-    if env != "security-live":
-        raise ValueError("set ENV=security-live; replay projections are not wired (#22)")
+    if env not in VALID_ENVS:
+        raise ValueError("set ENV=security-live or ENV=security-replay")
     if kind not in {"", *KINDS}:
         raise ValueError("KIND must be alerts or detections, or empty for both")
     kinds = [kind] if kind else sorted(KINDS)

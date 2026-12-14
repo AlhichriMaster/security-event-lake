@@ -9,11 +9,12 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+VALID_ENVS = frozenset({"security-live", "security-replay"})
 
 
 def invoke(env, run=subprocess.run):
-    if env != "security-live":
-        raise ValueError("set ENV=security-live; replay cycle is not wired (#22)")
+    if env not in VALID_ENVS:
+        raise ValueError("set ENV=security-live or ENV=security-replay")
     function = run(  # noqa: S603 -- fixed executable, validated environment, no shell
         [
             "terraform",
