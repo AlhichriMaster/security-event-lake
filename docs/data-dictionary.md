@@ -762,7 +762,11 @@ this to let only newer content win.
 A run that did work, or failed, writes a `run_log` row with step `project`; a
 failure also sends a summary (stage, check, counts; no values) to the ops topic
 and fails the cycle with every flag still set. A run that lost the cycle claim
-stops without writing anything more. An empty queue runs no query.
+stops without writing anything more: the claim is checked again before the
+success audit and before any failure is reported, because a new owner's Guard
+has already inspected the writer workgroup. A failure whose ownership cannot be
+checked is not reported either; the failed cycle still raises its alarm. An
+empty queue runs no query.
 
 **Idempotence.** Re-running Project, including after a crash between the `MERGE`
 and the flag removals, changes nothing: every staged row's `revision` equals

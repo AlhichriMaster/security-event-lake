@@ -230,6 +230,7 @@ def project(event, *, config, state, athena, s3, sns, now, run_id, monotonic=tim
                 counts["requeued"] += 1  # changed since it was read: projected next cycle
         if items:
             current = "run_log"
+            check_claim(state, execution_arn)  # no writer-workgroup query after a takeover
             audit("succeeded")
         # Advance only when this run left nothing behind and the queue looks empty
         # (an index read, so eventually consistent: a change committed in the last
@@ -252,12 +253,12 @@ def project(event, *, config, state, athena, s3, sns, now, run_id, monotonic=tim
                     "superseded: this execution no longer holds the cycle claim"
                 ) from None
     except DetectionError as error:
-        if str(error).startswith("superseded"):
+        if superseded(error):
             raise  # the new owner projects; a superseded run writes nothing more
-        notify_failure(config, sns, current, counts, audit, error)
+        report_failure(state, execution_arn, config, sns, current, counts, audit, error)
         raise
     except Exception as error:
-        notify_failure(config, sns, current, counts, audit, error)
+        report_failure(state, execution_arn, config, sns, current, counts, audit, error)
         if isinstance(error, MergeFailure):
             raise
         raise MergeFailure(f"project:{current}", current) from None
@@ -265,14 +266,29 @@ def project(event, *, config, state, athena, s3, sns, now, run_id, monotonic=tim
     return counts
 
 
-def notify_failure(config, sns, current, counts, audit, error):
+def superseded(error):
+    return isinstance(error, DetectionError) and str(error).startswith("superseded")
+
+
+def report_failure(state, execution_arn, config, sns, current, counts, audit, error):
+    """Audit and alert a failure, but only while this execution still holds the
+    claim: after a takeover (the new Guard has already inspected the writer
+    workgroup) it raises superseded and writes nothing. If ownership cannot be
+    checked, nothing is written either; the failed cycle still raises its alarm."""
+    try:
+        check_claim(state, execution_arn)
+    except DetectionError:
+        raise DetectionError("superseded: this execution no longer holds the cycle claim") from None
+    except Exception:
+        LOG.error("project failure not reported: cycle claim could not be checked")
+        return
     check = error.check if isinstance(error, MergeFailure) else type(error).__name__
     summary = json.dumps(
         {"step": "project", "stage": current, "check": check, "counts": counts}, sort_keys=True
     )
     try:
         audit("failed", summary)
-    except Exception:
+    except Exception:  # a failed audit query; ownership was checked just before
         LOG.error("project failure run_log write failed")
     try:
         sns.publish(TopicArn=config.ops_topic_arn, Message=summary)

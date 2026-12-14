@@ -327,6 +327,62 @@ def test_a_claim_lost_before_the_merge_stops_without_auditing():
     assert "projected_through" not in state.items[("STATE", "STATE")]
 
 
+def test_a_takeover_during_a_failing_merge_reports_nothing():
+    """Codex PROJ-004: after a takeover the new Guard has already inspected the
+    writer workgroup, so a superseded run must not start a run_log query or alert."""
+    state, s3, athena, sns, clock = alerted(flagged("e1", 0))
+    original = athena.execute
+
+    def fail_after_takeover(statement, **kwargs):
+        if statement.startswith("MERGE"):
+            state.items[("STATE", "STATE")]["active_execution"] = OTHER
+            raise MergeFailure("merge:athena_failed", kwargs["table"])
+        return original(statement, **kwargs)
+
+    athena.execute = fail_after_takeover
+    with pytest.raises(DetectionError, match="superseded"):
+        run_project(state, s3, athena, sns, clock)
+    assert athena.run_log == [] and sns.published == []
+
+
+def test_a_takeover_after_the_last_clear_skips_the_audit():
+    state, s3, athena, sns, clock = alerted(flagged("e1", 0))
+    clears = len(queued(state))
+    original, done = state.meta.client.transact_write_items, []
+
+    def then_takeover(TransactItems):  # noqa: N803
+        original(TransactItems=TransactItems)
+        done.append(1)
+        if len(done) == clears:
+            state.items[("STATE", "STATE")]["active_execution"] = OTHER
+
+    state.meta.client.transact_write_items = then_takeover
+    with pytest.raises(DetectionError, match="superseded"):
+        run_project(state, s3, athena, sns, clock)
+    assert queued(state) == set()  # the work itself was done
+    assert athena.run_log == [] and sns.published == []
+    assert "projected_through" not in state.items[("STATE", "STATE")]
+
+
+def test_a_failure_whose_ownership_cannot_be_checked_writes_nothing_more():
+    state, s3, athena, sns, clock = alerted(flagged("e1", 0))
+    athena.fail = "alerts"
+    reads = {"n": 0}
+    original = state.get_item
+
+    def flaky(Key, ConsistentRead):  # noqa: N803
+        if Key == {"PK": "STATE", "SK": "STATE"} and athena.statements:
+            reads["n"] += 1
+            if reads["n"] > 1:  # the check after the failure
+                raise RuntimeError("DynamoDB unavailable")
+        return original(Key=Key, ConsistentRead=ConsistentRead)
+
+    state.get_item = flaky
+    with pytest.raises(MergeFailure):
+        run_project(state, s3, athena, sns, clock)
+    assert athena.run_log == [] and sns.published == []
+
+
 def test_an_empty_queue_runs_no_query_and_advances_the_marker():
     state, s3, athena, sns = world()
     counts = run_project(state, s3, athena, sns)
