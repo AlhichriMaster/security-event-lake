@@ -37,8 +37,9 @@ RESERVED_COLUMNS = set(LEADING_COLUMNS) | set(TRAILING_COLUMNS)
 SEVERITIES = ("low", "medium", "high", "critical")
 # Stored attributes that make up an occurrence's content; a change to any of
 # them (and only them) is a write, so an unchanged re-run writes nothing.
-# anchor_time is not content: it is part of the sort key and must be a function
-# of occurrence_key, so a changed anchor is a contract violation instead.
+# anchor_time, dedup_key and dedup_values are not content: they must be functions
+# of occurrence_key (the anchor is in the sort key; the dedup values decide the
+# occurrence's alert, #19), so a change is a contract violation instead.
 # Set on every occurrence write so AssignAlerts (#19) finds exactly what changed;
 # AssignAlerts clears it once the occurrence's alert is up to date.
 PENDING = {"assign_pending": "1"}
@@ -47,8 +48,6 @@ CONTENT = (
     "status",
     "rule_version",
     "occurrence_key",
-    "dedup_key",
-    "dedup_values",
     "severity",
     "condition_event_time",
     "condition_staged_at",
@@ -459,6 +458,8 @@ def reconcile_rule(rule, header, rows, *, slot, execution_arn, config, state, no
             continue
         if old["anchor_time"] != item["anchor_time"]:
             raise DetectionError(f"{rule_id}: anchor_time changed for an existing occurrence")
+        if (old["dedup_key"], old["dedup_values"]) != (item["dedup_key"], item["dedup_values"]):
+            raise DetectionError(f"{rule_id}: dedup values changed for an existing occurrence")
         changes = {field: item[field] for field in CONTENT if old.get(field) != item[field]}
         if changes:
             # alert_id (#19) and created_at are never in CONTENT, so they are preserved.

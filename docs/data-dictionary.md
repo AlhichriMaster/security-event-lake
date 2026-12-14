@@ -533,7 +533,7 @@ day; otherwise they are skipped and one ops message lists the skipped rule ids.
 | --- | --- | --- |
 | `occurrence_key` | varchar | The rule's deterministic anchor (plan 7.4); not null |
 | `anchor_time` | timestamp(6) | Must fall inside `[anchor_start, anchor_end]`; fixed for a given `occurrence_key` |
-| *each `dedup_fields` entry* | varchar | In the rule's `dedup_fields` order; `account_id` must not be null or empty |
+| *each `dedup_fields` entry* | varchar | In the rule's `dedup_fields` order; `account_id` must not be null or empty; fixed for a given `occurrence_key` |
 | `severity` | varchar | `low`, `medium`, `high` or `critical` |
 | `condition_event_time` | timestamp(6) | Event time of the evidence that completed the condition |
 | `condition_staged_at` | timestamp(6) | `_staged_at` of that evidence |
@@ -546,7 +546,10 @@ mismatch, a duplicate `occurrence_key`, an anchor outside the horizon or a bad
 value fails Reconcile before any write. `anchor_time` must be a function of
 `occurrence_key`: it is part of the item's sort key, so a stored occurrence
 whose anchor comes back different is a contract violation that fails Reconcile
-before any write, never an in-place update. Each occurrence also has an anchor
+before any write, never an in-place update. The dedup values are fixed the same
+way: they decide which alert an occurrence belongs to (#19), so a stored
+occurrence whose dedup values come back different also fails Reconcile before
+any write. Each occurrence also has an anchor
 record, `PK=OCC#<rule_id>#ID`, `SK=<occurrence_id>`, holding its `anchor_time`,
 so the check holds even after the stored anchor has left the horizon. The record
 is written in the item's create transaction (absent, or already holding the
@@ -588,8 +591,7 @@ checks every produced row against them, and only then:
 
 - creates a produced occurrence that does not exist (conditional on absence);
 - updates one whose content changed (status, severity, evidence, counts,
-  condition times, dedup values or `geo_version`), conditional on the
-  `updated_at` it read;
+  condition times or `geo_version`), conditional on the `updated_at` it read;
 - writes nothing for one that is identical, so re-running a cycle changes nothing;
 - marks `retracted` every `active` item in the horizon that was not produced.
 
@@ -637,7 +639,9 @@ again with `ConsistentRead`, and membership and candidates never come from an
 index. Index lag can delay an item by one cycle; it cannot lose one, because its
 flag stays set.
 
-**AssignAlerts** (detection branch only) takes flagged occurrences, earliest
+**AssignAlerts** runs every cycle, including cycles that skip detection, so
+leftover work (index lag, a deferred batch) waits at most one cycle. It takes
+flagged occurrences, earliest
 anchor first, at most 1,000 per cycle (`deferred: true` when more remain). An
 occurrence of a rule that is not deployed is parked (`assign_pending =
 parked#<rule_id>`) so it cannot hold up the queue, and rejoins it when that rule
@@ -667,9 +671,11 @@ order occurrences arrived in. Across cycles assignment is sticky: an occurrence
 that would have bridged two alerts, but arrived after both were opened, joins one
 of them, and alerts are never merged afterwards.
 
-**Notify** runs every cycle, skipped or not. For each alert in `notify_pending`
-(read again consistently): an alert no longer open or acknowledged has its flag
-cleared without sending; otherwise it is published to SNS topic
+**Notify** runs every cycle, skipped or not. Each alert in `notify_pending` is
+first recomputed from its members, read consistently, and written if anything
+changed, so a retraction AssignAlerts has not reached yet is never sent. An alert
+that is then withdrawn, closed or no longer due has its flag cleared without
+sending; otherwise it is published to SNS topic
 `<prefix>-<env>-alerts` (encrypted with the lake key; email subscribers from
 `alert_emails`, default the ops list) with subject `[<SEVERITY>] <rule_id> alert`,
 a JSON body (`alert_id`, `rule_id`, `severity`, `status`, `dedup_values`,

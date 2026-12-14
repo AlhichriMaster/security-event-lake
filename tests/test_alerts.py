@@ -683,7 +683,6 @@ def run_notify(state, clock=None):
         cloudwatch=cloudwatch,
         namespace="SecurityEventLake/sec-live",
         now=clock or Clock(),
-        evidence_of=alerts.evidence_reader(state),
     )
     (metric,) = cloudwatch.data
     assert metric["Namespace"] == "SecurityEventLake/sec-live"
@@ -720,8 +719,13 @@ def test_an_escalation_after_the_read_stays_pending_and_is_resent():
     state, clock = assigned(occurrence("e1", 0))
     (key,) = alert_items(state)
 
-    def escalate():
-        state.items[(key, "ALERT")]["max_severity"] = "critical"
+    fired = []
+
+    def escalate():  # as Reconcile and AssignAlerts would, once, before the mark
+        if not fired:
+            fired.append(True)
+            occurrence_items(state)["e1"]["severity"] = "critical"
+            state.items[(key, "ALERT")]["max_severity"] = "critical"
 
     state.before_write = escalate
     counts, published, metric = run_notify(state, clock)
@@ -733,7 +737,7 @@ def test_an_escalation_after_the_read_stays_pending_and_is_resent():
     assert counts["sent"] == 1 and json.loads(published[0]["Message"])["severity"] == "critical"
 
 
-@pytest.mark.parametrize("status", ["closed", "false_positive", "withdrawn"])
+@pytest.mark.parametrize("status", ["closed", "false_positive"])
 def test_a_pending_alert_no_longer_open_is_cleared_without_sending(status):
     state, clock = assigned(occurrence("e1", 0))
     (key,) = alert_items(state)
@@ -741,6 +745,41 @@ def test_a_pending_alert_no_longer_open_is_cleared_without_sending(status):
     counts, published, _ = run_notify(state, clock)
     assert counts == {"sent": 0, "cleared": 1, "changed": 0} and published == []
     assert "notify_pending" not in state.items[(key, "ALERT")]
+
+
+@pytest.mark.parametrize("queue_lag", [True, False])
+def test_notify_refreshes_from_members_and_never_sends_a_withdrawn_alert(queue_lag):
+    """Codex ALERT-101: Reconcile retracted the last occurrence, but AssignAlerts
+    has not seen it (index lag or a full batch). Notify still must not send."""
+    state, clock = assigned(occurrence("e1", 0))
+    occ = occurrence_items(state)["e1"]
+    occ.update(status="retracted", assign_pending="1")
+    if queue_lag:
+        state.hidden_indexes.add("assign_pending")
+        run(state, clock)  # sees nothing
+        state.hidden_indexes.clear()
+    counts, published, _ = run_notify(state, clock)
+    assert published == [] and counts == {"sent": 0, "cleared": 1, "changed": 0}
+    (alert,) = alert_items(state).values()
+    assert alert["status"] == "withdrawn" and "notify_pending" not in alert
+    consistent(state)
+
+
+def test_notify_sends_the_aggregates_the_members_support_now():
+    state, clock = assigned(occurrence("e1", 0, severity="medium"))
+    occ = occurrence_items(state)["e1"]
+    occ.update(severity="critical", evidence_event_uids=["e1", "e2"], assign_pending="1")
+    _, published, _ = run_notify(state, clock)
+    body = json.loads(published[0]["Message"])
+    assert (body["severity"], body["event_count"]) == ("critical", 2)
+    assert published[0]["Subject"] == "[CRITICAL] r1 alert"
+
+
+def test_a_member_with_another_dedup_key_fails_the_step():
+    state, clock = assigned(occurrence("e1", 0))
+    occurrence_items(state)["e1"].update(dedup_key="other", assign_pending="1")
+    with pytest.raises(DetectionError, match="another dedup_key"):
+        run(state, clock)
 
 
 def test_notify_when_superseded_sends_nothing():
@@ -756,7 +795,6 @@ def test_notify_when_superseded_sends_nothing():
             cloudwatch=FakeCloudWatch(),
             namespace="n",
             now=clock,
-            evidence_of=lambda alert: [],
         )
     assert sns.published == []
 

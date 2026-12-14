@@ -293,7 +293,10 @@ def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, ho
     else:
         expected += ["Merge", "Decide", "Skip?"]
         if not skip:
-            expected += ["Detect", "Reconcile", "AssignAlerts", "Project"]
+            expected += ["Detect", "Reconcile"]
+        # AssignAlerts runs on skipped cycles too, so flagged work never waits for
+        # the next full evaluation (Codex ALERT-102).
+        expected += ["AssignAlerts", "Project"]
         expected += ["Maintain?"]
         if hourly:
             expected += ["Maintain"]

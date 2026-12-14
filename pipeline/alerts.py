@@ -286,6 +286,37 @@ def open_alerts_for(state, dedup_key):
     return alerts
 
 
+def refresh(state, execution_arn, alert, written_at):
+    """Recompute an alert from its members, read consistently, and write it if
+    anything changed (with its registry entry). Returns (alert, occurrences,
+    changed). Notify calls this too, so it never sends stale aggregates."""
+    occurrences = occurrences_of(state, alert["alert_id"])
+    if any(item["dedup_key"] != alert["dedup_key"] for item in occurrences):
+        raise DetectionError(f"alert {alert['alert_id']} has a member with another dedup_key")
+    new = recompute(alert, occurrences, written_at)
+    if new == alert:
+        return alert, occurrences, False
+    sets, removes = changes(alert, new)
+    operations = [update(alert, sets, removes)]
+    was_open, is_open = alert["status"] in OPEN, new["status"] in OPEN
+    if was_open and not is_open:
+        operations.append(("Delete", {"Key": registry(alert)}))
+    elif is_open and not was_open:
+        operations.append(("Put", {"Item": registry(alert)}))
+    fenced_write(state, execution_arn, operations)
+    return new, occurrences, True
+
+
+def evidence(occurrences):
+    """Distinct evidence of the active occurrences, in anchor order."""
+    seen = {}
+    for item in sorted(occurrences, key=order):
+        if item["status"] == "active":
+            for uid in item["evidence_event_uids"]:
+                seen.setdefault(uid, None)
+    return list(seen)
+
+
 def pending_occurrences(state, rules, execution_arn, counts):
     """Flagged occurrences of deployed rules, earliest anchor first, at most
     ASSIGN_BATCH. Occurrences of a rule that is no longer deployed are parked
@@ -378,17 +409,8 @@ def assign_alerts(event, *, rules, state, now):
         alert = read(state, alert_key(alert_id))
         if alert is None:
             raise DetectionError(f"occurrence refers to missing alert {alert_id}")
-        new = recompute(alert, occurrences_of(state, alert_id), written_at)
-        if new != alert:
-            sets, removes = changes(alert, new)
-            operations = [update(alert, sets, removes)]
-            was_open, is_open = alert["status"] in OPEN, new["status"] in OPEN
-            if was_open and not is_open:
-                operations.append(("Delete", {"Key": registry(alert)}))
-            elif is_open and not was_open:
-                operations.append(("Put", {"Item": registry(alert)}))
-            fenced_write(state, execution_arn, operations)
-            counts["recomputed"] += 1
+        _, _, changed = refresh(state, execution_arn, alert, written_at)
+        counts["recomputed"] += changed
 
     for occurrence in pending:
         # Bookkeeping only: updated_at stays, so the projection (#20) sees no change.
@@ -412,8 +434,9 @@ def message(alert):
     return body
 
 
-def notify(event, *, state, sns, topic_arn, cloudwatch, namespace, now, evidence_of):
-    """At-least-once: publish, then mark sent only if max_severity is unchanged."""
+def notify(event, *, state, sns, topic_arn, cloudwatch, namespace, now):
+    """At-least-once: refresh the alert from its members, publish, then mark sent
+    only if max_severity is unchanged."""
     execution_arn = event["execution_arn"]
     check_claim(state, execution_arn)
     counts = {"sent": 0, "cleared": 0, "changed": 0}
@@ -422,13 +445,13 @@ def notify(event, *, state, sns, topic_arn, cloudwatch, namespace, now, evidence
         alert = read(state, key)
         if alert is None or not alert.get("notify_pending"):
             continue
-        if alert["status"] not in OPEN:
-            fenced_write(
-                state, execution_arn, [update(alert, removes=["notify_pending", "notify_since"])]
-            )
+        # Members can have changed since AssignAlerts last saw this alert (a
+        # retraction still in the work queue): send only what they support now.
+        alert, occurrences, _ = refresh(state, execution_arn, alert, iso(now()))
+        if not alert.get("notify_pending"):  # withdrawn, closed, or no longer due
             counts["cleared"] += 1
             continue
-        body = message(alert) | {"evidence_event_uids": evidence_of(alert)[:MESSAGE_EVIDENCE]}
+        body = message(alert) | {"evidence_event_uids": evidence(occurrences)[:MESSAGE_EVIDENCE]}
         sns.publish(
             TopicArn=topic_arn,
             Subject=f"[{alert['max_severity'].upper()}] {alert['rule_id']} alert",
@@ -470,21 +493,6 @@ def notify(event, *, state, sns, topic_arn, cloudwatch, namespace, now, evidence
     return counts
 
 
-def evidence_reader(state):
-    """Distinct evidence of an alert's active occurrences, in anchor order."""
-
-    def evidence_of(alert):
-        occurrences = sorted(occurrences_of(state, alert["alert_id"]), key=order)
-        seen = {}
-        for item in occurrences:
-            if item["status"] == "active":
-                for uid in item["evidence_event_uids"]:
-                    seen.setdefault(uid, None)
-        return list(seen)
-
-    return evidence_of
-
-
 # ---------------------------------------------------------------- handler
 
 
@@ -506,5 +514,4 @@ def lambda_handler(event, context):
         cloudwatch=boto3.client("cloudwatch", config=sdk),
         namespace=os.environ["METRIC_NAMESPACE"],
         now=clock,
-        evidence_of=evidence_reader(state),
     )

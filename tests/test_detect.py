@@ -1031,6 +1031,20 @@ def test_a_superseded_execution_writes_nothing(owner):
     assert len(state.writes) == writes and state.items == before
 
 
+@pytest.mark.parametrize("column,value", [(2, "222222222222"), (3, "root:222222222222")])
+def test_changed_dedup_values_for_an_existing_occurrence_fail_without_writes(column, value):
+    """Dedup values decide the occurrence's alert (#19), so they are fixed per
+    occurrence_key like the anchor (Codex ALERT-103)."""
+    state, clock = FakeTable(), Clock()
+    run_reconcile(state, [row("evt-1")], clock=clock)
+    before, writes = copy.deepcopy(state.items), len(state.writes)
+    changed = row("evt-1")
+    changed[column] = value
+    with pytest.raises(detect.DetectionError, match="dedup values changed"):
+        run_reconcile(state, [row("evt-0"), changed], clock=clock)
+    assert len(state.writes) == writes and state.items == before
+
+
 def test_a_changed_anchor_for_an_existing_occurrence_fails_without_writes():
     state, clock = FakeTable(), Clock()
     run_reconcile(state, [row("evt-1")], clock=clock)
