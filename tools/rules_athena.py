@@ -127,19 +127,39 @@ def insert_sql(database, name, rows):
 
 
 class Runner:
-    def __init__(self, client, workgroup, sleep=time.sleep, clock=time.monotonic):
+    """Runs one statement at a time and tracks every statement that may still
+    be running: `unsettled` maps its idempotency token to (sql, label, query id
+    or None when even the submission is unconfirmed)."""
+
+    def __init__(self, client, workgroup, sleep=None, clock=None):
         self.client = client
         self.workgroup = workgroup
-        self.sleep = sleep
-        self.clock = clock
-        self.unsettled = {}  # query id -> label: may still be writing
+        self.sleep = sleep or time.sleep
+        self.clock = clock or time.monotonic
+        self.unsettled = {}
 
-    def query(self, sql, label):
-        query_id = self.client.start_query_execution(
+    def submit(self, sql, token):
+        # The same token returns the query Athena already accepted, if any.
+        return self.client.start_query_execution(
             QueryString=sql,
             WorkGroup=self.workgroup,
+            ClientRequestToken=token,
             ResultReuseConfiguration={"ResultReuseByAgeConfiguration": {"Enabled": False}},
         )["QueryExecutionId"]
+
+    def query(self, sql, label):
+        token = secrets.token_hex(16)
+        query_id = None
+        for attempt in range(3):
+            try:
+                query_id = self.submit(sql, token)
+                break
+            except Exception:  # noqa: BLE001 -- the response may be lost after acceptance
+                if attempt < 2:
+                    self.sleep(1)
+        if query_id is None:
+            self.unsettled[token] = (sql, label, None)
+            raise UnsettledQuery(f"{label}: submission not confirmed")
         deadline = self.clock() + QUERY_TIMEOUT_S
         try:
             while True:
@@ -152,7 +172,7 @@ class Runner:
                 self.sleep(0.5)
         except Exception as exc:
             # Never leave a submitted statement running behind a reset or cleanup.
-            self.settle(query_id, label)
+            self.settle(query_id, token, sql, label)
             if isinstance(exc, AthenaError):
                 raise
             raise AthenaError(f"{label}: polling failed ({type(exc).__name__})") from None
@@ -164,7 +184,7 @@ class Runner:
             )
         return query_id
 
-    def settle(self, query_id, label):
+    def settle(self, query_id, token, sql, label):
         """Stop a query and wait until Athena reports it finished."""
         with contextlib.suppress(Exception):
             self.client.stop_query_execution(QueryExecutionId=query_id)
@@ -177,15 +197,25 @@ class Runner:
             if self.clock() > deadline:
                 break
             self.sleep(1)
-        self.unsettled[query_id] = label
+        self.unsettled[token] = (sql, label, query_id)
         raise UnsettledQuery(f"{label}: could not confirm the query finished")
 
     def settle_all(self):
-        """Retry every unsettled query; True when none may still be writing."""
-        for query_id, label in list(self.unsettled.items()):
-            del self.unsettled[query_id]
+        """Retry every unsettled statement; True when none may still be writing.
+
+        An unconfirmed submission is resubmitted with its token: that returns
+        the accepted query, or starts it now, and either way it is then
+        stopped and awaited before anything is removed."""
+        for token, (sql, label, query_id) in list(self.unsettled.items()):
+            del self.unsettled[token]
+            if query_id is None:
+                try:
+                    query_id = self.submit(sql, token)
+                except Exception:  # noqa: BLE001
+                    self.unsettled[token] = (sql, label, None)
+                    continue
             with contextlib.suppress(UnsettledQuery):
-                self.settle(query_id, label)
+                self.settle(query_id, token, sql, label)
         return not self.unsettled
 
     def rows(self, sql, label):
@@ -289,26 +319,36 @@ def cleanup(runner, s3, bucket, database, created, out):
 
     While a query may still be writing, nothing is removed: the database is
     left for `RULES_ATHENA_CLEANUP=<database> make rules-athena`."""
-    if not runner.settle_all():
+
+    def incomplete():
         print(
             f"cleanup incomplete: {len(runner.unsettled)} query(ies) may still be running; "
             f"left {database} for RULES_ATHENA_CLEANUP={database} make rules-athena",
             file=out,
         )
         return 1
+
+    if not runner.settle_all():
+        return incomplete()
     failed = 0
     for name in [name for name in reversed(created) if name is not None]:
         try:
             runner.query(f"DROP TABLE IF EXISTS `{database}`.`{name}`", f"drop {name}")
+        except UnsettledQuery:
+            return incomplete()  # a drop that may still run: remove nothing more
         except Exception as exc:  # noqa: BLE001 -- keep cleaning; reported below
             failed += 1
             print(f"cleanup: drop {name} failed ({type(exc).__name__})", file=out)
     if created:
         try:
             runner.query(f"DROP DATABASE IF EXISTS `{database}`", "drop database")
+        except UnsettledQuery:
+            return incomplete()
         except Exception as exc:  # noqa: BLE001
             failed += 1
             print(f"cleanup: drop database failed ({type(exc).__name__})", file=out)
+    if runner.unsettled:
+        return incomplete()
     try:
         prefix = f"warehouse/{database}/"
         for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):

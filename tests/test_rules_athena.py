@@ -28,9 +28,18 @@ CREATE = re.compile(
 )
 
 
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    monkeypatch.setattr(rules_athena.time, "sleep", lambda _: None)
+
+
 class FakeAthena:
     def __init__(self, fail=None, hang=False, poll_error=None, stop_works=True):
         self.poll_error = poll_error  # the first status poll of a matching statement raises
+        self.lose_response = lambda sql: False  # accepted, but the first response is lost
+        self.refuse_submit = lambda sql: False  # every submission raises, nothing accepted
+        self.tokens = {}
+        self.lost = set()
         self.poll_failed = set()
         self.stop_works = stop_works
         self.db = duckdb.connect()
@@ -47,7 +56,30 @@ class FakeAthena:
             "WorkGroup": {"Configuration": {"ResultConfiguration": {"OutputLocation": location}}}
         }
 
-    def start_query_execution(self, QueryString, WorkGroup, ResultReuseConfiguration):  # noqa: N803
+    def start_query_execution(  # noqa: PLR0913
+        self,
+        QueryString,  # noqa: N803
+        WorkGroup,  # noqa: N803
+        ResultReuseConfiguration,  # noqa: N803
+        ClientRequestToken,  # noqa: N803
+    ):
+        assert 32 <= len(ClientRequestToken) <= 128
+        if self.refuse_submit(QueryString):
+            raise ConnectionError("submission refused")
+        if ClientRequestToken in self.tokens:  # Athena's idempotency
+            return {"QueryExecutionId": self.tokens[ClientRequestToken]}
+        self.tokens[ClientRequestToken] = f"q{len(self.statements)}"
+        result = self.accept(
+            QueryString=QueryString,
+            WorkGroup=WorkGroup,
+            ResultReuseConfiguration=ResultReuseConfiguration,
+        )
+        if self.lose_response(QueryString) and ClientRequestToken not in self.lost:
+            self.lost.add(ClientRequestToken)
+            raise ConnectionError("response lost")
+        return result
+
+    def accept(self, QueryString, WorkGroup, ResultReuseConfiguration):  # noqa: N803
         assert WorkGroup == WORKGROUP
         assert ResultReuseConfiguration == {"ResultReuseByAgeConfiguration": {"Enabled": False}}
         query_id = f"q{len(self.statements)}"
@@ -57,7 +89,10 @@ class FakeAthena:
         elif self.fail(QueryString):
             self.states[query_id] = ("FAILED", None)
         else:
-            self.states[query_id] = ("SUCCEEDED", self.execute(QueryString))
+            try:
+                self.states[query_id] = ("SUCCEEDED", self.execute(QueryString))
+            except duckdb.Error:  # Athena reports a failed statement as FAILED
+                self.states[query_id] = ("FAILED", None)
         return {"QueryExecutionId": query_id}
 
     def execute(self, sql):
@@ -480,8 +515,8 @@ def test_an_insert_that_will_not_stop_leaves_everything_in_place(monkeypatch):
         return sql.startswith("INSERT") and "163cd816" in sql
 
     class Stuck(FakeAthena):
-        def start_query_execution(self, **kwargs):
-            result = super().start_query_execution(**kwargs)
+        def accept(self, **kwargs):
+            result = super().accept(**kwargs)
             if stuck(kwargs["QueryString"]):
                 self.states[result["QueryExecutionId"]] = ("RUNNING", None)
             return result
@@ -520,3 +555,44 @@ def test_records_without_an_event_id_stay_distinct_and_dedupe_by_hash():
 
     expected = hashlib.sha256(handler.canonical(first).encode("utf-8")).hexdigest()
     assert rows[expected]["event_uid"] == expected == rows[expected]["_record_hash"]
+
+
+def test_an_accepted_insert_whose_response_is_lost_runs_once():
+    athena = FakeAthena()
+    athena.lose_response = lambda sql: sql.startswith("INSERT")
+    failures, out = run(athena)
+    assert failures == 0, out
+    inserts = [sql for sql in athena.statements if sql.startswith("INSERT")]
+    assert len(inserts) == len(set(athena.lost)) > 0  # each accepted once, response retried
+
+
+def test_an_unconfirmed_submission_leaves_everything_in_place():
+    athena = FakeAthena()
+    athena.refuse_submit = lambda sql: sql.startswith("INSERT")
+    s3 = FakeS3([f"warehouse/{DATABASE}/api_activity/data/x.parquet"])
+    with pytest.raises(rules_athena.UnsettledQuery, match="submission not confirmed"):
+        run(athena, s3)
+    assert not [sql for sql in athena.statements if sql.startswith(("DELETE", "DROP"))]
+    assert s3.deleted == []
+    assert DATABASE in athena.schemas()
+
+
+@pytest.mark.parametrize("stuck", ["DROP TABLE", "DROP DATABASE"])
+def test_a_drop_that_will_not_finish_stops_the_cleanup(monkeypatch, stuck):
+    class Stuck(FakeAthena):
+        def accept(self, **kwargs):
+            result = super().accept(**kwargs)
+            if kwargs["QueryString"].startswith(stuck):
+                self.states[result["QueryExecutionId"]] = ("RUNNING", None)
+            return result
+
+    monkeypatch.setattr(rules_athena, "QUERY_TIMEOUT_S", -1)
+    monkeypatch.setattr(rules_athena, "SETTLE_TIMEOUT_S", -1)
+    athena = Stuck(stop_works=False)
+    s3 = FakeS3([f"warehouse/{DATABASE}/api_activity/data/x.parquet"])
+    failures, out = run(athena, s3)
+    assert "cleanup incomplete: 1 query(ies) may still be running" in out
+    drops = [sql for sql in athena.statements if sql.startswith("DROP")]
+    assert drops[-1].startswith(stuck)  # nothing destructive after the stuck one
+    assert s3.deleted == []
+    assert failures >= 1
