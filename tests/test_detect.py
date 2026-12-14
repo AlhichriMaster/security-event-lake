@@ -10,9 +10,11 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
+import boto3
 import jsonschema
 import pytest
 import yaml
+from botocore.stub import Stubber
 from test_sec_lake_policies import LAKE, ROOT, console
 
 from pipeline import detect
@@ -345,23 +347,6 @@ class Cancelled(Exception):
         self.response = {"CancellationReasons": [{"Code": code} for code in codes]}
 
 
-def decode(value):
-    ((kind, inner),) = value.items()
-    if kind == "NULL":
-        return None
-    if kind == "N":
-        return int(inner)
-    if kind == "L":
-        return [decode(item) for item in inner]
-    if kind == "M":
-        return {key: decode(item) for key, item in inner.items()}
-    return inner  # S, BOOL
-
-
-def decoded(values):
-    return {key: decode(value) for key, value in (values or {}).items()}
-
-
 class FakeTable:
     """DynamoDB table with the conditions Reconcile uses; transactions are atomic."""
 
@@ -409,10 +394,10 @@ class FakeTable:
     def check(self, kind, body):
         """(key, holds, write) for one transaction item."""
         assert body["TableName"] == self.name
-        values = decoded(body.get("ExpressionAttributeValues"))
+        values = body.get("ExpressionAttributeValues", {})
         condition = body["ConditionExpression"]
         if kind == "Put":
-            item = decoded(body["Item"])
+            item = body["Item"]
             key = (item["PK"], item["SK"])
             old = self.items.get(key)
             if key[0].endswith("#ID"):
@@ -421,7 +406,7 @@ class FakeTable:
                 return key, holds, ("anchor", item)
             assert condition == "attribute_not_exists(PK)"
             return key, old is None, ("put", item)
-        key = (decode(body["Key"]["PK"]), decode(body["Key"]["SK"]))
+        key = (body["Key"]["PK"], body["Key"]["SK"])
         old = self.items.get(key)
         if kind == "ConditionCheck":
             assert key == ("STATE", "STATE")
@@ -645,6 +630,82 @@ def anchor_records(state):
     }
 
 
+def test_reconcile_transactions_are_serialized_once_at_the_sdk_boundary():
+    table = boto3.resource(
+        "dynamodb",
+        region_name="us-east-1",
+        aws_access_key_id="x",
+        aws_secret_access_key="x",  # noqa: S106 -- offline Stubber credentials
+    ).Table("sec-live-state")
+    client = table.meta.client
+    requests = []
+
+    def capture(model, params, **kwargs):
+        if model.name == "TransactWriteItems":
+            requests.append(json.loads(params["body"]))
+
+    rules = {RULE["id"]: RULE}
+    event = {
+        "slot": SLOT,
+        "execution_arn": ARN,
+        "detect": detected(rules, {RULE["id"]: "query-1"}),
+    }
+    clock = Clock()
+    with Stubber(client) as stubber:
+        # Stubber stops before network I/O. Inspect the serialized request body
+        # before its before-call handler returns the queued response; expected_params
+        # alone would inspect native values before boto3's serialization hooks.
+        client.meta.events.register_first("before-call.*.*", capture)
+        stubber.add_response("get_item", {"Item": {"active_execution": {"S": ARN}}})
+        stubber.add_response("query", {"Items": []})
+        stubber.add_response("get_item", {})
+        stubber.add_response("transact_write_items", {})
+        result = detect.reconcile(
+            event,
+            config=CONFIG,
+            rules=rules,
+            athena=FakeAthena(results={"query-1": pages([row("evt-1")])}),
+            state=table,
+            now=clock,
+        )
+        assert result["rules"][RULE["id"]]["created"] == 1
+        created = requests[0]["TransactItems"][2]["Put"]["Item"]
+        assert created["event_count"] == {"N": "1"}
+        assert created["geo_version"] == {"NULL": True}
+        assert created["dedup_values"] == {
+            "M": {
+                "account_id": {"S": "111111111111"},
+                "principal_key": {"S": "root:111111111111"},
+            }
+        }
+        assert created["evidence_event_uids"] == {"L": [{"S": "evt-1"}]}
+
+        stubber.add_response("get_item", {"Item": {"active_execution": {"S": ARN}}})
+        stubber.add_response("query", {"Items": [copy.deepcopy(created)]})
+        stubber.add_response("transact_write_items", {})
+        result = detect.reconcile(
+            event,
+            config=CONFIG,
+            rules=rules,
+            athena=FakeAthena(results={"query-1": pages([row("evt-1", count="2")])}),
+            state=table,
+            now=clock,
+        )
+        assert result["rules"][RULE["id"]]["updated"] == 1
+        stubber.assert_no_pending_responses()
+
+    assert len(requests) == 2
+    for request in requests:
+        fence = request["TransactItems"][0]["ConditionCheck"]
+        assert fence["Key"] == {"PK": {"S": "STATE"}, "SK": {"S": "STATE"}}
+        assert fence["ExpressionAttributeValues"] == {":owner": {"S": ARN}}
+    update = requests[1]["TransactItems"][1]["Update"]
+    assert update["Key"] == {"PK": created["PK"], "SK": created["SK"]}
+    assert update["ExpressionAttributeNames"]["#a0"] == "event_count"
+    assert update["ExpressionAttributeValues"][":v0"] == {"N": "2"}
+    assert update["ExpressionAttributeValues"][":read"] == created["updated_at"]
+
+
 def test_known_answer_hashes():
     occurrence_id = hashlib.sha256(b'["fixture_root_use",1,"evt-1"]').hexdigest()
     dedup_key = hashlib.sha256(
@@ -796,6 +857,8 @@ def test_evidence_is_capped_at_fifty():
         ([row("evt-1")[:7] + ["not json"] + row("evt-1")[8:]], HEADER, "encoding"),
         ([row("evt-1")[:7] + ["[1]"] + row("evt-1")[8:]], HEADER, "string array"),
         ([[None] + row("evt-1")[1:]], HEADER, "occurrence_key is null"),
+        ([row("evt-1")[:2] + [None] + row("evt-1")[3:]], HEADER, "account_id is null"),
+        ([row("evt-1")[:2] + [""] + row("evt-1")[3:]], HEADER, "account_id is null"),
     ],
 )
 def test_contract_violations_fail_without_writes(rows, header, message):

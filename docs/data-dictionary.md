@@ -533,7 +533,7 @@ day; otherwise they are skipped and one ops message lists the skipped rule ids.
 | --- | --- | --- |
 | `occurrence_key` | varchar | The rule's deterministic anchor (plan 7.4); not null |
 | `anchor_time` | timestamp(6) | Must fall inside `[anchor_start, anchor_end]`; fixed for a given `occurrence_key` |
-| *each `dedup_fields` entry* | varchar | In the rule's `dedup_fields` order |
+| *each `dedup_fields` entry* | varchar | In the rule's `dedup_fields` order; `account_id` must not be null or empty |
 | `severity` | varchar | `low`, `medium`, `high` or `critical` |
 | `condition_event_time` | timestamp(6) | Event time of the evidence that completed the condition |
 | `condition_staged_at` | timestamp(6) | `_staged_at` of that evidence |

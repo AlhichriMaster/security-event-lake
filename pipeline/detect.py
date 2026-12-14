@@ -298,6 +298,8 @@ def occurrence(rule, header, row, anchor_start, anchor_end):
         raise DetectionError(f"{rule_id}: anchor_time outside the horizon")
     if not values["occurrence_key"]:
         raise DetectionError(f"{rule_id}: occurrence_key is null")
+    if not values["account_id"]:
+        raise DetectionError(f"{rule_id}: account_id is null or empty")
     if values["severity"] not in SEVERITIES:
         raise DetectionError(f"{rule_id}: bad severity")
     try:
@@ -362,27 +364,6 @@ def anchor_key(rule_id, occurrence_id):
     return {"PK": f"OCC#{rule_id}#ID", "SK": occurrence_id}
 
 
-def attribute(value):
-    """DynamoDB's low-level encoding for the types an occurrence holds."""
-    if value is None:
-        return {"NULL": True}
-    if isinstance(value, bool):
-        return {"BOOL": value}
-    if isinstance(value, int | float):
-        return {"N": repr(value)}
-    if isinstance(value, str):
-        return {"S": value}
-    if isinstance(value, list):
-        return {"L": [attribute(item) for item in value]}
-    if isinstance(value, dict):
-        return {"M": {key: attribute(item) for key, item in value.items()}}
-    raise TypeError(f"cannot store {type(value).__name__}")
-
-
-def encode(values):
-    return {key: attribute(value) for key, value in values.items()}
-
-
 def create_operations(rule_id, item):
     record = anchor_key(rule_id, item["occurrence_id"]) | {"anchor_time": item["anchor_time"]}
     return [
@@ -390,12 +371,12 @@ def create_operations(rule_id, item):
         (
             "Put",
             {
-                "Item": encode(record),
+                "Item": record,
                 "ConditionExpression": "attribute_not_exists(PK) OR anchor_time = :anchor",
-                "ExpressionAttributeValues": encode({":anchor": item["anchor_time"]}),
+                "ExpressionAttributeValues": {":anchor": item["anchor_time"]},
             },
         ),
-        ("Put", {"Item": encode(item), "ConditionExpression": "attribute_not_exists(PK)"}),
+        ("Put", {"Item": item, "ConditionExpression": "attribute_not_exists(PK)"}),
     ]
 
 
@@ -408,13 +389,11 @@ def update_operations(item, changes, now):
         (
             "Update",
             {
-                "Key": encode({"PK": item["PK"], "SK": item["SK"]}),
+                "Key": {"PK": item["PK"], "SK": item["SK"]},
                 "UpdateExpression": "SET " + ", ".join([*assignments, "updated_at = :now"]),
                 "ConditionExpression": "updated_at = :read",
                 "ExpressionAttributeNames": names,
-                "ExpressionAttributeValues": encode(
-                    values | {":now": now, ":read": item["updated_at"]}
-                ),
+                "ExpressionAttributeValues": values | {":now": now, ":read": item["updated_at"]},
             },
         )
     ]
@@ -428,12 +407,13 @@ def fenced_write(state, execution_arn, operations):
     fence = {
         "ConditionCheck": {
             "TableName": table,
-            "Key": encode(STATE_KEY),
+            "Key": STATE_KEY,
             "ConditionExpression": "active_execution = :owner",
-            "ExpressionAttributeValues": encode({":owner": execution_arn}),
+            "ExpressionAttributeValues": {":owner": execution_arn},
         }
     }
     items = [fence] + [{kind: {"TableName": table} | body} for kind, body in operations]
+    # The resource client serializes native Python values to AttributeValues.
     client = state.meta.client
     try:
         client.transact_write_items(TransactItems=items)
