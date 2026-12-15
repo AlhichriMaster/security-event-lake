@@ -126,3 +126,18 @@ output "iam_snapshot_role_arn" {
   description = "IAM snapshot Lambda execution role ARN, or null when disabled."
   value       = one(aws_iam_role.iam_snapshot[*].arn)
 }
+
+output "geoip_table_names" {
+  description = "Sorted Glue landing table names for raw GeoLite2 CSV datasets."
+  value       = sort([for table in aws_glue_catalog_table.geoip : table.name])
+}
+
+output "geoip_refresh_function_name" {
+  description = "GeoLite2 refresh Lambda function name, or null when disabled."
+  value       = one(aws_lambda_function.geoip_refresh[*].function_name)
+}
+
+output "geoip_secret_arn" {
+  description = "Secrets Manager secret ARN holding MaxMind GeoLite2 credentials, or null when disabled."
+  value       = one(aws_secretsmanager_secret.maxmind_geolite2[*].arn)
+}

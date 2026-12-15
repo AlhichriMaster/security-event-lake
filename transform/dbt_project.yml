@@ -15,6 +15,7 @@ vars:
   start: null
   end: null
   built_at: null
+  ingest_date: null
 
 models:
   security_event_lake:

@@ -207,3 +207,9 @@ variable "iam_snapshot_read_role_name" {
     error_message = "iam_snapshot_read_role_name must be 1-64 characters using letters, digits, or _+=,.@-."
   }
 }
+
+variable "enable_geoip_refresh" {
+  description = "Enable the weekly MaxMind GeoLite2 CSV refresh Lambda, Secrets Manager secret, and schedule (#27)."
+  type        = bool
+  default     = true
+}

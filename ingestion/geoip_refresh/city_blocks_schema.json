@@ -1,0 +1,17 @@
+[
+  {"name": "geo_version", "type": "string"},
+  {"name": "ingested_at", "type": "timestamp"},
+  {"name": "refresh_run_id", "type": "string"},
+  {"name": "data_origin", "type": "string"},
+  {"name": "network", "type": "string"},
+  {"name": "ip_start_int", "type": "bigint"},
+  {"name": "ip_end_int", "type": "bigint"},
+  {"name": "start_bucket_16", "type": "int"},
+  {"name": "end_bucket_16", "type": "int"},
+  {"name": "geoname_id", "type": "bigint"},
+  {"name": "registered_country_geoname_id", "type": "bigint"},
+  {"name": "represented_country_geoname_id", "type": "bigint"},
+  {"name": "latitude", "type": "double"},
+  {"name": "longitude", "type": "double"},
+  {"name": "accuracy_radius", "type": "int"}
+]

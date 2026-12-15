@@ -231,3 +231,23 @@ make dim-principal ENV=security-live PROFILE=sec-security-admin
 ```
 
 Note: passing `START=` or `END=` (`YYYY-MM-DD`) to `make dim-principal` or `dbt run` writes to a diagnostic window table (`dim_principal__window_<start|begin>_<end|latest>`) without modifying canonical `dim_principal`; canonical builds read all archived snapshots. `make dim-principal` executes in `sec-<env>-writer`, so run it outside a 5-minute cycle window (or expect `Guard` to skip overlapping cycles until completion / cancel queries older than 360 s).
+
+## Enabling GeoLite2 Refresh and Enrichment Views (#27)
+
+1. `enable_geoip_refresh` is enabled by default in `security-live` (`false` in `security-replay`). Apply `security-live` to create `sec-live-maxmind-geolite2`, `sec-live-geoip-refresh`, the Wednesday 04:00 UTC EventBridge schedule, and the three `geoip_*` Glue landing tables.
+2. Store your MaxMind account ID and license key once in Secrets Manager (values are never committed to Terraform or logs):
+
+```bash
+aws secretsmanager put-secret-value \
+  --secret-id sec-live-maxmind-geolite2 \
+  --secret-string '{"account_id":"<maxmind-account-id>","license_key":"<maxmind-license-key>"}' \
+  --region us-east-1 \
+  --profile sec-security-admin
+```
+
+3. Run an initial GeoLite2 download and build `curated.geo_ranges`, `curated.v_authentication`, and `curated.v_api_activity`:
+
+```bash
+make geoip-refresh ENV=security-live PROFILE=sec-security-admin
+make geo-enrichment ENV=security-live PROFILE=sec-security-admin
+```

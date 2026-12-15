@@ -1,0 +1,16 @@
+[
+  {"name": "geo_version", "type": "string"},
+  {"name": "ingested_at", "type": "timestamp"},
+  {"name": "refresh_run_id", "type": "string"},
+  {"name": "data_origin", "type": "string"},
+  {"name": "geoname_id", "type": "bigint"},
+  {"name": "locale_code", "type": "string"},
+  {"name": "continent_code", "type": "string"},
+  {"name": "continent_name", "type": "string"},
+  {"name": "country_iso_code", "type": "string"},
+  {"name": "country_name", "type": "string"},
+  {"name": "subdivision_1_iso_code", "type": "string"},
+  {"name": "subdivision_1_name", "type": "string"},
+  {"name": "city_name", "type": "string"},
+  {"name": "time_zone", "type": "string"}
+]

@@ -35,8 +35,10 @@ module "sec_lake" {
     sandbox_account_id    = var.sandbox_account_id
     sandbox_account_email = var.sandbox_account_email
   } : null
-  enable_iam_snapshot           = var.enable_iam_snapshot
-  iam_snapshot_schedule_enabled = var.enable_iam_snapshot
+  enable_iam_snapshot            = var.enable_iam_snapshot
+  iam_snapshot_schedule_enabled  = var.enable_iam_snapshot
+  enable_geoip_refresh           = var.enable_geoip_refresh
+  geoip_refresh_schedule_enabled = var.enable_geoip_refresh
   iam_snapshot_target_accounts = var.enable_iam_snapshot ? [
     {
       account_id = var.security_account_id
