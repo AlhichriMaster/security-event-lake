@@ -128,7 +128,8 @@ def build_object_key(
     account_id: str = DEFAULT_ACCOUNT_ID,
     region: str = DEFAULT_REGION,
 ) -> str:
-    """Return a stage-distinct CloudTrail raw key matching raw-cloudtrail-pattern."""
+    """Return a CloudTrail raw key matching raw-cloudtrail-pattern and docs/plan.md 8.2."""
+    del region  # AWS client region is separate; key layout pins CloudTrail/us-east-1/.
     if not SLUG_RE.fullmatch(scenario):
         raise ValueError(f"Invalid scenario slug: {scenario!r}")
     if not RUN_ID_RE.fullmatch(run_id):
@@ -136,9 +137,10 @@ def build_object_key(
     if stage not in {"1", "2", "all"}:
         raise ValueError(f"Invalid stage: {stage!r}")
     utc_now = upload_time.astimezone(UTC)
+    stage_suffix = f"-stage{stage}" if stage in {"1", "2"} else ""
     return (
-        f"cloudtrail/AWSLogs/o-replay000000/{account_id}/CloudTrail/{region}/"
-        f"{utc_now:%Y/%m/%d}/synthetic-{scenario}-{run_id}-stage{stage}.json.gz"
+        f"cloudtrail/AWSLogs/o-replay000000/{account_id}/CloudTrail/{DEFAULT_REGION}/"
+        f"{utc_now:%Y/%m/%d}/synthetic-{scenario}-{run_id}{stage_suffix}.json.gz"
     )
 
 
@@ -339,25 +341,24 @@ def seed_replay_geography(
     if not REGION_RE.fullmatch(region):
         raise ValueError(f"Invalid AWS region: {region!r}")
 
-    effective_run_id = run_id or uuid.uuid4().hex[:12]
+    raw_run_id = run_id or uuid.uuid4().hex[:12]
+    geo_run_id = raw_run_id if raw_run_id.startswith("synthetic-") else f"synthetic-{raw_run_id}"
     utc_now = (now or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
     ingest_date = utc_now.strftime("%Y-%m-%d")
     ingested_at = utc_now.strftime("%Y-%m-%dT%H:%M:%SZ")
     datasets = build_synthetic_geo_datasets(
         ingest_date=ingest_date,
         ingested_at=ingested_at,
-        run_id=effective_run_id,
+        run_id=geo_run_id,
     )
     prefixes = ("city_blocks_ipv4", "city_locations_en", "asn_blocks_ipv4")
-    keys = {
-        ds: f"geoip/{ds}/ingest_date={ingest_date}/synthetic-{effective_run_id}.jsonl.gz"
-        for ds in prefixes
-    }
+    keys = {ds: f"geoip/{ds}/ingest_date={ingest_date}/{geo_run_id}.jsonl.gz" for ds in prefixes}
     if dry_run:
         return {
             "env": REPLAY_ENV,
             "dry_run": True,
             "ingest_date": ingest_date,
+            "refresh_run_id": geo_run_id,
             "geo_version": "city=synthetic-28;asn=synthetic-28",
             "keys": keys,
         }
@@ -382,6 +383,7 @@ def seed_replay_geography(
         "env": REPLAY_ENV,
         "bucket": target_bucket,
         "ingest_date": ingest_date,
+        "refresh_run_id": geo_run_id,
         "geo_version": "city=synthetic-28;asn=synthetic-28",
         "zones": len(SYNTHETIC_GEO_ZONES),
         "keys": keys,

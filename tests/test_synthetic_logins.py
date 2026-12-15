@@ -256,6 +256,44 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     assert [r["event_uid"] for r in rows_now] == [r["event_uid"] for r in rows_repeat]
     assert not ({r["event_uid"] for r in rows_now} & {r["event_uid"] for r in rows_later})
 
+    # Replaying the same (run_id, base_time) with modified IP override, ip_slot, account, or region
+    # must mint distinct event_uids so corrected events are not silently dropped by merge_sql.py.
+    base_bf = {
+        cloudtrail_row(r)[0][1]["event_uid"]
+        for r in scenarios.generate_scenario("brute_force_ip_burst", base_time=NOW, run_id="r1")
+    }
+    slot_bf = {
+        cloudtrail_row(r)[0][1]["event_uid"]
+        for r in scenarios.generate_scenario(
+            "brute_force_ip_burst",
+            base_time=NOW,
+            run_id="r1",
+            ip_slot=(scenarios._resolve_ip_slot("r1") + 1) % scenarios.SLOT_COUNT,
+        )
+    }
+    override_bf = {
+        cloudtrail_row(r)[0][1]["event_uid"]
+        for r in scenarios.generate_scenario(
+            "brute_force_ip_burst", base_time=NOW, run_id="r1", ip_a="192.0.2.250"
+        )
+    }
+    acct_bf = {
+        cloudtrail_row(r)[0][1]["event_uid"]
+        for r in scenarios.generate_scenario(
+            "brute_force_ip_burst", base_time=NOW, run_id="r1", account_id="222222222222"
+        )
+    }
+    reg_bf = {
+        cloudtrail_row(r)[0][1]["event_uid"]
+        for r in scenarios.generate_scenario(
+            "brute_force_ip_burst", base_time=NOW, run_id="r1", region="us-west-2"
+        )
+    }
+    assert not (base_bf & slot_bf)
+    assert not (base_bf & override_bf)
+    assert not (base_bf & acct_bf)
+    assert not (base_bf & reg_bf)
+
     # Delayed stage-2 CLI invocation with pinned base_time & run_id stays between stage 1 endpoints
     li_1 = scenarios.generate_scenario(
         "impossible_travel_late_intermediate", base_time=NOW, stage="1", run_id="r1"
@@ -271,12 +309,21 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     assert li_2["min_event_time"] == li_2["max_event_time"]
     assert li_1[0]["eventTime"] < li_2["min_event_time"] < li_1[1]["eventTime"]
 
-    # Same-day Stage 1 and Stage 2 keys are distinct so uploads never overwrite each other.
-    k1 = generator.build_object_key("all", "r1", stage="1", upload_time=NOW)
-    k2 = generator.build_object_key("all", "r1", stage="2", upload_time=NOW)
+    # Ordinary stage='all' uses the plan path under CloudTrail/us-east-1/ without stage suffix;
+    # numbered stages append -stage1 / -stage2 so multi-cycle uploads never overwrite each other.
+    k_all = generator.build_object_key(
+        "all", "r1", stage="all", upload_time=NOW, region="us-west-2"
+    )
+    k1 = generator.build_object_key("all", "r1", stage="1", upload_time=NOW, region="us-west-2")
+    k2 = generator.build_object_key("all", "r1", stage="2", upload_time=NOW, region="us-west-2")
+    assert (
+        k_all == "cloudtrail/AWSLogs/o-replay000000/111111111111/"
+        "CloudTrail/us-east-1/2026/12/15/synthetic-all-r1.json.gz"
+    )
     assert k1 != k2
-    assert k1.endswith("-stage1.json.gz")
-    assert k2.endswith("-stage2.json.gz")
+    assert "/CloudTrail/us-east-1/" in k1
+    assert k1.endswith("/synthetic-all-r1-stage1.json.gz")
+    assert k2.endswith("/synthetic-all-r1-stage2.json.gz")
 
     # Distinct run_ids isolate named principals; hashed slots are best-effort mod 20,
     # while explicit ip_slot (0..19) guarantees disjoint brute-force IPs across all scenarios.
@@ -391,11 +438,16 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
     assert quiet[0]["sourceIPAddress"].startswith("198.51.100.")
     assert quiet[1]["sourceIPAddress"].startswith("203.0.113.")
 
+    # Namespace synthetic GeoIP seeds so caller run_id='archive-run' cannot collide with archive.
+    dry_same_id = generator.seed_replay_geography(run_id="archive-run", now=NOW, dry_run=True)
+    assert dry_same_id["refresh_run_id"] == "synthetic-archive-run"
+    assert dry_same_id["keys"]["city_blocks_ipv4"].endswith("/synthetic-archive-run.jsonl.gz")
+
     con = duckdb.connect(":memory:")
     datasets = generator.build_synthetic_geo_datasets(
         ingest_date="2026-12-15",
         ingested_at="2026-12-15T18:00:00Z",
-        run_id="synth-geo-1",
+        run_id=dry_same_id["refresh_run_id"],
     )
     # Include an archived prior GeoLite2 release on the SAME ingest_date='2026-12-15'
     _, arch_s, arch_e, arch_sb, arch_eb = _parse_ipv4_cidr("192.0.2.0/24")
@@ -492,6 +544,7 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
     assert cities == [("New York",), ("Ithaca",), ("Toronto",)]
 
     # Pinning ingest_date + refresh_run_id restores the archived snapshot on the same date
+    # even when the caller originally supplied that exact same run_id='archive-run' to SEED_GEO=1.
     restored = geo_enrichment.build_geo_ranges_on_duckdb(
         con,
         ingest_date="2026-12-15",
@@ -499,6 +552,29 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
         built_at="2026-12-15 18:10:00",
     )
     assert {r["geo_version"] for r in restored} == {"city=archive;asn=archive"}
+
+    # Even if synthetic rows shared refresh_run_id='archive-run' on the same date,
+    # geo_ranges.sql isolates snapshots by data_origin so archive rows never mix.
+    colliding_synth = generator.build_synthetic_geo_datasets(
+        ingest_date="2026-12-15",
+        ingested_at="2026-12-15T04:00:00Z",
+        run_id="archive-run",
+    )
+    geo_enrichment.load_geoip_to_duckdb(
+        con,
+        {
+            "geoip_city_blocks_ipv4": [archived_city, *colliding_synth["city_blocks_ipv4"]],
+            "geoip_city_locations_en": [archived_loc, *colliding_synth["city_locations_en"]],
+            "geoip_asn_blocks_ipv4": [archived_asn, *colliding_synth["asn_blocks_ipv4"]],
+        },
+    )
+    isolated = geo_enrichment.build_geo_ranges_on_duckdb(
+        con,
+        ingest_date="2026-12-15",
+        refresh_run_id="archive-run",
+        built_at="2026-12-15 18:15:00",
+    )
+    assert {r["geo_version"] for r in isolated} == {"city=archive;asn=archive"}
 
 
 def test_replay_only_guard_rejects_live_and_mismatched_replay_destinations(tmp_path):

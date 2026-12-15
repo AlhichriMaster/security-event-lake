@@ -128,12 +128,12 @@ def build_console_login(
         }
 
     event_time_str = utc_time.strftime("%Y-%m-%dT%H:%M:%SZ")
-    event_id = str(
-        uuid.uuid5(
-            uuid.NAMESPACE_URL,
-            f"sec-replay:synthetic-login:{run_id}:{scenario}:{seq}:{event_time_str}",
-        )
+    uid_key = (
+        f"sec-replay:synthetic-login:{run_id}:{scenario}:{seq}:{event_time_str}:"
+        f"{canon_ip}:{account_id}:{region}:{principal_type}:{user_name}:"
+        f"{session_name or ''}:{outcome}:{mfa_used}"
     )
+    event_id = str(uuid.uuid5(uuid.NAMESPACE_URL, uid_key))
     record: dict[str, Any] = {
         "eventVersion": "1.09",
         "userIdentity": identity,
