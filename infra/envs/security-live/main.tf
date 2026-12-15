@@ -5,12 +5,18 @@ module "platform" {
 
   env = "live"
 
-  # Variables only: the key must not depend on the trail that uses it.
-  additional_kms_policy_documents = [templatefile("${path.module}/policies/cloudtrail-kms.json.tftpl", {
-    region                  = var.region
-    management_account_id   = var.management_account_id
-    organization_trail_name = var.organization_trail_name
-  })]
+  # Variables only: the key must not depend on the trail or detector that uses it.
+  additional_kms_policy_documents = [
+    templatefile("${path.module}/policies/cloudtrail-kms.json.tftpl", {
+      region                  = var.region
+      management_account_id   = var.management_account_id
+      organization_trail_name = var.organization_trail_name
+    }),
+    templatefile("${path.module}/policies/guardduty-kms.json.tftpl", {
+      region              = var.region
+      security_account_id = var.security_account_id
+    }),
+  ]
 }
 
 module "sec_lake" {
@@ -25,6 +31,10 @@ module "sec_lake" {
   writer_workgroup       = module.platform.writer_workgroup
   platform_bucket        = module.platform.platform_bucket
   run_log_table          = module.platform.run_log_table
+  guardduty = var.enable_guardduty ? {
+    sandbox_account_id    = var.sandbox_account_id
+    sandbox_account_email = var.sandbox_account_email
+  } : null
   organization_trail = {
     name                  = var.organization_trail_name
     management_account_id = var.management_account_id

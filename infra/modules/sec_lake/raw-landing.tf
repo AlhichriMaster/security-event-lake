@@ -12,6 +12,14 @@ resource "aws_cloudwatch_event_rule" "raw_cloudtrail" {
   })
 }
 
+resource "aws_cloudwatch_event_rule" "raw_guardduty" {
+  name           = "${var.name_prefix}-${var.env}-raw-guardduty"
+  event_bus_name = "default"
+  event_pattern = templatefile("${path.module}/policies/raw-guardduty-pattern.json.tftpl", {
+    bucket_name = aws_s3_bucket.raw.id
+  })
+}
+
 resource "aws_sqs_queue" "raw_objects" {
   name                       = "${var.name_prefix}-${var.env}-raw-objects"
   sqs_managed_sse_enabled    = true
@@ -43,16 +51,18 @@ resource "aws_sqs_queue_redrive_allow_policy" "raw_objects_dlq" {
 resource "aws_sqs_queue_policy" "raw_objects" {
   queue_url = aws_sqs_queue.raw_objects.id
   policy = templatefile("${path.module}/policies/raw-objects-queue.json.tftpl", {
-    queue_arn = aws_sqs_queue.raw_objects.arn
-    rule_arn  = aws_cloudwatch_event_rule.raw_cloudtrail.arn
+    queue_arn          = aws_sqs_queue.raw_objects.arn
+    rule_arn           = aws_cloudwatch_event_rule.raw_cloudtrail.arn
+    guardduty_rule_arn = aws_cloudwatch_event_rule.raw_guardduty.arn
   })
 }
 
 resource "aws_sqs_queue_policy" "raw_objects_dlq" {
   queue_url = aws_sqs_queue.raw_objects_dlq.id
   policy = templatefile("${path.module}/policies/raw-objects-dlq.json.tftpl", {
-    queue_arn = aws_sqs_queue.raw_objects_dlq.arn
-    rule_arn  = aws_cloudwatch_event_rule.raw_cloudtrail.arn
+    queue_arn          = aws_sqs_queue.raw_objects_dlq.arn
+    rule_arn           = aws_cloudwatch_event_rule.raw_cloudtrail.arn
+    guardduty_rule_arn = aws_cloudwatch_event_rule.raw_guardduty.arn
   })
 }
 
@@ -60,6 +70,27 @@ resource "aws_cloudwatch_event_target" "raw_objects" {
   rule           = aws_cloudwatch_event_rule.raw_cloudtrail.name
   event_bus_name = "default"
   target_id      = "${var.name_prefix}-${var.env}-raw-objects"
+  arn            = aws_sqs_queue.raw_objects.arn
+
+  retry_policy {
+    maximum_event_age_in_seconds = 86400
+    maximum_retry_attempts       = 185
+  }
+
+  dead_letter_config {
+    arn = aws_sqs_queue.raw_objects_dlq.arn
+  }
+
+  depends_on = [
+    aws_sqs_queue_policy.raw_objects,
+    aws_sqs_queue_policy.raw_objects_dlq,
+  ]
+}
+
+resource "aws_cloudwatch_event_target" "raw_guardduty" {
+  rule           = aws_cloudwatch_event_rule.raw_guardduty.name
+  event_bus_name = "default"
+  target_id      = "${var.name_prefix}-${var.env}-raw-guardduty-objects"
   arn            = aws_sqs_queue.raw_objects.arn
 
   retry_policy {

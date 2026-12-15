@@ -50,5 +50,34 @@
       }
     }
 %{ endif ~}
+%{ if guardduty_enabled ~}
+    ,
+    {
+      "Sid": "GuardDutyGetBucketLocation",
+      "Effect": "Allow",
+      "Principal": {"Service": "guardduty.amazonaws.com"},
+      "Action": "s3:GetBucketLocation",
+      "Resource": "${bucket_arn}",
+      "Condition": {
+        "StringEquals": {
+          "aws:SourceAccount": "${security_account_id}",
+          "aws:SourceArn": "${guardduty_detector_arn}"
+        }
+      }
+    },
+    {
+      "Sid": "GuardDutyPutObject",
+      "Effect": "Allow",
+      "Principal": {"Service": "guardduty.amazonaws.com"},
+      "Action": "s3:PutObject",
+      "Resource": "${bucket_arn}/guardduty/AWSLogs/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:SourceAccount": "${security_account_id}",
+          "aws:SourceArn": "${guardduty_detector_arn}"
+        }
+      }
+    }
+%{ endif ~}
   ]
 }

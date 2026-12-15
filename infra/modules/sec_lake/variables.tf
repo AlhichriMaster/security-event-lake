@@ -186,3 +186,32 @@ variable "detection_horizon_hours" {
     error_message = "detection_horizon_hours must be a whole number of hours from 1 to 168."
   }
 }
+
+variable "guardduty" {
+  description = "GuardDuty delegated administrator detector, S3 raw export, and sandbox member (#25). Null disables GuardDuty."
+  type = object({
+    sandbox_account_id           = string
+    sandbox_account_email        = string
+    finding_publishing_frequency = optional(string, "FIFTEEN_MINUTES")
+  })
+  default = null
+
+  validation {
+    condition     = var.guardduty == null ? true : can(regex("^[0-9]{12}$", var.guardduty.sandbox_account_id))
+    error_message = "guardduty.sandbox_account_id must be a 12-digit AWS account ID."
+  }
+
+  validation {
+    condition     = var.guardduty == null ? true : can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.guardduty.sandbox_account_email))
+    error_message = "guardduty.sandbox_account_email must be a valid email address."
+  }
+
+  validation {
+    condition = (
+      var.guardduty == null
+      ? true
+      : contains(["FIFTEEN_MINUTES", "ONE_HOUR", "SIX_HOURS"], var.guardduty.finding_publishing_frequency)
+    )
+    error_message = "guardduty.finding_publishing_frequency must be FIFTEEN_MINUTES, ONE_HOUR, or SIX_HOURS."
+  }
+}

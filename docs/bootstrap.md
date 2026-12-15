@@ -32,7 +32,7 @@ aws guardduty list-detectors                                            # GuardD
 
 - **An organization trail already exists:** don't create a second one. The first copy of management events is free, but a second copy is billed per event. Point the lake at the existing trail's bucket instead, or replace that trail in week 1.
 - **`DEV` and `PROD` hold real accounts:** an organization trail logs *every* account in the organization, so their activity will flow into the lake. That's good, realistic data, as long as you're comfortable keeping it. The alternative is account-level trails in `security` and `sandbox` only.
-- **GuardDuty:** when `security` becomes delegated admin, turn **off** auto-enable for the whole organization and add only `sandbox` and `security` as members, so `DEV` and `PROD` accounts don't start billing.
+- **GuardDuty:** when `security` becomes delegated admin, turn **off** auto-enable for the whole organization and enroll only `sandbox` as a member of `security`'s delegated detector, so `DEV` and `PROD` accounts don't start billing.
 
 ## 1. Accounts
 
@@ -156,7 +156,7 @@ job completion. Athena rule tests and `dbt build` arrive later.
 
 ## Running Stratus Red Team
 
-After the management protections and `security-live` stack are in place, initialise, review and apply `infra/envs/sandbox` with `make init ENV=sandbox`, `make plan ENV=sandbox`, then `make apply ENV=sandbox`. GuardDuty membership and the normal-activity Lambda come later; this stack currently creates the runner role.
+After the management protections and `security-live` stack are in place, initialise, review and apply `infra/envs/sandbox` with `make init ENV=sandbox`, `make plan ENV=sandbox`, then `make apply ENV=sandbox`. GuardDuty membership for `sandbox` is managed from `security-live` (`aws_guardduty_member.sandbox`); this stack creates the runner role, and the normal-activity Lambda comes later.
 
 Add this profile to your local `~/.aws/config` (not this repo), using the `stratus_runner_role_arn` output for `role_arn`:
 
@@ -181,3 +181,39 @@ AWS_PROFILE=sec-stratus-runner stratus status
 ```
 
 Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner, IAM Identity Center roles and SAML provider, and the sandbox CI plan role and GitHub OIDC provider from direct IAM changes.
+
+## Enabling GuardDuty (Week 3)
+
+1. In local, git-ignored `infra/envs/management/terraform.tfvars`, set `enable_guardduty_delegation = true`, run `make plan ENV=management`, then `make apply ENV=management`.
+2. In local `infra/envs/security-live/terraform.tfvars`, set `enable_guardduty = true`, `sandbox_account_id`, and `sandbox_account_email` **first** (so `module.sec_lake.aws_guardduty_detector.main[0]` exists in configuration when importing).
+3. Designating `security` as delegated administrator may auto-create a GuardDuty detector in `security-live` (`us-east-1`). Check before planning:
+
+```bash
+aws guardduty list-detectors --region us-east-1 --profile sec-security-admin
+```
+
+If `DetectorIds` is non-empty, import the existing detector now:
+
+```bash
+terraform -chdir=infra/envs/security-live import 'module.sec_lake.aws_guardduty_detector.main[0]' <detector-id>
+```
+
+4. GuardDuty requires the `<raw_bucket>/guardduty/` folder marker to exist before creating the publishing destination (kept out of Terraform state so the CI plan role keeps `deny-object-reads`). Create it once:
+
+```bash
+aws s3api put-object \
+  --bucket "$(terraform -chdir=infra/envs/security-live output -raw raw_bucket)" \
+  --key guardduty/ \
+  --server-side-encryption aws:kms \
+  --ssekms-key-id "$(terraform -chdir=infra/envs/security-live output -json platform | jq -r .kms_key_arn)" \
+  --profile sec-security-admin
+```
+
+5. Refresh `TFVARS_MANAGEMENT` and `TFVARS_SECURITY_LIVE` Actions secrets, run `make plan ENV=security-live`, review the plan, and run `make apply ENV=security-live`.
+6. Verify after apply that `make plan ENV=security-live` shows no changes (confirming `sandbox` membership stays `Enabled`), and confirm org auto-enable `NONE`, `sandbox` member features `DISABLED`, and export `Status: PUBLISHING`:
+
+```bash
+aws guardduty describe-organization-configuration --detector-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_detector_id)" --region us-east-1 --profile sec-security-admin
+aws guardduty get-member-detectors --detector-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_detector_id)" --account-ids <sandbox-account-id> --region us-east-1 --profile sec-security-admin
+aws guardduty describe-publishing-destination --detector-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_detector_id)" --destination-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_publishing_destination_id)" --region us-east-1 --profile sec-security-admin
+```

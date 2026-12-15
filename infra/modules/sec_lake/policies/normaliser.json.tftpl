@@ -4,7 +4,7 @@
     {
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:GetObjectVersion"],
-      "Resource": "${raw_bucket_arn}/cloudtrail/*"
+      "Resource": ["${raw_bucket_arn}/cloudtrail/*", "${raw_bucket_arn}/guardduty/AWSLogs/*"]
     },
     {
       "Effect": "Allow",

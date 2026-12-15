@@ -53,6 +53,26 @@ output "raw_cloudtrail_rule_name" {
   value       = aws_cloudwatch_event_rule.raw_cloudtrail.name
 }
 
+output "raw_guardduty_rule_name" {
+  description = "Default-bus rule forwarding raw GuardDuty export objects."
+  value       = aws_cloudwatch_event_rule.raw_guardduty.name
+}
+
+output "guardduty_detector_id" {
+  description = "Delegated GuardDuty detector ID, or null when GuardDuty is disabled."
+  value       = one(aws_guardduty_detector.main[*].id)
+}
+
+output "guardduty_detector_arn" {
+  description = "Delegated GuardDuty detector ARN, or null when GuardDuty is disabled."
+  value       = one(aws_guardduty_detector.main[*].arn)
+}
+
+output "guardduty_publishing_destination_id" {
+  description = "GuardDuty S3 export destination ID, or null when GuardDuty is disabled."
+  value       = one(aws_guardduty_publishing_destination.raw[*].destination_id)
+}
+
 output "landing_database_name" {
   description = "Glue database containing projected normaliser landing tables."
   value       = aws_glue_catalog_database.landing.name
