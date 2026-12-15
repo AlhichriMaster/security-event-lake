@@ -12,6 +12,7 @@ dev = [
     "duckdb==1.4.3",
     "hypothesis>=6.120",
     "jsonschema>=4.23",
+    "moto[cloudwatch,dynamodb,s3,sns,sqs]==5.2.7",
     "pyarrow==24.*",
     "pytest>=8",
     "pyyaml>=6",
