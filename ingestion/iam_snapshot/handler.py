@@ -173,7 +173,7 @@ def _collect_account_records(
         principal_name="root",
         path=None,
         created_at=None,
-        has_console=True,
+        has_console=None,
         mfa_enabled=bool(summary.get("AccountMFAEnabled", 0)),
         access_key_ids=[],
         active_access_key_count=int(summary.get("AccountAccessKeysPresent", 0)),

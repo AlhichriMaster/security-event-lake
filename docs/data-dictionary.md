@@ -815,7 +815,7 @@ Shared column definitions live in `ingestion/iam_snapshot/schema.json`.
 | `principal_name` | `string` | `UserName`, `RoleName`, or `root` | Null on `account_snapshot`. |
 | `path` | `string` | IAM path (`/` etc.) | Null for Root and `account_snapshot`. |
 | `created_at` | `timestamp` | UTC IAM `CreateDate` | Null for Root and `account_snapshot`. |
-| `has_console` | `boolean` | Login profile exists (`IAMUser`), `true` (`Root`), `false` (`IAMRole`) | Null on `account_snapshot`. |
+| `has_console` | `boolean` | Login profile exists (`IAMUser`), `false` (`IAMRole`), null (`Root`) | Root console status is omitted by `GetAccountSummary`; null on `account_snapshot`. |
 | `mfa_enabled` | `boolean` | Active MFA device (`IAMUser`), `AccountMFAEnabled` (`Root`), null (`IAMRole`) | Null on `account_snapshot`. |
 | `access_key_ids` | `array<string>` | Sorted access key IDs (`IAMUser`), `[]` (`IAMRole`/`Root`) | Null on `account_snapshot`. |
 | `active_access_key_count` | `int` | Count of `Active` keys (`IAMUser`), `AccountAccessKeysPresent` (`Root`), `0` (`IAMRole`) | Null on `account_snapshot`. |
@@ -832,9 +832,14 @@ exact database names via `transform/macros/generate_schema_name.sql`). All
 timestamp outputs (`created_at`, `valid_from`, `valid_to`, `_built_at`) are
 explicitly cast to `timestamp(6)`, matching every Iceberg table in the lake.
 `make dim-principal` validates invariants on a staging Iceberg build first and
-publishes atomically via Glue `UpdateTable` (or writes bounded `START=` builds
-to `dim_principal__window_<start>_<end>` so partial windows never overwrite
-canonical history). Backfills reproduce identical SCD2 intervals and state flags:
+publishes atomically via Glue `UpdateTable` (reclaiming only the superseded
+`dim_principal_data/` S3 prefix afterwards). Both `dim_principal.sql` (`alias`)
+and `make dim-principal` route any bounded `START=` or `END=` build to
+`dim_principal__window_<start|begin>_<end|latest>` so partial windows never
+overwrite canonical history. Note that `make dim-principal` runs in the writer
+workgroup (`sec-<env>-writer`); any overlap with a 5-minute cycle lets `Guard`
+skip the cycle (`busy_query`) or cancel queries running past 360 s. Backfills
+reproduce identical SCD2 intervals and state flags:
 
 - **Pre-first-snapshot intervals:** Principals observed at the account's first
   snapshot whose `created_at` is null or earlier than `first_snapshot_at` get an

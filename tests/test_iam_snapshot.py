@@ -214,7 +214,7 @@ def test_cross_account_snapshot_collects_posture_and_writes_kms_ndjson_gzip(monk
         root = by_key[(local_acct, f"root:{local_acct}")]
         assert root["principal_type"] == "Root"
         assert root["principal_arn"] == f"arn:aws:iam::{local_acct}:root"
-        assert root["has_console"] is True
+        assert root["has_console"] is None
         assert root["mfa_enabled"] is False
 
         # Re-running with identical timestamps/run_id produces byte-identical gzip output.

@@ -230,4 +230,4 @@ make iam-snapshot ENV=security-live PROFILE=sec-security-admin
 make dim-principal ENV=security-live PROFILE=sec-security-admin
 ```
 
-Note: passing `START=YYYY-MM-DD` to `make dim-principal` builds a diagnostic window table (`dim_principal__window_<start>_<end>`) without modifying canonical `dim_principal`; canonical builds read full snapshot history (with optional `END=YYYY-MM-DD`).
+Note: passing `START=` or `END=` (`YYYY-MM-DD`) to `make dim-principal` or `dbt run` writes to a diagnostic window table (`dim_principal__window_<start|begin>_<end|latest>`) without modifying canonical `dim_principal`; canonical builds read all archived snapshots. `make dim-principal` executes in `sec-<env>-writer`, so run it outside a 5-minute cycle window (or expect `Guard` to skip overlapping cycles until completion / cancel queries older than 360 s).

@@ -35,7 +35,7 @@ VALID_ENVS = frozenset({"security-live", "security-replay"})
 IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 BUILT_AT_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
-CONFIG_BLOCK_RE = re.compile(r"^\{\{[\s\S]*?config\([\s\S]*?\)\s*\}\}\s*", re.MULTILINE)
+CONFIG_BLOCK_RE = re.compile(r"^(?:\s|\{%[\s\S]*?%\}|\{\{[\s\S]*?\}\})+")
 IF_START_RE = re.compile(
     r"\{%-?\s*if\s+var\('start',\s*none\)\s+is\s+not\s+none\s*-?%\}(.*?)\{%-?\s*endif\s*-?%\}",
     re.DOTALL,
@@ -66,10 +66,10 @@ def validate_date(value: str, label: str = "date") -> str:
 
 
 def canonical_or_window_table(start: str | None, end: str | None) -> str:
-    """Protect canonical dim_principal from partial lower-bound START windows."""
-    if start is None:
+    """Protect canonical dim_principal from partial START or END bounded windows."""
+    if start is None and end is None:
         return "dim_principal"
-    start_tag = start.replace("-", "")
+    start_tag = start.replace("-", "") if start is not None else "begin"
     end_tag = end.replace("-", "") if end is not None else "latest"
     return f"dim_principal__window_{start_tag}_{end_tag}"
 
@@ -245,8 +245,8 @@ def build_on_duckdb(
         target_table or canonical_or_window_table(start, end),
         "target_table",
     )
-    if start is not None and resolved_table == "dim_principal":
-        raise ValueError("Bounded START builds must not overwrite canonical dim_principal")
+    if (start is not None or end is not None) and resolved_table == "dim_principal":
+        raise ValueError("Bounded START/END builds must not overwrite canonical dim_principal")
     select_sql = render_model_sql(
         landing_db=landing_schema,
         start=start,
@@ -333,8 +333,8 @@ def build_on_athena(
         target_table or canonical_or_window_table(start, end),
         "target_table",
     )
-    if start is not None and resolved_table == "dim_principal":
-        raise ValueError("Bounded START builds must not overwrite canonical dim_principal")
+    if (start is not None or end is not None) and resolved_table == "dim_principal":
+        raise ValueError("Bounded START/END builds must not overwrite canonical dim_principal")
 
     outputs = json.loads(
         run(  # noqa: S603 -- fixed executable; env validated above
@@ -410,6 +410,11 @@ def build_on_athena(
             existing_meta = None
 
         table_input = _build_glue_table_input(resolved_table, staging_meta, existing_meta)
+        old_location = (
+            existing_meta.get("StorageDescriptor", {}).get("Location", "")
+            if existing_meta is not None
+            else ""
+        )
         if existing_meta is None:
             glue.create_table(DatabaseName=curated_db, TableInput=table_input)
         else:
@@ -427,6 +432,16 @@ def build_on_athena(
                 "VarCharValue"
             ]
         )
+        # Reclaim only superseded <resolved_table>_data/<prior_run>/ objects after promotion.
+        data_root = f"s3://{platform_bucket}/warehouse/{curated_db}/{resolved_table}_data/"
+        if old_location and old_location != staging_location and old_location.startswith(data_root):
+            old_prefix = old_location.removeprefix(f"s3://{platform_bucket}/").rstrip("/") + "/"
+            with contextlib.suppress(ClientError):
+                paginator = s3.get_paginator("list_objects_v2")
+                for page in paginator.paginate(Bucket=platform_bucket, Prefix=old_prefix):
+                    keys = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
+                    if keys:
+                        s3.delete_objects(Bucket=platform_bucket, Delete={"Objects": keys})
     finally:
         # Remove only the temporary Glue catalog alias; never DROP TABLE over promoted data.
         with contextlib.suppress(ClientError):

@@ -440,6 +440,19 @@ def test_full_backfill_reproducibility_and_bounded_dates():
     ).fetchone()[0]
     assert canonical_count == len(backfill_rows)
     assert window_count == len(bounded_rows)
+    assert dim_principal.canonical_or_window_table(None, "2026-12-16") == (
+        "dim_principal__window_begin_20261216"
+    )
+    assert dim_principal.canonical_or_window_table("2026-12-15", None) == (
+        "dim_principal__window_20261215_latest"
+    )
+    assert dim_principal.canonical_or_window_table(None, None) == "dim_principal"
+    with pytest.raises(ValueError, match="must not overwrite canonical dim_principal"):
+        dim_principal.build_on_duckdb(
+            con_backfill,
+            target_table="dim_principal",
+            end="2026-12-16",
+        )
     with pytest.raises(ValueError, match="must not overwrite canonical dim_principal"):
         dim_principal.build_on_duckdb(
             con_backfill,
@@ -556,6 +569,9 @@ def test_dbt_yaml_and_date_validation_contracts():
     assert (ROOT / "transform/macros/generate_schema_name.sql").is_file()
     model_sql = (ROOT / "transform/models/dim_principal.sql").read_text()
     assert "schema=" not in model_sql
+    assert "alias=model_alias" in model_sql
+    assert "dim_principal__window_" in model_sql
+    assert "bound_start is not none or bound_end is not none" in model_sql
 
     sources = yaml.safe_load((ROOT / "transform/models/sources.yml").read_text())
     assert "sec_replay_landing" in sources["sources"][0]["schema"]
@@ -643,11 +659,16 @@ def test_build_on_athena_atomic_publish_and_failure_cleanup():
             name = _kwargs["Name"]
             if name == "dim_principal" and not self.exists:
                 raise self.exceptions.EntityNotFoundException()
+            location = (
+                "s3://sec-live-platform/warehouse/sec_live_curated/dim_principal_data/prev-run"
+                if name == "dim_principal"
+                else f"s3://sec-live-platform/{name}"
+            )
             return {
                 "Table": {
                     "Name": name,
                     "TableType": "EXTERNAL_TABLE",
-                    "StorageDescriptor": {"Location": f"s3://sec-live-platform/{name}"},
+                    "StorageDescriptor": {"Location": location},
                     "PartitionKeys": [],
                     "Parameters": {
                         "table_type": "ICEBERG",
@@ -666,8 +687,9 @@ def test_build_on_athena_atomic_publish_and_failure_cleanup():
             self.deleted.append(kwargs["Name"])
 
     class _Paginator:
-        def paginate(self, **_kwargs):
-            return [{"Contents": [{"Key": "warehouse/sec_live_curated/staged/file.parquet"}]}]
+        def paginate(self, **kwargs):
+            prefix = kwargs["Prefix"]
+            return [{"Contents": [{"Key": f"{prefix}file.parquet"}]}]
 
     class _StubS3:
         def __init__(self) -> None:
@@ -679,7 +701,7 @@ def test_build_on_athena_atomic_publish_and_failure_cleanup():
         def delete_objects(self, **kwargs):
             self.deleted_batches.append(kwargs["Delete"]["Objects"])
 
-    # Existing canonical table updates atomically via glue.update_table without deleting S3.
+    # Existing canonical table updates atomically via glue.update_table and reclaims old _data/.
     glue_ok = _StubGlue(exists=True)
     s3_ok = _StubS3()
     athena_ok = _StubAthena()
@@ -695,8 +717,21 @@ def test_build_on_athena_atomic_publish_and_failure_cleanup():
         "s3://meta/dim_principal__build_"
     )
     assert len(glue_ok.deleted) == 1 and glue_ok.deleted[0].startswith("dim_principal__build_")
-    assert s3_ok.deleted_batches == []
+    assert s3_ok.deleted_batches == [
+        [{"Key": "warehouse/sec_live_curated/dim_principal_data/prev-run/file.parquet"}]
+    ]
     assert not any(q.startswith("DELETE FROM") for q in athena_ok.queries)
+
+    # Bounded END-only build routes to window table without overwriting canonical dim_principal.
+    glue_win = _StubGlue(exists=True)
+    res_win = dim_principal.build_on_athena(
+        "security-live",
+        end="2026-12-16",
+        run=_run_tf,
+        clients={"athena": _StubAthena(), "glue": glue_win, "s3": _StubS3()},
+    )
+    assert res_win["table"] == "dim_principal__window_begin_20261216"
+    assert glue_win.updated[0]["Name"] == "dim_principal__window_begin_20261216"
 
     # Invariant failure leaves dim_principal untouched and cleans up unpromoted staging prefix.
     glue_fail = _StubGlue(exists=True)
