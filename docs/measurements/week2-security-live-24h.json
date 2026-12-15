@@ -1,0 +1,161 @@
+{
+  "athena_writer": {
+    "avg_raw_bytes_per_execution": 1086933.46,
+    "billed_bytes_total": 55766893680,
+    "billed_queries": 5317,
+    "by_state": {
+      "SUCCEEDED": 5317
+    },
+    "executions_total": 5317,
+    "projected_monthly_billed_bytes": 1673006810400,
+    "projected_monthly_cost_usd": 7.608,
+    "raw_bytes_total": 5779225222,
+    "statements_per_cycle": 18.53,
+    "statements_per_day": 5317.0,
+    "workgroup": "sec-live-writer"
+  },
+  "env": "security-live",
+  "plan_estimate_9_3": {
+    "athena_cycle_monthly_usd": [
+      3.0,
+      9.0
+    ],
+    "athena_statements_per_active_cycle": 14,
+    "athena_statements_per_day": 2000,
+    "fixed_and_predictable_monthly_usd": [
+      8.0,
+      17.0
+    ],
+    "sfn_monthly_usd": [
+      1.0,
+      2.0
+    ],
+    "sfn_transitions_active": 10,
+    "sfn_transitions_skipped": 4
+  },
+  "run_log": {
+    "steps": {
+      "cycle": {
+        "by_status": {
+          "succeeded": 287
+        },
+        "bytes_scanned": {
+          "count": 287,
+          "max": 32164129,
+          "mean": 19858949.75,
+          "p50": 18094479,
+          "p95": 30519274,
+          "total": 5699518579
+        },
+        "duration_ms": {
+          "count": 287,
+          "max": 59950,
+          "mean": 39119.3,
+          "p50": 38041,
+          "p95": 48956,
+          "total": 11227239
+        },
+        "failed": 0,
+        "rows_in_total": 10933272,
+        "rows_out_total": 364323,
+        "runs": 287,
+        "skipped": 0,
+        "succeeded": 287
+      },
+      "merge": {
+        "by_status": {
+          "succeeded": 288
+        },
+        "bytes_scanned": {
+          "count": 288,
+          "max": 32164129,
+          "mean": 19851434.79,
+          "p50": 18089979,
+          "p95": 30519274,
+          "total": 5717213220
+        },
+        "duration_ms": {
+          "count": 288,
+          "max": 40988,
+          "mean": 28873.4,
+          "p50": 28422,
+          "p95": 33152,
+          "total": 8315540
+        },
+        "failed": 0,
+        "rows_in_total": 10968855,
+        "rows_out_total": 365460,
+        "runs": 288,
+        "skipped": 0,
+        "succeeded": 288
+      },
+      "project": {
+        "by_status": {
+          "succeeded": 3
+        },
+        "bytes_scanned": {
+          "count": 3,
+          "max": 2013,
+          "mean": 1489.0,
+          "p50": 1572,
+          "p95": 2013,
+          "total": 4467
+        },
+        "duration_ms": {
+          "count": 3,
+          "max": 5822,
+          "mean": 5070.33,
+          "p50": 5707,
+          "p95": 5822,
+          "total": 15211
+        },
+        "failed": 0,
+        "rows_in_total": 5,
+        "rows_out_total": 5,
+        "runs": 3,
+        "skipped": 0,
+        "succeeded": 3
+      }
+    },
+    "total_rows": 578
+  },
+  "step_functions": {
+    "active_share": 1.0,
+    "by_status": {
+      "SUCCEEDED": 288
+    },
+    "executions_total": 288,
+    "observed_cycles_per_day": 288.0,
+    "projected_monthly_cost_observed_no_free_tier_usd": 2.6093,
+    "projected_monthly_cost_observed_usd": 2.5093,
+    "projected_monthly_cost_steady_288_per_day_no_free_tier_usd": 2.6093,
+    "projected_monthly_cost_steady_288_per_day_usd": 2.5093,
+    "projected_monthly_transitions_observed": 104371,
+    "projected_monthly_transitions_steady_288_per_day": 104371,
+    "sampled_executions": 50,
+    "state_machine_arn": "arn:aws:states:us-east-1:395850919392:stateMachine:sec-live-cycle",
+    "transitions_all": {
+      "count": 50,
+      "max": 13,
+      "mean": 12.08,
+      "p50": 12,
+      "p95": 13,
+      "total": 604
+    },
+    "transitions_by_kind": {
+      "active": {
+        "count": 50,
+        "max": 13,
+        "mean": 12.08,
+        "p50": 12,
+        "p95": 13,
+        "total": 604
+      }
+    }
+  },
+  "window": {
+    "hours": 24.0,
+    "since": "2026-12-14T02:56:32.810898+00:00",
+    "until": "2026-12-15T02:56:32.810898+00:00"
+  }
+}
