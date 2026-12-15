@@ -37,8 +37,11 @@ def test_guardduty_resources_are_gated_by_var_guardduty(tmp_path, config, expect
         assert json.loads(result.stdout) == expected
 
     features = resources("aws_guardduty_detector_feature")["disabled_plans"]
-    for_each = re.search(r"\bfor_each\s*=\s*([^\n]+(?:\n[^\n]+)*?\))", features)
-    assert for_each and "var.guardduty != null" in features
+    assert "var.guardduty != null" in features
+    org_features = resources("aws_guardduty_organization_configuration_feature")["disabled_plans"]
+    assert "var.guardduty != null" in org_features
+    mem_features = resources("aws_guardduty_member_detector_feature")["sandbox_disabled_plans"]
+    assert "var.guardduty != null" in mem_features
     assert len(resources("aws_s3_object")) == 0
 
 
@@ -59,21 +62,33 @@ def test_guardduty_detector_org_member_and_export_settings():
         "EBS_MALWARE_PROTECTION",
         "RUNTIME_MONITORING",
     ]:
-        assert f'"{plan_name}"' in features
+        assert f'"{plan_name}"' in LAKE_HCL
 
     org = resources("aws_guardduty_organization_configuration")["main"]
     setting(org, "detector_id", "aws_guardduty_detector.main[0].id")
     setting(org, "auto_enable_organization_members", '"NONE"')
+
+    org_features = resources("aws_guardduty_organization_configuration_feature")["disabled_plans"]
+    setting(org_features, "detector_id", "aws_guardduty_detector.main[0].id")
+    setting(org_features, "name", "each.value")
+    setting(org_features, "auto_enable", '"NONE"')
 
     member = resources("aws_guardduty_member")["sandbox"]
     setting(member, "account_id", "var.guardduty.sandbox_account_id")
     setting(member, "detector_id", "aws_guardduty_detector.main[0].id")
     setting(member, "email", "var.guardduty.sandbox_account_email")
     setting(member, "invite", "false")
+    assert re.search(r"lifecycle\s*{\s*ignore_changes\s*=\s*\[invite\]\s*}", member)
     assert re.search(
         r"depends_on\s*=\s*\[[^\]]*aws_guardduty_organization_configuration\.main",
         member,
     )
+
+    mem_features = resources("aws_guardduty_member_detector_feature")["sandbox_disabled_plans"]
+    setting(mem_features, "detector_id", "aws_guardduty_detector.main[0].id")
+    setting(mem_features, "account_id", "var.guardduty.sandbox_account_id")
+    setting(mem_features, "name", "each.value")
+    setting(mem_features, "status", '"DISABLED"')
 
     dest = resources("aws_guardduty_publishing_destination")["raw"]
     setting(dest, "detector_id", "aws_guardduty_detector.main[0].id")
