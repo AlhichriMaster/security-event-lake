@@ -8,11 +8,30 @@ resource "aws_guardduty_detector" "main" {
   finding_publishing_frequency = var.guardduty.finding_publishing_frequency
 }
 
+# Pin paid add-on protection plans off so only foundational CloudTrail
+# management-event analysis runs (docs/plan.md 9.3 cost assumptions).
+resource "aws_guardduty_detector_feature" "disabled_plans" {
+  for_each = var.guardduty != null ? toset([
+    "S3_DATA_EVENTS",
+    "EKS_AUDIT_LOGS",
+    "RDS_LOGIN_EVENTS",
+    "LAMBDA_NETWORK_LOGS",
+    "EBS_MALWARE_PROTECTION",
+    "RUNTIME_MONITORING",
+  ]) : toset([])
+
+  detector_id = aws_guardduty_detector.main[0].id
+  name        = each.value
+  status      = "DISABLED"
+}
+
 resource "aws_guardduty_organization_configuration" "main" {
   count = var.guardduty != null ? 1 : 0
 
   detector_id                      = aws_guardduty_detector.main[0].id
   auto_enable_organization_members = "NONE"
+
+  depends_on = [aws_guardduty_detector_feature.disabled_plans]
 }
 
 resource "aws_guardduty_member" "sandbox" {
@@ -26,23 +45,9 @@ resource "aws_guardduty_member" "sandbox" {
   depends_on = [aws_guardduty_organization_configuration.main]
 }
 
-# GuardDuty requires an existing S3 folder prefix before creating a publishing
-# destination with a prefix (does not create folder objects on your behalf).
-resource "aws_s3_object" "guardduty_prefix" {
-  count = var.guardduty != null ? 1 : 0
-
-  bucket     = aws_s3_bucket.raw.id
-  key        = "guardduty/"
-  content    = ""
-  kms_key_id = var.kms_key_arn
-
-  depends_on = [
-    aws_s3_bucket_ownership_controls.raw,
-    aws_s3_bucket_public_access_block.raw,
-    aws_s3_bucket_server_side_encryption_configuration.raw,
-  ]
-}
-
+# Create the `guardduty/` folder marker once out-of-band before applying with
+# guardduty enabled (docs/bootstrap.md); keeping aws_s3_object out of state
+# preserves the CI plan role's deny-object-reads boundary.
 resource "aws_guardduty_publishing_destination" "raw" {
   count = var.guardduty != null ? 1 : 0
 
@@ -55,6 +60,5 @@ resource "aws_guardduty_publishing_destination" "raw" {
     aws_s3_bucket_policy.raw,
     aws_s3_bucket_ownership_controls.raw,
     aws_s3_bucket_server_side_encryption_configuration.raw,
-    aws_s3_object.guardduty_prefix,
   ]
 }

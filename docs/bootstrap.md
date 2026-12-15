@@ -197,4 +197,15 @@ If `DetectorIds` is non-empty, import the existing detector first so Terraform a
 terraform -chdir=infra/envs/security-live import 'module.sec_lake.aws_guardduty_detector.main[0]' <detector-id>
 ```
 
-3. Set `enable_guardduty = true`, `sandbox_account_id`, and `sandbox_account_email` in `infra/envs/security-live/terraform.tfvars`, refresh `TFVARS_MANAGEMENT` and `TFVARS_SECURITY_LIVE` Actions secrets, and run `make apply ENV=security-live`.
+3. GuardDuty requires the `<raw_bucket>/guardduty/` folder marker to exist before creating the publishing destination (kept out of Terraform state so the CI plan role keeps `deny-object-reads`). Create it once:
+
+```bash
+aws s3api put-object \
+  --bucket "$(terraform -chdir=infra/envs/security-live output -raw raw_bucket)" \
+  --key guardduty/ \
+  --server-side-encryption aws:kms \
+  --ssekms-key-id "$(terraform -chdir=infra/envs/security-live output -json platform | jq -r .kms_key_arn)" \
+  --profile sec-security-admin
+```
+
+4. Set `enable_guardduty = true`, `sandbox_account_id`, and `sandbox_account_email` in `infra/envs/security-live/terraform.tfvars`, refresh `TFVARS_MANAGEMENT` and `TFVARS_SECURITY_LIVE` Actions secrets, and run `make apply ENV=security-live`.

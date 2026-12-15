@@ -26,7 +26,6 @@ def test_guardduty_resources_are_gated_by_var_guardduty(tmp_path, config, expect
         ("aws_guardduty_detector", "main"),
         ("aws_guardduty_organization_configuration", "main"),
         ("aws_guardduty_member", "sandbox"),
-        ("aws_s3_object", "guardduty_prefix"),
         ("aws_guardduty_publishing_destination", "raw"),
     ]:
         body = resources(resource_type)[name]
@@ -37,11 +36,30 @@ def test_guardduty_resources_are_gated_by_var_guardduty(tmp_path, config, expect
         assert not result.stderr
         assert json.loads(result.stdout) == expected
 
+    features = resources("aws_guardduty_detector_feature")["disabled_plans"]
+    for_each = re.search(r"\bfor_each\s*=\s*([^\n]+(?:\n[^\n]+)*?\))", features)
+    assert for_each and "var.guardduty != null" in features
+    assert len(resources("aws_s3_object")) == 0
+
 
 def test_guardduty_detector_org_member_and_export_settings():
     detector = resources("aws_guardduty_detector")["main"]
     setting(detector, "enable", "true")
     setting(detector, "finding_publishing_frequency", "var.guardduty.finding_publishing_frequency")
+
+    features = resources("aws_guardduty_detector_feature")["disabled_plans"]
+    setting(features, "detector_id", "aws_guardduty_detector.main[0].id")
+    setting(features, "name", "each.value")
+    setting(features, "status", '"DISABLED"')
+    for plan_name in [
+        "S3_DATA_EVENTS",
+        "EKS_AUDIT_LOGS",
+        "RDS_LOGIN_EVENTS",
+        "LAMBDA_NETWORK_LOGS",
+        "EBS_MALWARE_PROTECTION",
+        "RUNTIME_MONITORING",
+    ]:
+        assert f'"{plan_name}"' in features
 
     org = resources("aws_guardduty_organization_configuration")["main"]
     setting(org, "detector_id", "aws_guardduty_detector.main[0].id")
@@ -57,11 +75,6 @@ def test_guardduty_detector_org_member_and_export_settings():
         member,
     )
 
-    prefix = resources("aws_s3_object")["guardduty_prefix"]
-    setting(prefix, "bucket", "aws_s3_bucket.raw.id")
-    setting(prefix, "key", '"guardduty/"')
-    setting(prefix, "kms_key_id", "var.kms_key_arn")
-
     dest = resources("aws_guardduty_publishing_destination")["raw"]
     setting(dest, "detector_id", "aws_guardduty_detector.main[0].id")
     setting(dest, "destination_arn", '"${aws_s3_bucket.raw.arn}/guardduty"')
@@ -71,9 +84,13 @@ def test_guardduty_detector_org_member_and_export_settings():
         "aws_s3_bucket_policy.raw",
         "aws_s3_bucket_ownership_controls.raw",
         "aws_s3_bucket_server_side_encryption_configuration.raw",
-        "aws_s3_object.guardduty_prefix",
     ]:
         assert dep in dest
+
+    # No infra module manages S3 objects, keeping CI plan's deny-object-reads valid.
+    for path in (ROOT / "infra").rglob("*.tf"):
+        if ".terraform" not in path.parts:
+            assert 'resource "aws_s3_object"' not in path.read_text(), str(path)
 
 
 def test_live_and_replay_guardduty_wiring():

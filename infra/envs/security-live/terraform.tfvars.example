@@ -9,9 +9,12 @@ organization_trail_name = "sec-org-trail"
 state_bucket_name = "sec-tfstate-xxxxxxxx"
 
 # Enable in week 3 (D5, #25) once management enables GuardDuty delegation.
-# After applying management, check `aws guardduty list-detectors --region us-east-1 --profile sec-security-admin`:
-# if delegation auto-created a detector, import it before `make apply ENV=security-live`:
-#   terraform -chdir=infra/envs/security-live import 'module.sec_lake.aws_guardduty_detector.main[0]' <detector-id>
+# Before `make apply ENV=security-live`:
+# 1. Create the `guardduty/` folder marker once in the raw bucket (out of Terraform state):
+#    aws s3api put-object --bucket <raw_bucket> --key guardduty/ --server-side-encryption aws:kms --ssekms-key-id <kms_key_arn> --profile sec-security-admin
+# 2. Check `aws guardduty list-detectors --region us-east-1 --profile sec-security-admin`;
+#    if delegation auto-created a detector, import it:
+#    terraform -chdir=infra/envs/security-live import 'module.sec_lake.aws_guardduty_detector.main[0]' <detector-id>
 # enable_guardduty      = true
 # sandbox_account_id    = "222222222222"
 # sandbox_account_email = "sandbox@example.com"
