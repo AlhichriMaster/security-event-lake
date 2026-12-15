@@ -956,7 +956,10 @@ so impossible-travel firing (`>= 500 km`, `> 900 km/h`), speed-limit quietness
 work deterministically in `security-replay` (restorable to any archived live
 GeoLite2 snapshot—even on the same date—via `make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD REFRESH_RUN_ID=<run-id>`).
 Uploads write stage-distinct keys (`...-stage{1,2,all}.json.gz`) strictly to
-`security-replay`, never `security-live`, and normalise cleanly into
+`security-replay`, never `security-live`, require both `BASE_TIME` and `RUN_ID`
+for numbered stages (`STAGE=1|2`), support explicit `--ip-slot 0..19`
+disjoint IP-pool allocation across concurrent runs (plus timestamped
+deterministic `eventID`s), and normalise cleanly into
 `landing.authentication` with zero rejects (carrying `data_origin = "capture"`
 from the shared replay normaliser configuration, while seeded GeoIP rows carry
 `data_origin = "synthetic"`).

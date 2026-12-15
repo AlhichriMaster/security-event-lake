@@ -271,16 +271,22 @@ make synthetic-logins SCENARIO=all DRY_RUN=1
 make synthetic-logins SCENARIO=all SEED_GEO=1 PROFILE=sec-security-admin
 make geo-enrichment ENV=security-replay PROFILE=sec-security-admin
 
-# Isolated multi-cycle replay (use a fresh RUN_ID and distinct pinned BASE_TIME so
-# earlier uploads do not mix into pairs; run cycle 1 after 120s settlement before stage 2):
-make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=1 BASE_TIME=2026-12-15T18:00:00Z RUN_ID=retract01 SEED_GEO=1 PROFILE=sec-security-admin
-# Wait for normaliser receipt + merge_read_settle_seconds (120s), then build geo & run cycle 1:
+# Capture one recent UTC base time inside the 24h detection horizon and share it + RUN_ID across stages:
+BASE_TIME=$(date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+
+# Stage 1 (stage 1/2 require explicit BASE_TIME and RUN_ID; wait 120s for settle before cycle 1):
+make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=1 BASE_TIME="$BASE_TIME" RUN_ID=retract01 IP_SLOT=0 SEED_GEO=1 PROFILE=sec-security-admin
+# Wait for normaliser receipt + merge_read_settle_seconds (120s), then build geo & trigger cycle 1:
 make geo-enrichment ENV=security-replay PROFILE=sec-security-admin
 make cycle ENV=security-replay
-# Now upload Stage 2 with the exact same BASE_TIME and RUN_ID, wait 120s, and run cycle 2:
-make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=2 BASE_TIME=2026-12-15T18:00:00Z RUN_ID=retract01 PROFILE=sec-security-admin
+# `make cycle` only confirms the starter Lambda accepted the execution asynchronously (or skipped a duplicate).
+# Confirm the Step Functions cycle 1 execution reaches SUCCEEDED before uploading Stage 2:
+make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=2 BASE_TIME="$BASE_TIME" RUN_ID=retract01 IP_SLOT=0 PROFILE=sec-security-admin
+# Wait 120s for Stage 2 settlement, then trigger cycle 2 and confirm SUCCEEDED:
 make cycle ENV=security-replay
 ```
+
+Note on current verification scope: `detections/rules/` currently holds only `logging_tampering.yaml`, so on `security-replay` today this flow verifies CloudTrail ingestion, zero-reject normaliser receipts, `curated.authentication` merges, and `v_authentication` geo enrichment (`New York` -> `Ithaca` -> `Toronto`); once the authentication rules land under `detections/rules/`, the same two-stage workflow (using a recent UTC `BASE_TIME` inside `pipeline/detect.py`'s rolling `horizon_hours`, defaulting to `24` hours) exercises impossible-travel firing, retraction, and brute-force alerts.
 
 Note: `SEED_GEO=1` writes a synthetic GeoLite2 snapshot under today's `ingest_date` partition, which becomes the active `geo_ranges` source on replay until restored. To restore `sec_replay_curated.geo_ranges` back to an archived GeoLite2 snapshot (even when both sit on the same `ingest_date`), pass both `INGEST_DATE=` and `REFRESH_RUN_ID=`:
 
@@ -288,4 +294,4 @@ Note: `SEED_GEO=1` writes a synthetic GeoLite2 snapshot under today's `ingest_da
 make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD REFRESH_RUN_ID=<archive-run-id> PROFILE=sec-security-admin
 ```
 
-Note on provenance and multi-run isolation: the deployed `sec-replay-normaliser` tags all ingested replay CloudTrail batches with `data_origin = "capture"` (matching `infra/envs/security-replay/main.tf`), while `SEED_GEO=1` records carry `"data_origin": "synthetic"`. Distinct `RUN_ID`s isolate principal keys and allocate up to 24 disjoint `/25` brute-force IP slots inside `192.0.2.0/25`; if running more than 24 batches or reusing a `RUN_ID` inside 30 minutes, separate replay windows by `> 30` minutes or use a clean replay state. `tools.synthetic_logins` refuses any environment other than `security-replay`, rejects non-replay S3 buckets, writes distinct `-stage<stage>.json.gz` S3 keys per stage, and requires explicit `BASE_TIME` whenever `STAGE=1` or `STAGE=2`.
+Note on provenance, concurrency, and `event_uid` identity: the deployed `sec-replay-normaliser` tags all ingested replay CloudTrail batches with `data_origin = "capture"` (matching `infra/envs/security-replay/main.tf`), while `SEED_GEO=1` records carry `"data_origin": "synthetic"`. Distinct `RUN_ID`s isolate principal keys, and explicit `IP_SLOT=0..19` (`--ip-slot`) allocates strictly disjoint brute-force IP pools across both `192.0.2.1..100` (single/shared/hidden/quiet IP scenarios) and `198.51.100.41..240` (`brute_force_user_burst`) for up to 20 concurrent batches within 30 minutes (use the same `IP_SLOT` across Stage 1 and Stage 2); when `IP_SLOT` is omitted, slots are derived from `hash(RUN_ID) % 20` on a best-effort basis and can collide across distinct `RUN_ID`s. Because each synthetic `eventID` (`event_uid`) hashes `(run_id, scenario, seq, eventTime)`, reusing a `RUN_ID` with a different `BASE_TIME` yields new `event_uid`s while re-uploading the same `(RUN_ID, BASE_TIME)` is idempotently deduplicated by `pipeline/merge_sql.py`. `tools.synthetic_logins` refuses any environment other than `security-replay`, rejects non-replay S3 buckets, writes distinct `-stage<stage>.json.gz` S3 keys per stage, and requires explicit `BASE_TIME` and `RUN_ID` whenever `STAGE=1` or `STAGE=2`.

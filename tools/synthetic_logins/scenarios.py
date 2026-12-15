@@ -20,6 +20,7 @@ USER_AGENT = (
 )
 VALID_STAGES = frozenset({"1", "2", "all"})
 VALID_PRINCIPAL_TYPES = frozenset({"IAMUser", "AssumedRole"})
+SLOT_COUNT = 20
 RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 ACCOUNT_RE = re.compile(r"^[0-9]{12}$")
 
@@ -126,13 +127,17 @@ def build_console_login(
             "userName": user_name,
         }
 
+    event_time_str = utc_time.strftime("%Y-%m-%dT%H:%M:%SZ")
     event_id = str(
-        uuid.uuid5(uuid.NAMESPACE_URL, f"sec-replay:synthetic-login:{run_id}:{scenario}:{seq}")
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"sec-replay:synthetic-login:{run_id}:{scenario}:{seq}:{event_time_str}",
+        )
     )
     record: dict[str, Any] = {
         "eventVersion": "1.09",
         "userIdentity": identity,
-        "eventTime": utc_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "eventTime": event_time_str,
         "eventSource": "signin.amazonaws.com",
         "eventName": "ConsoleLogin",
         "awsRegion": region,
@@ -161,11 +166,26 @@ def _run_tag(run_id: str) -> str:
     return hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:6]
 
 
-def _bf_ip(run_id: str, offset: int) -> str:
-    # 24 disjoint 5-IP slots in 192.0.2.0/25 (.1..120), leaving .128/25 for Ithaca midpoint.
-    slot = int(hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:8], 16) % 24
+def _resolve_ip_slot(run_id: str, ip_slot: int | None = None) -> int:
+    if ip_slot is not None:
+        if not 0 <= ip_slot < SLOT_COUNT:
+            raise ValueError(f"ip_slot must be in 0..{SLOT_COUNT - 1}, got {ip_slot!r}")
+        return ip_slot
+    return int(hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:8], 16) % SLOT_COUNT
+
+
+def _bf_ip(run_id: str, offset: int, *, ip_slot: int | None = None) -> str:
+    # 20 disjoint 5-IP slots in 192.0.2.0/25 (.1..100), leaving .128/25 for Ithaca midpoint.
+    slot = _resolve_ip_slot(run_id, ip_slot)
     host = 1 + slot * 5 + offset
     return f"192.0.2.{host}"
+
+
+def _user_burst_ips(run_id: str, *, ip_slot: int | None = None) -> list[str]:
+    # 20 disjoint 10-IP slots in 198.51.100.41..240, avoiding travel endpoints (.10..40).
+    slot = _resolve_ip_slot(run_id, ip_slot)
+    base = 41 + slot * 10
+    return [f"198.51.100.{base + idx}" for idx in range(10)]
 
 
 def _travel_fires(
@@ -178,8 +198,9 @@ def _travel_fires(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
-    del ip_mid, stage
+    del ip_mid, stage, ip_slot
     user = f"synth-travel-fires-{_run_tag(run_id)}"
     return [
         build_console_login(
@@ -217,8 +238,9 @@ def _travel_quiet(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
-    del ip_mid, stage
+    del ip_mid, stage, ip_slot
     user = f"synth-travel-quiet-{_run_tag(run_id)}"
     return [
         build_console_login(
@@ -256,8 +278,9 @@ def _travel_equal_timestamps(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
-    del ip_mid, stage
+    del ip_mid, stage, ip_slot
     user = f"synth-travel-equal-{_run_tag(run_id)}"
     return [
         build_console_login(
@@ -295,8 +318,9 @@ def _travel_assumed_role(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
-    del ip_mid, stage
+    del ip_mid, stage, ip_slot
     role = f"synth-travel-role-{_run_tag(run_id)}"
     return [
         build_console_login(
@@ -338,7 +362,9 @@ def _travel_late_intermediate(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
+    del ip_slot
     first_ip = ip_a or "198.51.100.40"
     second_ip = ip_b or "203.0.113.40"
     mid_ip = ip_mid or "192.0.2.200"
@@ -397,8 +423,9 @@ def _travel_ipv6(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
-    del ip_mid, stage
+    del ip_mid, stage, ip_slot
     user = f"synth-travel-ipv6-{_run_tag(run_id)}"
     return [
         build_console_login(
@@ -436,9 +463,10 @@ def _brute_force_ip_burst(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid, stage
-    source_ip = ip_a or _bf_ip(run_id, 0)
+    source_ip = ip_a or _bf_ip(run_id, 0, ip_slot=ip_slot)
     user = f"synth-bf-ip-{_run_tag(run_id)}"
     start = base_time - timedelta(seconds=135)
     return [
@@ -468,9 +496,10 @@ def _brute_force_ip_escalation(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid
-    source_ip = ip_a or _bf_ip(run_id, 1)
+    source_ip = ip_a or _bf_ip(run_id, 1, ip_slot=ip_slot)
     user = f"synth-bf-escalate-{_run_tag(run_id)}"
     start = base_time - timedelta(seconds=150)
     failures = [
@@ -519,16 +548,18 @@ def _brute_force_user_burst(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
     del ip_a, ip_b, ip_mid, stage
     user = f"synth-bf-user-{_run_tag(run_id)}"
+    ips = _user_burst_ips(run_id, ip_slot=ip_slot)
     start = base_time - timedelta(seconds=135)
     return [
         build_console_login(
             scenario="brute_force_user_burst",
             seq=idx + 1,
             event_time=start + timedelta(seconds=idx * 15),
-            source_ip=f"198.51.100.{101 + idx}",
+            source_ip=ips[idx],
             outcome="Failure",
             user_name=user,
             account_id=account_id,
@@ -550,9 +581,10 @@ def _brute_force_hidden_users(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid, stage
-    source_ip = ip_a or _bf_ip(run_id, 2)
+    source_ip = ip_a or _bf_ip(run_id, 2, ip_slot=ip_slot)
     start = base_time - timedelta(seconds=135)
     return [
         build_console_login(
@@ -581,9 +613,10 @@ def _brute_force_shared_ip(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid, stage
-    source_ip = ip_a or _bf_ip(run_id, 3)
+    source_ip = ip_a or _bf_ip(run_id, 3, ip_slot=ip_slot)
     tag = _run_tag(run_id)
     start = base_time - timedelta(seconds=135)
     return [
@@ -613,9 +646,10 @@ def _brute_force_quiet(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid, stage
-    source_ip = ip_a or _bf_ip(run_id, 4)
+    source_ip = ip_a or _bf_ip(run_id, 4, ip_slot=ip_slot)
     user = f"synth-bf-quiet-{_run_tag(run_id)}"
     start = base_time - timedelta(seconds=120)
     return [
@@ -645,6 +679,7 @@ def _all_scenarios(
     region: str,
     run_id: str,
     stage: str,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
     if any(val is not None for val in (ip_a, ip_b, ip_mid)):
         raise ValueError(
@@ -667,6 +702,7 @@ def _all_scenarios(
                 region=region,
                 run_id=run_id,
                 stage=stage,
+                ip_slot=ip_slot,
             )
         )
     records.sort(key=lambda r: (r["eventTime"], r["eventID"]))
@@ -779,6 +815,7 @@ def generate_scenario(
     account_id: str = DEFAULT_ACCOUNT_ID,
     region: str = DEFAULT_REGION,
     run_id: str | None = None,
+    ip_slot: int | None = None,
 ) -> list[dict[str, Any]]:
     """Generate CloudTrail ConsoleLogin records for a named replay scenario."""
     if scenario not in SCENARIOS:
@@ -793,6 +830,10 @@ def generate_scenario(
         raise ValueError(
             "stage '1' and '2' require explicit --base-time so stages share one event epoch"
         )
+    if stage in {"1", "2"} and not run_id:
+        raise ValueError(
+            "stage '1' and '2' require explicit --run-id so stages share principals and IPs"
+        )
     if scenario == "all" and any(val is not None for val in (ip_a, ip_b, ip_mid)):
         raise ValueError(
             "IP overrides (--ip-a, --ip-b, --ip-mid) are not allowed with scenario='all'"
@@ -801,6 +842,7 @@ def generate_scenario(
     resolved_run_id = run_id or uuid.uuid4().hex[:12]
     if not RUN_ID_RE.fullmatch(resolved_run_id):
         raise ValueError(f"Invalid run_id: {resolved_run_id!r}")
+    _resolve_ip_slot(resolved_run_id, ip_slot)
     resolved_time = (
         parse_utc(base_time)
         if base_time is not None
@@ -818,4 +860,5 @@ def generate_scenario(
         region=region,
         run_id=resolved_run_id,
         stage=stage,
+        ip_slot=ip_slot,
     )

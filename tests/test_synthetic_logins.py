@@ -240,7 +240,23 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     assert not (ids1 & ids2)
     assert ids1 | ids2 == ids_all
 
-    # Delayed stage-2 CLI invocation with pinned base_time keeps midpoint between stage 1 endpoints
+    # Identical (run_id, base_time) preserves merge-dedup event_uid identity;
+    # reusing the same run_id at a different base_time yields completely disjoint event_uids.
+    rows_now = [cloudtrail_row(r)[0][1] for r in s_all]
+    rows_repeat = [
+        cloudtrail_row(r)[0][1]
+        for r in scenarios.generate_scenario("all", base_time=NOW, stage="all", run_id="r1")
+    ]
+    rows_later = [
+        cloudtrail_row(r)[0][1]
+        for r in scenarios.generate_scenario(
+            "all", base_time=NOW + timedelta(minutes=45), stage="all", run_id="r1"
+        )
+    ]
+    assert [r["event_uid"] for r in rows_now] == [r["event_uid"] for r in rows_repeat]
+    assert not ({r["event_uid"] for r in rows_now} & {r["event_uid"] for r in rows_later})
+
+    # Delayed stage-2 CLI invocation with pinned base_time & run_id stays between stage 1 endpoints
     li_1 = scenarios.generate_scenario(
         "impossible_travel_late_intermediate", base_time=NOW, stage="1", run_id="r1"
     )
@@ -262,9 +278,10 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     assert k1.endswith("-stage1.json.gz")
     assert k2.endswith("-stage2.json.gz")
 
-    # Distinct run_ids isolate named principals and default brute-force IP slots.
-    alpha = scenarios.generate_scenario("all", base_time=NOW, run_id="run-alpha")
-    beta = scenarios.generate_scenario("all", base_time=NOW, run_id="run-beta")
+    # Distinct run_ids isolate named principals; hashed slots are best-effort mod 20,
+    # while explicit ip_slot (0..19) guarantees disjoint brute-force IPs across all scenarios.
+    alpha = scenarios.generate_scenario("all", base_time=NOW, run_id="run-alpha", ip_slot=0)
+    beta = scenarios.generate_scenario("all", base_time=NOW, run_id="run-beta", ip_slot=1)
     alpha_named = {
         cloudtrail_row(r)[0][1]["principal_key"]
         for r in alpha
@@ -276,20 +293,75 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
         if cloudtrail_row(r)[0][1]["user_known"]
     }
     assert not (alpha_named & beta_named)
-    alpha_hidden_ip = scenarios.generate_scenario(
-        "brute_force_hidden_users", base_time=NOW, run_id="run-alpha"
-    )[0]["sourceIPAddress"]
-    beta_hidden_ip = scenarios.generate_scenario(
-        "brute_force_hidden_users", base_time=NOW, run_id="run-beta"
-    )[0]["sourceIPAddress"]
-    assert alpha_hidden_ip != beta_hidden_ip
+
+    # Demonstrate two distinct run_ids whose default hash collides on slot mod 20, and confirm
+    # explicit ip_slot resolves the collision across quiet single-IP and distributed user bursts.
+    seen_slots: dict[int, str] = {}
+    collide_a = collide_b = ""
+    for i in range(100):
+        cand = f"collide-{i}"
+        slot = scenarios._resolve_ip_slot(cand)
+        if slot in seen_slots:
+            collide_a, collide_b = seen_slots[slot], cand
+            break
+        seen_slots[slot] = cand
+    assert collide_a and collide_b
+    assert (
+        scenarios.generate_scenario("brute_force_quiet", base_time=NOW, run_id=collide_a)[0][
+            "sourceIPAddress"
+        ]
+        == scenarios.generate_scenario("brute_force_quiet", base_time=NOW, run_id=collide_b)[0][
+            "sourceIPAddress"
+        ]
+    )
+    recs_slot0 = scenarios.generate_scenario(
+        "brute_force_quiet", base_time=NOW, run_id=collide_a, ip_slot=0
+    ) + scenarios.generate_scenario(
+        "brute_force_user_burst", base_time=NOW, run_id=collide_a, ip_slot=0
+    )
+    recs_slot1 = scenarios.generate_scenario(
+        "brute_force_quiet", base_time=NOW, run_id=collide_b, ip_slot=1
+    ) + scenarios.generate_scenario(
+        "brute_force_user_burst", base_time=NOW, run_id=collide_b, ip_slot=1
+    )
+    assert not (
+        {r["sourceIPAddress"] for r in recs_slot0} & {r["sourceIPAddress"] for r in recs_slot1}
+    )
+
+    # 20 concurrent distributed brute_force_user_burst batches across ip_slot=0..19 stay IP-disjoint
+    # so no shared IP accumulates multiple failures toward the 10-failure IP threshold.
+    all_user_burst_ips: list[str] = []
+    for slot in range(scenarios.SLOT_COUNT):
+        burst = scenarios.generate_scenario(
+            "brute_force_user_burst", base_time=NOW, run_id=f"conc-{slot}", ip_slot=slot
+        )
+        all_user_burst_ips.extend(r["sourceIPAddress"] for r in burst)
+    assert len(all_user_burst_ips) == 200
+    assert len(set(all_user_burst_ips)) == 200
 
     with pytest.raises(ValueError, match="explicit --base-time"):
-        scenarios.generate_scenario("all", stage="1")
+        scenarios.generate_scenario("all", stage="1", run_id="r1")
+    with pytest.raises(ValueError, match="explicit --run-id"):
+        scenarios.generate_scenario("all", base_time=NOW, stage="1")
+    with pytest.raises(ValueError, match="explicit --run-id"):
+        scenarios.generate_scenario("impossible_travel_late_intermediate", base_time=NOW, stage="2")
+    with pytest.raises(ValueError, match="explicit --run-id"):
+        generator.generate_and_upload(
+            scenario="impossible_travel_late_intermediate",
+            base_time=NOW,
+            stage="2",
+            dry_run=True,
+        )
     with pytest.raises(ValueError, match="has no stage 2"):
-        scenarios.generate_scenario("brute_force_ip_burst", base_time=NOW, stage="2")
+        scenarios.generate_scenario("brute_force_ip_burst", base_time=NOW, stage="2", run_id="r1")
     with pytest.raises(ValueError, match="not allowed with scenario='all'"):
-        scenarios.generate_scenario("all", base_time=NOW, ip_a="192.0.2.99")
+        scenarios.generate_scenario("all", base_time=NOW, run_id="r1", ip_a="192.0.2.99")
+    with pytest.raises(ValueError, match="ip_slot must be"):
+        scenarios.generate_scenario("brute_force_ip_burst", base_time=NOW, run_id="r1", ip_slot=-1)
+    with pytest.raises(ValueError, match="ip_slot must be"):
+        scenarios.generate_scenario(
+            "brute_force_user_burst", base_time=NOW, run_id="r1", ip_slot=scenarios.SLOT_COUNT
+        )
 
     assert (
         cloudtrail_row(
@@ -515,3 +587,25 @@ def test_upload_with_seed_geo_uses_kms_and_valid_cloudtrail_key(capsys):
     assert generator.main(["--list"]) == 0
     listed = json.loads(capsys.readouterr().out)
     assert {item["name"] for item in listed} == set(SCENARIOS)
+
+    # CLI must also reject omitted --run-id on numbered stages and invalid --ip-slot values cleanly.
+    assert (
+        generator.main(
+            [
+                "--scenario",
+                "impossible_travel_late_intermediate",
+                "--stage",
+                "1",
+                "--base-time",
+                NOW.isoformat(),
+                "--dry-run",
+            ]
+        )
+        == 1
+    )
+    capsys.readouterr()
+    assert generator.main(["--ip-slot", "bad", "--dry-run"]) == 1
+    capsys.readouterr()
+    assert generator.main(["--ip-slot", "3", "--run-id", "cli03", "--dry-run"]) == 0
+    cli_out = json.loads(capsys.readouterr().out)
+    assert cli_out["ip_slot"] == 3

@@ -22,7 +22,7 @@ help:
 	@echo "make dim-principal ENV=<security-live|security-replay> [START=YYYY-MM-DD END=YYYY-MM-DD] [PROFILE=...]  build curated.dim_principal"
 	@echo "make geoip-refresh ENV=security-live [PROFILE=...]  invoke MaxMind GeoLite2 CSV refresh"
 	@echo "make geo-enrichment ENV=<security-live|security-replay> [INGEST_DATE=YYYY-MM-DD] [PROFILE=...]  build curated.geo_ranges and enrichment views"
-	@echo "make synthetic-logins [SCENARIO=all] [STAGE=all] [BASE_TIME=…] [DRY_RUN=1] [PROFILE=…]  upload synthetic ConsoleLogin events to security-replay"
+	@echo "make synthetic-logins [SCENARIO=all] [STAGE=all] [BASE_TIME=…] [RUN_ID=…] [IP_SLOT=0..19] [DRY_RUN=1] [PROFILE=…]  upload synthetic ConsoleLogin events to security-replay"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -160,6 +160,7 @@ synthetic-logins: export IP_A := $(IP_A)
 synthetic-logins: export IP_B := $(IP_B)
 synthetic-logins: export IP_MID := $(IP_MID)
 synthetic-logins: export RUN_ID := $(RUN_ID)
+synthetic-logins: export IP_SLOT := $(IP_SLOT)
 synthetic-logins: export PROFILE := $(PROFILE)
 synthetic-logins: export OUT := $(OUT)
 synthetic-logins: export SEED_GEO := $(SEED_GEO)

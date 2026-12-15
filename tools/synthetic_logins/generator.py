@@ -22,6 +22,7 @@ from tools.synthetic_logins.scenarios import (
     DEFAULT_REGION,
     RUN_ID_RE,
     SCENARIOS,
+    _resolve_ip_slot,
     generate_scenario,
 )
 
@@ -399,6 +400,7 @@ def generate_and_upload(
     account_id: str = DEFAULT_ACCOUNT_ID,
     region: str = DEFAULT_REGION,
     run_id: str | None = None,
+    ip_slot: int | None = None,
     now: datetime | None = None,
     dry_run: bool = False,
     out_path: Path | None = None,
@@ -409,7 +411,7 @@ def generate_and_upload(
     """Generate synthetic ConsoleLogin records and optionally upload them to security-replay."""
     if env != REPLAY_ENV:
         raise ValueError(f"synthetic_logins writes only to {REPLAY_ENV}; refusing env={env!r}")
-    effective_run_id = run_id or uuid.uuid4().hex[:12]
+    effective_run_id = run_id if stage in {"1", "2"} else (run_id or uuid.uuid4().hex[:12])
     upload_time = (now or datetime.now(UTC)).astimezone(UTC)
     records = generate_scenario(
         scenario,
@@ -421,10 +423,12 @@ def generate_and_upload(
         account_id=account_id,
         region=region,
         run_id=effective_run_id,
+        ip_slot=ip_slot,
     )
+    resolved_run_id = effective_run_id or ""
     key = build_object_key(
         scenario,
-        effective_run_id,
+        resolved_run_id,
         stage=stage,
         upload_time=upload_time,
         account_id=account_id,
@@ -435,7 +439,8 @@ def generate_and_upload(
         "env": REPLAY_ENV,
         "scenario": scenario,
         "stage": stage,
-        "run_id": effective_run_id,
+        "run_id": resolved_run_id,
+        "ip_slot": _resolve_ip_slot(resolved_run_id, ip_slot),
         "record_count": len(records),
         "min_event_time": min(event_times),
         "max_event_time": max(event_times),
@@ -498,6 +503,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ip-b", default=os.environ.get("IP_B") or None)
     parser.add_argument("--ip-mid", default=os.environ.get("IP_MID") or None)
     parser.add_argument("--run-id", default=os.environ.get("RUN_ID") or None)
+    parser.add_argument(
+        "--ip-slot",
+        default=os.environ.get("IP_SLOT") or None,
+        help="Explicit brute-force IP pool slot (0..19) for disjoint concurrent runs.",
+    )
     parser.add_argument("--profile", default=os.environ.get("PROFILE") or None)
     parser.add_argument("--region", default=os.environ.get("AWS_REGION") or DEFAULT_REGION)
     parser.add_argument("--out", default=os.environ.get("OUT") or None)
@@ -524,6 +534,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
+        ip_slot = int(args.ip_slot) if args.ip_slot is not None else None
         result = generate_and_upload(
             scenario=args.scenario,
             env=args.env,
@@ -534,6 +545,7 @@ def main(argv: list[str] | None = None) -> int:
             ip_mid=args.ip_mid,
             region=args.region,
             run_id=args.run_id,
+            ip_slot=ip_slot,
             dry_run=args.dry_run,
             out_path=Path(args.out) if args.out else None,
             seed_geo=args.seed_geo,
