@@ -890,14 +890,17 @@ Every landing row records `geo_version` (`city=<ver>;asn=<ver>`), `ingested_at`,
 `transform/models/geo_ranges.sql` builds `<prefix>_<env>_curated.geo_ranges`
 (Iceberg Parquet/ZSTD partitioned by `range_kind` in `{'city', 'asn'}` and
 clustered via `ORDER BY range_kind, ip_bucket_16, ip_start_int` for row-group
-pruning) from the latest complete `(ingest_date, refresh_run_id)` snapshot within
-the trailing 35-day `ingest_date` window (or a pinned `INGEST_DATE`) across all
-three landing tables. `make geo-enrichment` validates all invariants on a staging
-Iceberg build and verifies both `city` and `asn` partitions are non-empty before
-atomic Glue promotion, tracking `sec_lake:previous_location` on the promoted
-table metadata so the immediately prior snapshot stays intact for concurrent
-cycle queries and only the superseded two-generation-old prefix is deleted. Each
-CIDR block is replicated across every `/16` bucket
+pruning) preferring the latest complete `(ingest_date, refresh_run_id)` snapshot
+inside the trailing 35-day `ingest_date` window and falling back to the latest
+complete snapshot overall (unless `INGEST_DATE` is explicitly pinned) so a
+stalled weekly refresh never replaces `geo_ranges` with an empty table.
+`make geo-enrichment` validates all invariants on a staging Iceberg build and
+verifies both `city` and `asn` partitions are non-empty before atomic Glue
+promotion, tracking `sec_lake:previous_location` on the promoted table metadata
+so the immediately prior snapshot stays intact for concurrent cycle queries and
+only the superseded two-generation-old prefix is deleted. Until scheduled dbt
+orchestration is added in a follow-up ticket, run `make geo-enrichment` manually
+after weekly refreshes. Each CIDR block is replicated across every `/16` bucket
 (`ip_bucket_16` from `start_bucket_16` through `end_bucket_16`) it spans so rule
 queries can perform `/16` equality-pruned range joins:
 
@@ -932,4 +935,8 @@ partitions of `curated.geo_ranges` on `ip_bucket_16` equality and
 live `staged.*` tables, every newly arrived IPv4 event is enriched in the cycle
 it appears without rebuilding `geo_ranges`. Per decision D6, IPv6, null, or
 non-IP `src_ip` values are skipped cleanly with null `geo_country`, `geo_city`,
-`geo_lat`, `geo_lon`, `asn`, `asn_org`, and `geo_version`.
+`geo_lat`, `geo_lon`, `asn`, `asn_org`, and `geo_version`. Note: when Week 4
+location rules begin querying `v_authentication` / `v_api_activity` during
+cycles, grant `detect` read access (`glue:GetTable` on `${curated_database}`
+views and `geo_ranges`, plus `s3:GetObject`/`ListBucket` on
+`warehouse/${curated_database}/geo_ranges_data/*`) in `detect.json.tftpl`.

@@ -45,7 +45,6 @@ ALLOWED_DOWNLOAD_HOST_SUFFIXES = (
     "download.maxmind.com",
     ".maxmind.com",
     ".r2.cloudflarestorage.com",
-    ".amazonaws.com",
 )
 EDITION_URLS = {
     "GeoLite2-City-CSV": "https://download.maxmind.com/geoip/databases/GeoLite2-City-CSV/download?suffix=zip",

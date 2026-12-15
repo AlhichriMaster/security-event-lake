@@ -250,6 +250,7 @@ def test_download_edition_zip_validates_redirects_and_strips_auth(tmp_path):
         "http://download.maxmind.com/insecure.zip",
         "https://169.254.169.254/latest/meta-data/",
         "https://evil.example.com/payload.zip",
+        "https://untrusted-bucket.s3.amazonaws.com/payload.zip",
     ],
 )
 def test_download_edition_zip_blocks_unsafe_redirect_targets(tmp_path, bad_location):

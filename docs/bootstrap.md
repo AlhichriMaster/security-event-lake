@@ -252,4 +252,8 @@ make geoip-refresh ENV=security-live PROFILE=sec-security-admin
 make geo-enrichment ENV=security-live PROFILE=sec-security-admin
 ```
 
+Until the scheduled dbt build job (`docs/plan.md` 6.5) lands in a follow-up ticket, the Wednesday 04:00 UTC EventBridge schedule refreshes only the raw `geoip/*` landing tables; re-run `make geo-enrichment ENV=security-live PROFILE=sec-security-admin` after weekly refreshes to publish new `geo_version` releases to `curated.geo_ranges`.
+
+To seed `security-replay` deterministically with a pinned GeoLite2 release, copy an archived `geoip/{city_blocks_ipv4,city_locations_en,asn_blocks_ipv4}/ingest_date=YYYY-MM-DD/` prefix into the replay raw bucket before running `make geo-enrichment ENV=security-replay PROFILE=sec-security-admin`.
+
 Note: `make geo-enrichment` executes its `geo_ranges` CTAS in `sec-<env>-writer`, so run it outside a 5-minute cycle window (or expect `Guard` to skip overlapping cycles until completion and cancel writer queries running past `orphan_age_seconds = 360`).

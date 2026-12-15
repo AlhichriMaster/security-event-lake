@@ -16,10 +16,6 @@ WITH city_block_runs AS (
   FROM {{ source('landing', 'geoip_city_blocks_ipv4') }}
   {% if var('ingest_date', none) is not none %}
   WHERE ingest_date = '{{ var("ingest_date") }}'
-  {% elif var('built_at', none) is not none %}
-  WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
-  {% else %}
-  WHERE ingest_date >= date_format(CURRENT_DATE - INTERVAL '35' DAY, '%Y-%m-%d')
   {% endif %}
   GROUP BY ingest_date, refresh_run_id
 ),
@@ -31,10 +27,6 @@ city_location_runs AS (
   FROM {{ source('landing', 'geoip_city_locations_en') }}
   {% if var('ingest_date', none) is not none %}
   WHERE ingest_date = '{{ var("ingest_date") }}'
-  {% elif var('built_at', none) is not none %}
-  WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
-  {% else %}
-  WHERE ingest_date >= date_format(CURRENT_DATE - INTERVAL '35' DAY, '%Y-%m-%d')
   {% endif %}
   GROUP BY ingest_date, refresh_run_id
 ),
@@ -46,17 +38,14 @@ asn_block_runs AS (
   FROM {{ source('landing', 'geoip_asn_blocks_ipv4') }}
   {% if var('ingest_date', none) is not none %}
   WHERE ingest_date = '{{ var("ingest_date") }}'
-  {% elif var('built_at', none) is not none %}
-  WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
-  {% else %}
-  WHERE ingest_date >= date_format(CURRENT_DATE - INTERVAL '35' DAY, '%Y-%m-%d')
   {% endif %}
   GROUP BY ingest_date, refresh_run_id
 ),
-chosen_run AS (
+complete_runs AS (
   SELECT
     cb.ingest_date,
-    cb.refresh_run_id
+    cb.refresh_run_id,
+    cb.ingested_at
   FROM city_block_runs AS cb
   INNER JOIN city_location_runs AS cl
     ON cb.ingest_date = cl.ingest_date
@@ -64,8 +53,39 @@ chosen_run AS (
   INNER JOIN asn_block_runs AS ab
     ON cb.ingest_date = ab.ingest_date
     AND cb.refresh_run_id = ab.refresh_run_id
-  ORDER BY cb.ingest_date DESC, cb.ingested_at DESC, cb.refresh_run_id DESC
+),
+recent_chosen_run AS (
+  SELECT
+    ingest_date,
+    refresh_run_id
+  FROM complete_runs
+  {% if var('ingest_date', none) is not none %}
+  WHERE ingest_date = '{{ var("ingest_date") }}'
+  {% elif var('built_at', none) is not none %}
+  WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
+  {% else %}
+  WHERE ingest_date >= date_format(CURRENT_DATE - INTERVAL '35' DAY, '%Y-%m-%d')
+  {% endif %}
+  ORDER BY ingest_date DESC, ingested_at DESC, refresh_run_id DESC
   LIMIT 1
+),
+fallback_chosen_run AS (
+  SELECT
+    ingest_date,
+    refresh_run_id
+  FROM complete_runs
+  {% if var('ingest_date', none) is not none %}
+  WHERE 1 = 0
+  {% endif %}
+  ORDER BY ingest_date DESC, ingested_at DESC, refresh_run_id DESC
+  LIMIT 1
+),
+chosen_run AS (
+  SELECT ingest_date, refresh_run_id FROM recent_chosen_run
+  UNION ALL
+  SELECT ingest_date, refresh_run_id
+  FROM fallback_chosen_run
+  WHERE NOT EXISTS (SELECT 1 FROM recent_chosen_run)
 ),
 locations AS (
   SELECT

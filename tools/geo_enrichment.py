@@ -44,18 +44,27 @@ VALID_ENVS = frozenset({"security-live", "security-replay"})
 BUILT_AT_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
 CONFIG_BLOCK_RE = re.compile(r"^(?:\s|\{%[\s\S]*?%\}|\{\{[\s\S]*?\}\})+")
 IF_INGEST_DATE_RE = re.compile(
-    r"\{%-?\s*if\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s*-?%\}(.*?)\{%-?\s*endif\s*-?%\}",
+    r"\{%-?\s*if\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s*-?%\}"
+    r"((?:(?!\{%-?\s*(?:elif|else|endif)\b).)*?)"
+    r"\{%-?\s*endif\s*-?%\}",
     re.DOTALL,
 )
 IF_BUILT_AT_RE = re.compile(
-    r"\{%-?\s*if\s+var\('built_at',\s*none\)\s+is\s+not\s+none\s*-?%\}(.*?)"
-    r"\{%-?\s*else\s*-?%\}(.*?)\{%-?\s*endif\s*-?%\}",
+    r"\{%-?\s*if\s+var\('built_at',\s*none\)\s+is\s+not\s+none\s*-?%\}"
+    r"((?:(?!\{%-?\s*endif\b).)*?)"
+    r"\{%-?\s*else\s*-?%\}"
+    r"((?:(?!\{%-?\s*endif\b).)*?)"
+    r"\{%-?\s*endif\s*-?%\}",
     re.DOTALL,
 )
 IF_INGEST_OR_WINDOW_RE = re.compile(
-    r"\{%-?\s*if\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s*-?%\}(.*?)"
-    r"\{%-?\s*elif\s+var\('built_at',\s*none\)\s+is\s+not\s+none\s*-?%\}(.*?)"
-    r"\{%-?\s*else\s*-?%\}(.*?)\{%-?\s*endif\s*-?%\}",
+    r"\{%-?\s*if\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s*-?%\}"
+    r"((?:(?!\{%-?\s*endif\b).)*?)"
+    r"\{%-?\s*elif\s+var\('built_at',\s*none\)\s+is\s+not\s+none\s*-?%\}"
+    r"((?:(?!\{%-?\s*endif\b).)*?)"
+    r"\{%-?\s*else\s*-?%\}"
+    r"((?:(?!\{%-?\s*endif\b).)*?)"
+    r"\{%-?\s*endif\s*-?%\}",
     re.DOTALL,
 )
 
@@ -93,6 +102,7 @@ def render_geo_ranges_sql(
         )
     sql = sql.replace("'{{ invocation_id }}'", literal(run_id))
 
+    # Handle both single-if and if/elif/else blocks cleanly when rendering Jinja templates.
     def replace_ingest(match: re.Match[str]) -> str:
         if ingest_date is not None:
             return match.group(1)
@@ -415,18 +425,18 @@ def build_on_athena(
     staging_location = f"s3://{platform_bucket}/warehouse/{curated_db}/{target_table}_data/{run_id}"
     promoted = False
 
-    _run_athena(
-        athena,
-        query=(
-            f"CREATE TABLE {ident(curated_db)}.{ident(staging_table)} "
-            f"WITH (table_type='ICEBERG', location={literal(staging_location)}, "
-            f"is_external=false, format='PARQUET', write_compression='ZSTD', "
-            f"partitioning=ARRAY['range_kind']) AS {select_sql}"
-        ),
-        database=curated_db,
-        workgroup=workgroup,
-    )
     try:
+        _run_athena(
+            athena,
+            query=(
+                f"CREATE TABLE {ident(curated_db)}.{ident(staging_table)} "
+                f"WITH (table_type='ICEBERG', location={literal(staging_location)}, "
+                f"is_external=false, format='PARQUET', write_compression='ZSTD', "
+                f"partitioning=ARRAY['range_kind']) AS {select_sql}"
+            ),
+            database=curated_db,
+            workgroup=workgroup,
+        )
         inv_qid = _run_athena(
             athena,
             query=render_invariant_test_sql(curated_db=curated_db, table_name=staging_table),

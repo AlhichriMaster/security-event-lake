@@ -512,7 +512,7 @@ def test_build_on_athena_promotes_geo_ranges_updates_views_and_cleans_old_genera
     )
 
 
-def test_geo_ranges_window_excludes_stale_partitions_over_35_days():
+def test_geo_ranges_window_falls_back_when_no_recent_run_and_rejects_missing_pinned_date():
     con = duckdb.connect(":memory:")
     geo_enrichment.load_geoip_to_duckdb(
         con,
@@ -548,13 +548,51 @@ def test_geo_ranges_window_excludes_stale_partitions_over_35_days():
             ],
         },
     )
-    with pytest.raises(AssertionError, match="missing_city_ranges"):
-        geo_enrichment.build_geo_ranges_on_duckdb(con, built_at="2026-12-16 05:00:00")
-    # Pinning ingest_date explicitly allows querying historical snapshot dates directly.
-    rows = geo_enrichment.build_geo_ranges_on_duckdb(
-        con, ingest_date="2026-10-01", built_at="2026-12-16 05:00:00"
-    )
+    # Unpinned build falls back to the newest complete snapshot even when >35 days old.
+    rows = geo_enrichment.build_geo_ranges_on_duckdb(con, built_at="2026-12-16 05:00:00")
     assert len(rows) == 2
+    assert {r["_source_ingest_date"] for r in rows} == {"2026-10-01"}
+
+    # Explicitly pinning a date without a complete snapshot aborts without overwriting geo_ranges.
+    with pytest.raises(AssertionError, match="missing_city_ranges"):
+        geo_enrichment.build_geo_ranges_on_duckdb(
+            con, ingest_date="2026-12-14", built_at="2026-12-16 05:00:00"
+        )
+    assert con.execute("SELECT COUNT(*) FROM sec_live_curated.geo_ranges").fetchone()[0] == 2
+
+
+def test_build_on_athena_cleans_staging_even_when_ctas_raises():
+    athena = MagicMock()
+    glue = MagicMock()
+    s3 = MagicMock()
+    s3.get_paginator.return_value.paginate.return_value = [
+        {"Contents": [{"Key": "warehouse/sec_replay_curated/geo_ranges_data/abc/part.parquet"}]}
+    ]
+    athena.start_query_execution.return_value = {"QueryExecutionId": "q-1"}
+    athena.get_query_execution.return_value = {
+        "QueryExecution": {"Status": {"State": "CANCELLED", "StateChangeReason": "Guard timeout"}}
+    }
+
+    class _Proc:
+        stdout = __import__("json").dumps(
+            {
+                "landing_database_name": {"value": "sec_replay_landing"},
+                "staged_database_name": {"value": "sec_replay_staged"},
+                "platform": {
+                    "value": {"writer_workgroup": "sec-replay-writer", "platform_bucket": "plat"}
+                },
+            }
+        )
+
+    with pytest.raises(RuntimeError, match="Guard timeout"):
+        geo_enrichment.build_on_athena(
+            "security-replay",
+            run=lambda *_a, **_kw: _Proc(),
+            clients={"athena": athena, "glue": glue, "s3": s3},
+        )
+    glue.create_table.assert_not_called()
+    glue.delete_table.assert_called_once()
+    s3.delete_objects.assert_called_once()
 
 
 def test_build_on_athena_aborts_on_invariant_failure_and_cleans_staging():
