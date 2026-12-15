@@ -9,10 +9,11 @@ from pathlib import Path
 
 import boto3
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from moto import mock_aws
 
 from ingestion.iam_snapshot import handler
+from tools import iam_snapshot as iam_snapshot_cli
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_COLS = [
@@ -440,3 +441,64 @@ def test_permissions_boundary_extracted_for_users_and_roles():
         by_key["arn:aws:iam::111111111111:role/r1"]["permissions_boundary_arn"]
         == "arn:aws:iam::111111111111:policy/RBound"
     )
+
+
+def test_botocore_error_in_ops_alert_does_not_mask_original_failure(monkeypatch):
+    class _BrokenSns:
+        def publish(self, **_kwargs):
+            raise BotoCoreError()
+
+    with mock_aws():
+        bucket, key_arn, topic_arn = _create_bucket_and_topic()
+        monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+        monkeypatch.setenv("RAW_BUCKET", bucket)
+        monkeypatch.setenv("KMS_KEY_ARN", key_arn)
+        monkeypatch.setenv("OPS_TOPIC_ARN", topic_arn)
+        monkeypatch.setenv(
+            "TARGET_ACCOUNTS_JSON",
+            json.dumps([{"account_id": "999999999999", "role_arn": None}]),
+        )
+        # Original ValueError must still propagate even if SNS raises BotoCoreError.
+        with pytest.raises(ValueError, match="does not match target 999999999999"):
+            handler.lambda_handler(
+                {},
+                _Context("alert-botocore-fail"),
+                clients={
+                    "s3": boto3.client("s3", region_name="us-east-1"),
+                    "sts": boto3.client("sts", region_name="us-east-1"),
+                    "iam": boto3.client("iam", region_name="us-east-1"),
+                    "sns": _BrokenSns(),
+                },
+            )
+
+
+def test_iam_snapshot_cli_forwards_profile_and_region():
+    seen_commands = []
+
+    class _ProcResult:
+        def __init__(self, stdout: str) -> None:
+            self.stdout = stdout
+
+    def _fake_run(cmd, **_kwargs):
+        seen_commands.append(cmd)
+        if cmd[0] == "terraform":
+            return _ProcResult("sec-live-iam-snapshot\n")
+        Path(cmd[-1]).write_text('{"total_principals": 5}')
+        return _ProcResult('{"StatusCode": 200}')
+
+    rc = iam_snapshot_cli.invoke(
+        "security-live", profile="sec-security-admin", region="us-east-1", run=_fake_run
+    )
+    assert rc == 0
+    assert seen_commands[0][:3] == [
+        "terraform",
+        f"-chdir={ROOT / 'infra/envs/security-live'}",
+        "output",
+    ]
+    invoke_cmd = seen_commands[1]
+    assert "--region" in invoke_cmd and invoke_cmd[invoke_cmd.index("--region") + 1] == "us-east-1"
+    assert "--profile" in invoke_cmd
+    assert invoke_cmd[invoke_cmd.index("--profile") + 1] == "sec-security-admin"
+
+    with pytest.raises(ValueError, match="ENV=security-live"):
+        iam_snapshot_cli.invoke("security-replay", run=_fake_run)

@@ -226,6 +226,8 @@ aws guardduty describe-publishing-destination --detector-id "$(terraform -chdir=
 4. Trigger a baseline snapshot and build `dim_principal`:
 
 ```bash
-make iam-snapshot ENV=security-live
+make iam-snapshot ENV=security-live PROFILE=sec-security-admin
 make dim-principal ENV=security-live PROFILE=sec-security-admin
 ```
+
+Note: passing `START=YYYY-MM-DD` to `make dim-principal` builds a diagnostic window table (`dim_principal__window_<start>_<end>`) without modifying canonical `dim_principal`; canonical builds read full snapshot history (with optional `END=YYYY-MM-DD`).

@@ -185,6 +185,8 @@ def test_replay_and_live_expose_cycle_and_alert_outputs():
         "cycle_state_machine_arn",
         "merge_read_settle_seconds",
         "iam_inventory_table_name",
+        "iam_snapshot_function_name",
+        "iam_snapshot_role_arn",
     }
     exported = set(re.findall(r'^output "([^"]+)"', REPLAY_OUTPUTS, re.MULTILINE))
     assert required_replay_outputs <= exported

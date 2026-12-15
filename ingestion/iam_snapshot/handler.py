@@ -14,7 +14,7 @@ from typing import Any
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 LOG = logging.getLogger(__name__)
 LOG.setLevel(logging.INFO)
@@ -349,7 +349,7 @@ def _publish_ops_alert(
                 sort_keys=True,
             ),
         )
-    except ClientError:
+    except (ClientError, BotoCoreError):
         LOG.warning("iam_snapshot ops alert publish failed run_id=%s", run_id)
 
 

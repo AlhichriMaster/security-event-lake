@@ -381,11 +381,14 @@ def test_full_backfill_reproducibility_and_bounded_dates():
         ),
     ]
 
+    daily_builds: list[list[dict]] = []
     con_incremental = duckdb.connect()
     for partial in ([*s1], [*s1, *s2], [*s1, *s2, *s3]):
         dim_principal.load_snapshots_to_duckdb(con_incremental, partial)
-        inc_rows = dim_principal.build_on_duckdb(
-            con_incremental, built_at="2026-12-17 01:00:00", run_id="backfill"
+        daily_builds.append(
+            dim_principal.build_on_duckdb(
+                con_incremental, built_at="2026-12-17 01:00:00", run_id="backfill"
+            )
         )
 
     con_backfill = duckdb.connect()
@@ -394,18 +397,34 @@ def test_full_backfill_reproducibility_and_bounded_dates():
         con_backfill, built_at="2026-12-17 01:00:00", run_id="backfill"
     )
 
-    inc_sorted = sorted(
-        inc_rows, key=lambda r: (r["account_id"], r["principal_key"], r["valid_from"])
-    )
-    bf_sorted = sorted(
-        backfill_rows, key=lambda r: (r["account_id"], r["principal_key"], r["valid_from"])
-    )
-    assert inc_sorted == bf_sorted
+    def _row_key(row: dict) -> tuple:
+        return (row["account_id"], row["principal_key"], row["valid_from"])
 
-    # Bounded window start/end stops exactly at 2026-12-16!
+    def _business_attrs(row: dict) -> dict:
+        return {
+            key: value
+            for key, value in row.items()
+            if key not in {"_run_id", "_built_at", "_source_end_date"}
+        }
+
+    backfill_by_key = {_row_key(row): row for row in backfill_rows}
+
+    # Every closed interval produced on day N stays identical in day N+1 and full backfill.
+    for day_idx, day_rows in enumerate(daily_builds[:-1]):
+        next_by_key = {_row_key(row): row for row in daily_builds[day_idx + 1]}
+        closed_rows = [row for row in day_rows if row["valid_to"] is not None]
+        assert closed_rows
+        for closed in closed_rows:
+            assert _business_attrs(next_by_key[_row_key(closed)]) == _business_attrs(closed)
+            assert _business_attrs(backfill_by_key[_row_key(closed)]) == _business_attrs(closed)
+
+    day3_sorted = sorted(daily_builds[-1], key=_row_key)
+    bf_sorted = sorted(backfill_rows, key=_row_key)
+    assert day3_sorted == bf_sorted
+
+    # Bounded START window builds into a separate window table without touching dim_principal.
     bounded_rows = dim_principal.build_on_duckdb(
         con_backfill,
-        curated_schema="sec_bounded_curated",
         start="2026-12-15",
         end="2026-12-16",
         built_at="2026-12-16 01:00:00",
@@ -413,6 +432,21 @@ def test_full_backfill_reproducibility_and_bounded_dates():
     )
     assert all(r["_source_end_date"] == "2026-12-16" for r in bounded_rows)
     assert not any(r["is_deleted"] for r in bounded_rows)
+    canonical_count = con_backfill.execute(
+        "SELECT count(*) FROM sec_live_curated.dim_principal"
+    ).fetchone()[0]
+    window_count = con_backfill.execute(
+        "SELECT count(*) FROM sec_live_curated.dim_principal__window_20261215_20261216"
+    ).fetchone()[0]
+    assert canonical_count == len(backfill_rows)
+    assert window_count == len(bounded_rows)
+    with pytest.raises(ValueError, match="must not overwrite canonical dim_principal"):
+        dim_principal.build_on_duckdb(
+            con_backfill,
+            target_table="dim_principal",
+            start="2026-12-15",
+            end="2026-12-16",
+        )
 
     # Point-in-time event lookup works cleanly over [valid_from, valid_to).
     resolved = con_backfill.execute(
@@ -517,8 +551,15 @@ def test_zero_principal_snapshot_marks_prior_principal_deleted():
 def test_dbt_yaml_and_date_validation_contracts():
     dbt_project = yaml.safe_load((ROOT / "transform/dbt_project.yml").read_text())
     assert dbt_project["models"]["security_event_lake"]["+table_type"] == "iceberg"
+    assert dbt_project["macro-paths"] == ["macros"]
+    assert dbt_project["vars"]["landing_database"] is None
+    assert (ROOT / "transform/macros/generate_schema_name.sql").is_file()
+    model_sql = (ROOT / "transform/models/dim_principal.sql").read_text()
+    assert "schema=" not in model_sql
 
     sources = yaml.safe_load((ROOT / "transform/models/sources.yml").read_text())
+    assert "sec_replay_landing" in sources["sources"][0]["schema"]
+    assert "CI_LANDING_DB" in sources["sources"][0]["schema"]
     source_cols = [c["name"] for c in sources["sources"][0]["tables"][0]["columns"]]
     assert source_cols == [*SCHEMA_COLS, "ingest_date"]
 
@@ -539,3 +580,133 @@ def test_dbt_yaml_and_date_validation_contracts():
         dim_principal.render_model_sql(start="bad-date")
     rendered = dim_principal.render_model_sql()
     assert not re.search(r"\{\{|\{%", rendered)
+    for ts_col in ("created_at", "valid_from", "valid_to", "_built_at"):
+        assert f"AS timestamp(6)) AS {ts_col}" in rendered
+
+
+def test_build_on_athena_atomic_publish_and_failure_cleanup():
+    tf_outputs = json.dumps(
+        {
+            "landing_database_name": {"value": "sec_live_landing"},
+            "staged_database_name": {"value": "sec_live_staged"},
+            "platform": {
+                "value": {
+                    "writer_workgroup": "sec-live-writer",
+                    "platform_bucket": "sec-live-platform",
+                }
+            },
+        }
+    )
+
+    class _FakeProc:
+        stdout = tf_outputs
+
+    def _run_tf(_cmd, **_kwargs):
+        return _FakeProc()
+
+    class _StubAthena:
+        def __init__(self, fail_invariants: bool = False) -> None:
+            self.queries: list[str] = []
+            self.fail_invariants = fail_invariants
+            self._counter = 0
+
+        def start_query_execution(self, **kwargs):
+            self._counter += 1
+            self.queries.append(kwargs["QueryString"])
+            return {"QueryExecutionId": f"q-{self._counter}"}
+
+        def get_query_execution(self, **_kwargs):
+            return {"QueryExecution": {"Status": {"State": "SUCCEEDED"}}}
+
+        def get_query_results(self, **_kwargs):
+            last_sql = self.queries[-1]
+            if "assert_dim_principal" in last_sql or "row_violations" in last_sql:
+                if self.fail_invariants:
+                    return {
+                        "ResultSet": {"Rows": [{"Data": []}, {"Data": [{"VarCharValue": "bad"}]}]}
+                    }
+                return {"ResultSet": {"Rows": [{"Data": []}]}}
+            return {"ResultSet": {"Rows": [{"Data": []}, {"Data": [{"VarCharValue": "42"}]}]}}
+
+    class _StubGlue:
+        class exceptions:
+            class EntityNotFoundException(Exception):
+                pass
+
+        def __init__(self, exists: bool = True) -> None:
+            self.exists = exists
+            self.created: list[dict] = []
+            self.updated: list[dict] = []
+            self.deleted: list[str] = []
+
+        def get_table(self, **_kwargs):
+            name = _kwargs["Name"]
+            if name == "dim_principal" and not self.exists:
+                raise self.exceptions.EntityNotFoundException()
+            return {
+                "Table": {
+                    "Name": name,
+                    "TableType": "EXTERNAL_TABLE",
+                    "StorageDescriptor": {"Location": f"s3://sec-live-platform/{name}"},
+                    "PartitionKeys": [],
+                    "Parameters": {
+                        "table_type": "ICEBERG",
+                        "metadata_location": f"s3://meta/{name}",
+                    },
+                }
+            }
+
+        def create_table(self, **kwargs):
+            self.created.append(kwargs["TableInput"])
+
+        def update_table(self, **kwargs):
+            self.updated.append(kwargs["TableInput"])
+
+        def delete_table(self, **kwargs):
+            self.deleted.append(kwargs["Name"])
+
+    class _Paginator:
+        def paginate(self, **_kwargs):
+            return [{"Contents": [{"Key": "warehouse/sec_live_curated/staged/file.parquet"}]}]
+
+    class _StubS3:
+        def __init__(self) -> None:
+            self.deleted_batches: list = []
+
+        def get_paginator(self, _op):
+            return _Paginator()
+
+        def delete_objects(self, **kwargs):
+            self.deleted_batches.append(kwargs["Delete"]["Objects"])
+
+    # Existing canonical table updates atomically via glue.update_table without deleting S3.
+    glue_ok = _StubGlue(exists=True)
+    s3_ok = _StubS3()
+    athena_ok = _StubAthena()
+    res = dim_principal.build_on_athena(
+        "security-live",
+        run=_run_tf,
+        clients={"athena": athena_ok, "glue": glue_ok, "s3": s3_ok},
+    )
+    assert res["table"] == "dim_principal"
+    assert res["rows"] == 42
+    assert len(glue_ok.updated) == 1
+    assert glue_ok.updated[0]["Parameters"]["metadata_location"].startswith(
+        "s3://meta/dim_principal__build_"
+    )
+    assert len(glue_ok.deleted) == 1 and glue_ok.deleted[0].startswith("dim_principal__build_")
+    assert s3_ok.deleted_batches == []
+    assert not any(q.startswith("DELETE FROM") for q in athena_ok.queries)
+
+    # Invariant failure leaves dim_principal untouched and cleans up unpromoted staging prefix.
+    glue_fail = _StubGlue(exists=True)
+    s3_fail = _StubS3()
+    with pytest.raises(RuntimeError, match="SCD2 invariant check"):
+        dim_principal.build_on_athena(
+            "security-live",
+            run=_run_tf,
+            clients={"athena": _StubAthena(fail_invariants=True), "glue": glue_fail, "s3": s3_fail},
+        )
+    assert glue_fail.updated == []
+    assert len(glue_fail.deleted) == 1
+    assert len(s3_fail.deleted_batches) == 1

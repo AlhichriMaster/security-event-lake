@@ -825,10 +825,16 @@ Shared column definitions live in `ingestion/iam_snapshot/schema.json`.
 
 ### `curated.dim_principal` (dbt SCD2 dimension)
 
-`transform/models/dim_principal.sql` rebuilds `<prefix>_<env>_curated.dim_principal`
-from all archived snapshots in `landing.iam_inventory` (optionally bounded by
-`--vars '{start: YYYY-MM-DD, end: YYYY-MM-DD}'`). Backfills produce identical
-SCD2 intervals and state flags:
+`transform/models/dim_principal.sql` builds `<prefix>_<env>_curated.dim_principal`
+from all archived snapshots in `landing.iam_inventory` (routing `landing` by
+dbt target `live`/`replay`/`ci` via `transform/models/sources.yml`, and keeping
+exact database names via `transform/macros/generate_schema_name.sql`). All
+timestamp outputs (`created_at`, `valid_from`, `valid_to`, `_built_at`) are
+explicitly cast to `timestamp(6)`, matching every Iceberg table in the lake.
+`make dim-principal` validates invariants on a staging Iceberg build first and
+publishes atomically via Glue `UpdateTable` (or writes bounded `START=` builds
+to `dim_principal__window_<start>_<end>` so partial windows never overwrite
+canonical history). Backfills reproduce identical SCD2 intervals and state flags:
 
 - **Pre-first-snapshot intervals:** Principals observed at the account's first
   snapshot whose `created_at` is null or earlier than `first_snapshot_at` get an

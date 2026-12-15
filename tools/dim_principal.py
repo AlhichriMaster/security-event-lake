@@ -65,6 +65,15 @@ def validate_date(value: str, label: str = "date") -> str:
     return value
 
 
+def canonical_or_window_table(start: str | None, end: str | None) -> str:
+    """Protect canonical dim_principal from partial lower-bound START windows."""
+    if start is None:
+        return "dim_principal"
+    start_tag = start.replace("-", "")
+    end_tag = end.replace("-", "") if end is not None else "latest"
+    return f"dim_principal__window_{start_tag}_{end_tag}"
+
+
 def _render_conditional_block(pattern: re.Pattern[str], sql: str, body_index: int | None) -> str:
     def replace(match: re.Match[str]) -> str:
         if body_index is None:
@@ -223,6 +232,7 @@ def build_on_duckdb(
     *,
     landing_schema: str = "sec_live_landing",
     curated_schema: str = "sec_live_curated",
+    target_table: str | None = None,
     start: str | None = None,
     end: str | None = None,
     built_at: str | None = None,
@@ -231,6 +241,12 @@ def build_on_duckdb(
 ) -> list[dict[str, Any]]:
     """Execute dim_principal.sql in DuckDB and return materialized rows as dicts."""
     _validate_identifier(curated_schema, "curated_schema")
+    resolved_table = _validate_identifier(
+        target_table or canonical_or_window_table(start, end),
+        "target_table",
+    )
+    if start is not None and resolved_table == "dim_principal":
+        raise ValueError("Bounded START builds must not overwrite canonical dim_principal")
     select_sql = render_model_sql(
         landing_db=landing_schema,
         start=start,
@@ -241,15 +257,17 @@ def build_on_duckdb(
     duck_select = transpile_to_duckdb(select_sql)
     connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{curated_schema}"')
     connection.execute(
-        f'CREATE OR REPLACE TABLE "{curated_schema}"."dim_principal" AS {duck_select}'
+        f'CREATE OR REPLACE TABLE "{curated_schema}"."{resolved_table}" AS {duck_select}'
     )
 
     if verify_invariants:
-        violations = check_invariants_on_duckdb(connection, curated_schema=curated_schema)
+        violations = check_invariants_on_duckdb(
+            connection, curated_schema=curated_schema, table_name=resolved_table
+        )
         if violations:
             raise AssertionError(f"dim_principal SCD2 invariants failed: {violations}")
 
-    cursor = connection.execute(f'SELECT * FROM "{curated_schema}"."dim_principal"')
+    cursor = connection.execute(f'SELECT * FROM "{curated_schema}"."{resolved_table}"')
     cols = [desc[0] for desc in cursor.description]
     return [dict(zip(cols, row, strict=True)) for row in cursor.fetchall()]
 
@@ -271,15 +289,37 @@ def _run_athena(athena: Any, *, query: str, database: str, workgroup: str) -> st
         time.sleep(0.5)
 
 
+def _build_glue_table_input(
+    target_table: str,
+    staging_meta: dict[str, Any],
+    existing_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Assemble Glue TableInput pointing atomically to the validated Iceberg snapshot."""
+    base = existing_meta or staging_meta
+    table_input: dict[str, Any] = {
+        "Name": target_table,
+        "StorageDescriptor": staging_meta["StorageDescriptor"],
+        "PartitionKeys": staging_meta.get("PartitionKeys", []),
+        "TableType": base.get("TableType", "EXTERNAL_TABLE"),
+        "Parameters": dict(staging_meta.get("Parameters", {})),
+    }
+    for optional_key in ("Description", "Owner", "Retention"):
+        if optional_key in base and base[optional_key] is not None:
+            table_input[optional_key] = base[optional_key]
+    return table_input
+
+
 def build_on_athena(
     env: str,
     *,
     start: str | None = None,
     end: str | None = None,
+    target_table: str | None = None,
     profile: str | None = None,
     run: Any = subprocess.run,
+    clients: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build curated.dim_principal on real Athena after validating SCD2 invariants."""
+    """Build curated dim_principal (or a bounded window table) atomically on real Athena."""
     if env not in VALID_ENVS:
         raise ValueError("set ENV=security-live or ENV=security-replay")
     if start is not None:
@@ -288,6 +328,13 @@ def build_on_athena(
         validate_date(end, "end")
     if start is not None and end is not None and start > end:
         raise ValueError("start must not be after end")
+
+    resolved_table = _validate_identifier(
+        target_table or canonical_or_window_table(start, end),
+        "target_table",
+    )
+    if start is not None and resolved_table == "dim_principal":
+        raise ValueError("Bounded START builds must not overwrite canonical dim_principal")
 
     outputs = json.loads(
         run(  # noqa: S603 -- fixed executable; env validated above
@@ -304,15 +351,20 @@ def build_on_athena(
     workgroup = platform["writer_workgroup"]
     platform_bucket = platform["platform_bucket"]
 
-    session = boto3.Session(profile_name=profile) if profile else boto3.Session()
-    aws_cfg = Config(
-        retries={"max_attempts": 3, "mode": "adaptive"},
-        connect_timeout=5,
-        read_timeout=30,
-    )
-    athena = session.client("athena", region_name="us-east-1", config=aws_cfg)
-    glue = session.client("glue", region_name="us-east-1", config=aws_cfg)
-    s3 = session.client("s3", region_name="us-east-1", config=aws_cfg)
+    if clients is not None:
+        athena = clients["athena"]
+        glue = clients["glue"]
+        s3 = clients["s3"]
+    else:
+        session = boto3.Session(profile_name=profile) if profile else boto3.Session()
+        aws_cfg = Config(
+            retries={"max_attempts": 3, "mode": "adaptive"},
+            connect_timeout=5,
+            read_timeout=30,
+        )
+        athena = session.client("athena", region_name="us-east-1", config=aws_cfg)
+        glue = session.client("glue", region_name="us-east-1", config=aws_cfg)
+        s3 = session.client("s3", region_name="us-east-1", config=aws_cfg)
 
     run_id = uuid.uuid4().hex
     built_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
@@ -323,10 +375,12 @@ def build_on_athena(
         built_at=built_at,
         run_id=run_id,
     )
-    staging_table = f"dim_principal__build_{run_id[:12]}"
-    staging_prefix = f"warehouse/{curated_db}/{staging_table}/"
-    staging_location = f"s3://{platform_bucket}/warehouse/{curated_db}/{staging_table}"
-    target_location = f"s3://{platform_bucket}/warehouse/{curated_db}/dim_principal"
+    staging_table = f"{resolved_table}__build_{run_id[:12]}"
+    staging_prefix = f"warehouse/{curated_db}/{resolved_table}_data/{run_id}/"
+    staging_location = (
+        f"s3://{platform_bucket}/warehouse/{curated_db}/{resolved_table}_data/{run_id}"
+    )
+    promoted = False
 
     _run_athena(
         athena,
@@ -349,43 +403,22 @@ def build_on_athena(
         if len(rows) > 1:
             raise RuntimeError(f"SCD2 invariant check returned {len(rows) - 1} violation row(s)")
 
+        staging_meta = glue.get_table(DatabaseName=curated_db, Name=staging_table)["Table"]
         try:
-            glue.get_table(DatabaseName=curated_db, Name="dim_principal")
-            table_exists = True
+            existing_meta = glue.get_table(DatabaseName=curated_db, Name=resolved_table)["Table"]
         except glue.exceptions.EntityNotFoundException:
-            table_exists = False
+            existing_meta = None
 
-        if not table_exists:
-            _run_athena(
-                athena,
-                query=(
-                    f"CREATE TABLE {ident(curated_db)}.{ident('dim_principal')} "
-                    f"WITH (table_type='ICEBERG', location={literal(target_location)}, "
-                    f"is_external=false, format='PARQUET', write_compression='ZSTD') "
-                    f"AS SELECT * FROM {ident(curated_db)}.{ident(staging_table)}"
-                ),
-                database=curated_db,
-                workgroup=workgroup,
-            )
+        table_input = _build_glue_table_input(resolved_table, staging_meta, existing_meta)
+        if existing_meta is None:
+            glue.create_table(DatabaseName=curated_db, TableInput=table_input)
         else:
-            _run_athena(
-                athena,
-                query=f"DELETE FROM {ident(curated_db)}.{ident('dim_principal')}",
-                database=curated_db,
-                workgroup=workgroup,
-            )
-            _run_athena(
-                athena,
-                query=(
-                    f"INSERT INTO {ident(curated_db)}.{ident('dim_principal')} "
-                    f"SELECT * FROM {ident(curated_db)}.{ident(staging_table)}"
-                ),
-                database=curated_db,
-                workgroup=workgroup,
-            )
+            glue.update_table(DatabaseName=curated_db, TableInput=table_input)
+        promoted = True
+
         cnt_qid = _run_athena(
             athena,
-            query=f"SELECT count(*) FROM {ident(curated_db)}.{ident('dim_principal')}",
+            query=f"SELECT count(*) FROM {ident(curated_db)}.{ident(resolved_table)}",
             database=curated_db,
             workgroup=workgroup,
         )
@@ -395,21 +428,18 @@ def build_on_athena(
             ]
         )
     finally:
-        with contextlib.suppress(ClientError, RuntimeError):
-            _run_athena(
-                athena,
-                query=f"DROP TABLE IF EXISTS {ident(curated_db)}.{ident(staging_table)}",
-                database=curated_db,
-                workgroup=workgroup,
-            )
+        # Remove only the temporary Glue catalog alias; never DROP TABLE over promoted data.
         with contextlib.suppress(ClientError):
-            paginator = s3.get_paginator("list_objects_v2")
-            for page in paginator.paginate(Bucket=platform_bucket, Prefix=staging_prefix):
-                keys = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
-                if keys:
-                    s3.delete_objects(Bucket=platform_bucket, Delete={"Objects": keys})
+            glue.delete_table(DatabaseName=curated_db, Name=staging_table)
+        if not promoted:
+            with contextlib.suppress(ClientError):
+                paginator = s3.get_paginator("list_objects_v2")
+                for page in paginator.paginate(Bucket=platform_bucket, Prefix=staging_prefix):
+                    keys = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
+                    if keys:
+                        s3.delete_objects(Bucket=platform_bucket, Delete={"Objects": keys})
 
-    return {"curated_db": curated_db, "table": "dim_principal", "rows": count_val, "run_id": run_id}
+    return {"curated_db": curated_db, "table": resolved_table, "rows": count_val, "run_id": run_id}
 
 
 def main(argv: list[str] | None = None) -> int:

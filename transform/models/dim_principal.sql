@@ -3,8 +3,7 @@
     materialized='table',
     table_type='iceberg',
     format='parquet',
-    write_compression='zstd',
-    schema=var('curated_database', 'sec_live_curated')
+    write_compression='zstd'
   )
 }}
 
@@ -302,7 +301,7 @@ SELECT
   c.principal_type,
   c.principal_name,
   c.path,
-  c.created_at,
+  CAST(c.created_at AS timestamp(6)) AS created_at,
   c.has_console,
   c.mfa_enabled,
   c.access_key_ids,
@@ -310,16 +309,16 @@ SELECT
   c.policies,
   c.permissions_boundary_arn,
   c.groups,
-  c.valid_from,
-  c.valid_to,
+  CAST(c.valid_from AS timestamp(6)) AS valid_from,
+  CAST(c.valid_to AS timestamp(6)) AS valid_to,
   c.is_current,
   c.is_deleted,
   c.principal_state_known,
   '{{ invocation_id }}' AS _run_id,
   {% if var('built_at', none) is not none %}
-  TIMESTAMP '{{ var("built_at") }}' AS _built_at,
+  CAST(TIMESTAMP '{{ var("built_at") }}' AS timestamp(6)) AS _built_at,
   {% else %}
-  CAST(CURRENT_TIMESTAMP AS timestamp) AS _built_at,
+  CAST(CURRENT_TIMESTAMP AS timestamp(6)) AS _built_at,
   {% endif %}
   b._source_start_date,
   b._source_end_date

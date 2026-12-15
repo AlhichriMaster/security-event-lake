@@ -18,7 +18,7 @@ help:
 	@echo "make replay CAPTURE=… [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
 	@echo "make measure ENV=<security-live|security-replay> [HOURS=24] [PROFILE=...] [MARKDOWN=1]  measure Athena bytes, SFN transitions, and durations"
-	@echo "make iam-snapshot ENV=security-live  invoke cross-account IAM inventory snapshot"
+	@echo "make iam-snapshot ENV=security-live [PROFILE=...]  invoke cross-account IAM inventory snapshot"
 	@echo "make dim-principal ENV=<security-live|security-replay> [START=YYYY-MM-DD END=YYYY-MM-DD] [PROFILE=...]  build curated.dim_principal"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
@@ -126,6 +126,7 @@ measure:
 	@uv run --no-sync python -m tools.measure $(if $(MARKDOWN),--markdown,) $(ARGS)
 
 iam-snapshot: export ENV := $(ENV)
+iam-snapshot: export PROFILE := $(PROFILE)
 iam-snapshot:
 	@uv run --no-sync python -m tools.iam_snapshot
 

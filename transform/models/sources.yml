@@ -2,7 +2,20 @@ version: 2
 
 sources:
   - name: landing
-    schema: "{{ var('landing_database', 'sec_live_landing') }}"
+    schema: >-
+      {{
+        var('landing_database', none)
+        if var('landing_database', none) is not none
+        else (
+          'sec_live_landing'
+          if target.name == 'live'
+          else (
+            'sec_replay_landing'
+            if target.name == 'replay'
+            else env_var('CI_LANDING_DB', target.schema)
+          )
+        )
+      }}
     tables:
       - name: iam_inventory
         description: "Raw cross-account daily IAM inventory snapshots written by ingestion/iam_snapshot (#26)."
