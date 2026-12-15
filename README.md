@@ -2,21 +2,23 @@
 
 A detection pipeline that turns AWS CloudTrail and GuardDuty data into deduplicated, tested alerts within about 15 minutes. The data is normalised to OCSF, stored in Apache Iceberg on S3, and queried with Athena.
 
-> Work in progress. The full design is in [`docs/plan.md`](docs/plan.md); this README will follow the structure in plan section 1 once there are results to show.
+> Work in progress (Weeks 1–2 complete, live in `security-live` and `security-replay`). The full design is in [`docs/plan.md`](docs/plan.md); this README will expand to the full section 1 layout once Week 5 live measurements and docs are complete.
 
 ## Status
 
-- [x] Repo skeleton, CI (lint, tests, Terraform validate and tflint)
-- [x] Terraform state bootstrap (`infra/envs/bootstrap-state`)
-- [x] Management stack code: region deny on both member accounts, trail/GuardDuty protections on sandbox only, CloudTrail delegation, GitHub OIDC plan role (not deployed)
-- [x] GuardDuty delegation opt-in implemented; disabled by default until week 3 (D5)
-- [x] Raw bucket and organization trail: code done, not deployed
-- [x] Raw landing path S3 → EventBridge → SQS with DLQ and ops alarm: code done, not deployed
-- [x] Normaliser mappings, receipts/rejects, golden proofs and projected Glue catalog: code complete, not deployed ([data dictionary](docs/data-dictionary.md))
-- [x] Staging merge, blocking quality checks, state marker and offline proofs: code complete, not deployed; host live acceptance pending (`make merge ENV=security-live`)
-- [x] Sandbox stratus-runner role: code done, not deployed
-- [x] CI Terraform plan via per-account GitHub OIDC roles: code done; host deployment and PR acceptance pending
-- [ ] Week 1: accounts, management deployment, platform module, raw landing, spikes, fixture inventory
+- [x] **Week 1 — Foundations**: multi-account bootstrap, `management` stack (SCPs, CloudTrail delegation, GitHub OIDC roles), `platform` module (KMS, Athena workgroups, `run_log`, Budgets), raw bucket + organization trail + EventBridge -> SQS landing, Athena/Stratus spikes, and fixture inventory
+- [x] **Week 2 — One rule end to end**: normaliser receipts/rejects, staging `MERGE` + blocking checks, 5-minute Step Functions cycle with Guard + skip logic, `detect`/`reconcile` (`logging_tampering` rule on DuckDB + Athena), alert grouping/dedup + SNS email notifications, Iceberg `detections`/`alerts` projection, `security-replay` deployment + capture/replay harness, `moto` + DuckDB crash-and-recovery harness (`tests/test_crash_recovery.py`), and first live cost/duration measurements
+- [ ] **Week 3 — Authentication rules & enrichment**: GuardDuty delegation + export, IAM snapshot/`dim_principal`, GeoIP enrichment, `dbt`, Airflow DAG, and rules (`root_user_activity`, `console_bruteforce_burst`, `impossible_travel`)
+- [ ] **Week 4 — Baseline & correlation rules**: touched-day `obs_*` baselines with staleness gating, remaining rules, real-AWS recovery suite, and maintenance
+- [ ] **Week 5 — Measure & document**: 7-day live evaluation, Grafana dashboards, clean `security-replay` rebuild test, ADRs, and final gate documentation
+
+### Week 2 live snapshot (`security-live`, 24 h)
+
+Measured with `make measure ENV=security-live HOURS=24` (raw report in [`docs/measurements/week2-security-live-24h.json`](docs/measurements/week2-security-live-24h.json), full breakdown and comparison in [`docs/plan.md`](docs/plan.md#93-cost)):
+
+- **Active cycle latency**: p50 **38.0 s**, p95 **49.0 s**, max **60.0 s** across 287 active cycles (`merge` accounts for ~74% of cycle time; 0 failures).
+- **Athena writer (`sec-live-writer`)**: 5,317 statements/day (1.04 MiB/query mean; 51.94 GiB/day billed at the 10 MiB minimum) -> **$7.61/mo** projected (within the $3–9/mo estimate).
+- **Step Functions (`sec-live-cycle`)**: 288 executions/day at 12.08 mean transitions -> **$2.51/mo** with 4,000/mo free tier (**$2.61/mo** without, shared account-wide).
 
 ## Getting started
 
@@ -36,10 +38,10 @@ forward-only success markers. Guard fences old writer queries and exits successf
 when busy. Retries preserve Guard's admission decision and do not duplicate cycle
 audits. The 20-minute no-success alarm watches MarkSuccess's `CycleSucceeded` metric,
 so busy exits cannot hide a stalled cycle.
-Use `make cycle ENV=<security-live|security-replay>` for a manual run; the five-minute
+Use `make cycle ENV=<security-live|security-replay>` for a manual run and `make measure ENV=<security-live|security-replay> [HOURS=24]` to inspect `run_log` durations, Athena bytes scanned, and Step Functions transitions; the five-minute
 schedule is enabled only in `security-live`, `make capture` reads `security-live`
 raw CloudTrail logs (and `sandbox` outputs), and `make replay` writes only to
-`security-replay`. See the [cycle state and audit contract](docs/data-dictionary.md#cycle-state-and-audit-rows-17).
+`security-replay`. See the [cycle state and audit contract](docs/data-dictionary.md#cycle-state-and-audit-rows-17). The `moto` + DuckDB harness (`tests/test_crash_recovery.py`) verifies convergence and at-least-once notification bounds after kills at every cycle step.
 
 Detect and Reconcile run every rule over the last 24 hours on each full cycle
 and make the stored occurrences match: new ones are created, changed ones
@@ -65,9 +67,9 @@ an occurrence or alert is projected into the Iceberg tables `detections` and
 | `pipeline/` | the 5-minute cycle steps |
 | `detections/` | rule YAML, SQL and fixtures |
 | `transform/` | dbt models |
-| `tools/` | synthetic logins, capture and replay (replay environment only) |
+| `tools/` | host CLIs (`merge`, `cycle`, `alerts`, `project`, `measure`), `capture`, `replay`, fixture and Athena harnesses |
 | `orchestration/` | Step Functions definitions and the local Airflow DAG |
-| `docs/` | plan, bootstrap, ADRs, data sources, reviews |
+| `docs/` | plan, bootstrap, data dictionary, fixture inventory, measurements, ADRs, data sources, reviews |
 
 ## Test data
 
