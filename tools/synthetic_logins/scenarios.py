@@ -222,7 +222,7 @@ def _travel_quiet(
             scenario="impossible_travel_quiet",
             seq=2,
             event_time=base_time,
-            source_ip=ip_b or "198.51.100.21",
+            source_ip=ip_b or "203.0.113.20",
             outcome="Success",
             user_name="synth-travel-quiet",
             account_id=account_id,
@@ -662,7 +662,7 @@ SCENARIOS: dict[str, ScenarioSpec] = {
     "impossible_travel_quiet": ScenarioSpec(
         name="impossible_travel_quiet",
         rule="impossible_travel",
-        description="Two successful logins 60m apart within the same TEST-NET-2 subnet.",
+        description="Two logins 60m apart (NYC -> Toronto, 551 km at 551 km/h <= 900 km/h).",
         multi_stage=False,
         builder=_travel_quiet,
     ),

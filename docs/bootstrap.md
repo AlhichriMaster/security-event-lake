@@ -271,9 +271,17 @@ make synthetic-logins SCENARIO=all DRY_RUN=1
 make synthetic-logins SCENARIO=all SEED_GEO=1 PROFILE=sec-security-admin
 make geo-enrichment ENV=security-replay PROFILE=sec-security-admin
 
-# Paired multi-cycle replay (pin identical BASE_TIME so late Stage 2 events align with Stage 1):
-make synthetic-logins SCENARIO=all STAGE=1 BASE_TIME=2026-12-15T18:00:00Z SEED_GEO=1 PROFILE=sec-security-admin
-make synthetic-logins SCENARIO=all STAGE=2 BASE_TIME=2026-12-15T18:00:00Z PROFILE=sec-security-admin
+# Isolated multi-cycle replay (use a fresh RUN_ID and distinct pinned BASE_TIME so
+# earlier uploads do not mix into pairs; run cycle 1 after 120s settlement before stage 2):
+make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=1 BASE_TIME=2026-12-15T18:00:00Z RUN_ID=retract01 SEED_GEO=1 PROFILE=sec-security-admin
+# Wait for normaliser receipt + merge_read_settle_seconds (120s), then build geo & run cycle 1:
+make geo-enrichment ENV=security-replay PROFILE=sec-security-admin
+make cycle ENV=security-replay
+# Now upload Stage 2 with the exact same BASE_TIME and RUN_ID, wait 120s, and run cycle 2:
+make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=2 BASE_TIME=2026-12-15T18:00:00Z RUN_ID=retract01 PROFILE=sec-security-admin
+make cycle ENV=security-replay
 ```
+
+Note: `SEED_GEO=1` writes a complete synthetic GeoLite2 snapshot under today's `ingest_date` partition, which becomes the active `geo_ranges` source on replay until restored. To switch `sec_replay_curated.geo_ranges` back to an archived live GeoLite2 snapshot date afterward, run `make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD PROFILE=sec-security-admin`.
 
 `tools.synthetic_logins` refuses any environment other than `security-replay`, rejects non-replay S3 buckets, and requires explicit `BASE_TIME` whenever `STAGE=1` or `STAGE=2`.

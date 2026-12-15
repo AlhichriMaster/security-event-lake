@@ -951,7 +951,9 @@ for impossible-travel and brute-force burst scenarios from `docs/plan.md` 7.4
 and 8.2. Optional `SEED_GEO=1` seeds non-overlapping RFC 5737 geography (`New York`
 `198.51.100.0/24`, `Toronto` `203.0.113.0/24`, midpoint `Ithaca`
 `192.0.2.128/25`, `Newark` `192.0.2.0/25`) into `sec-replay-raw-*` (`geoip/*`)
-so impossible-travel firing (`>= 500 km`, `> 900 km/h`) and midpoint retraction
-(`< 500 km`) work deterministically in `security-replay`. Uploads target only
-`security-replay`, never `security-live`, and normalise cleanly into
+so impossible-travel firing (`>= 500 km`, `> 900 km/h`), speed-limit quietness
+(`>= 500 km`, `<= 900 km/h` over 60 min), and midpoint retraction (`< 500 km`)
+work deterministically in `security-replay` (restorable to any archived live
+GeoLite2 date via `make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD`).
+Uploads target only `security-replay`, never `security-live`, and normalise cleanly into
 `landing.authentication` with zero rejects.
