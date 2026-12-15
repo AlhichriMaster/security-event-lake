@@ -1,0 +1,686 @@
+"""Deterministic CloudTrail ConsoleLogin scenario builders for impossible travel & brute force."""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+DEFAULT_ACCOUNT_ID = "111111111111"
+DEFAULT_REGION = "us-east-1"
+HIDDEN_USER = "HIDDEN_DUE_TO_SECURITY_REASONS"
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+VALID_STAGES = frozenset({"1", "2", "all"})
+RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+ACCOUNT_RE = re.compile(r"^[0-9]{12}$")
+
+
+@dataclass(frozen=True)
+class ScenarioSpec:
+    name: str
+    rule: str
+    description: str
+    builder: Callable[..., list[dict[str, Any]]]
+
+
+def parse_utc(value: str | datetime) -> datetime:
+    """Parse an explicit-timezone ISO-8601 string or aware datetime in UTC."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            raise ValueError("datetime must be timezone-aware")
+        return value.astimezone(UTC).replace(microsecond=0)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Timestamp must be a non-empty ISO-8601 string")
+    parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError(f"Timestamp must include explicit timezone: {value!r}")
+    return parsed.astimezone(UTC).replace(microsecond=0)
+
+
+def _validate_ip(raw_ip: str) -> str:
+    return str(ipaddress.ip_address(raw_ip))
+
+
+def _principal_id(account_id: str, label: str) -> str:
+    digest = uuid.uuid5(uuid.NAMESPACE_URL, f"aida:{account_id}:{label}").hex.upper()
+    return f"AIDA{digest[:17]}"
+
+
+def build_console_login(
+    *,
+    scenario: str,
+    seq: int,
+    event_time: datetime,
+    source_ip: str,
+    outcome: str,
+    user_name: str = "synth-user",
+    account_id: str = DEFAULT_ACCOUNT_ID,
+    region: str = DEFAULT_REGION,
+    mfa_used: str = "Yes",
+    run_id: str = "synthetic",
+) -> dict[str, Any]:
+    """Construct one CloudTrail v1.09 ConsoleLogin event matching ingestion/normaliser."""
+    if outcome not in {"Success", "Failure"}:
+        raise ValueError(f"outcome must be 'Success' or 'Failure', got {outcome!r}")
+    if mfa_used not in {"Yes", "No"}:
+        raise ValueError(f"mfa_used must be 'Yes' or 'No', got {mfa_used!r}")
+    if not ACCOUNT_RE.fullmatch(account_id):
+        raise ValueError(f"Invalid 12-digit account_id: {account_id!r}")
+    if not user_name:
+        raise ValueError("user_name must be non-empty")
+
+    utc_time = parse_utc(event_time)
+    canon_ip = _validate_ip(source_ip)
+
+    if user_name == HIDDEN_USER:
+        identity: dict[str, Any] = {
+            "type": "IAMUser",
+            "accountId": account_id,
+            "userName": HIDDEN_USER,
+        }
+    else:
+        identity = {
+            "type": "IAMUser",
+            "principalId": _principal_id(account_id, user_name),
+            "arn": f"arn:aws:iam::{account_id}:user/{user_name}",
+            "accountId": account_id,
+            "userName": user_name,
+        }
+
+    event_id = str(
+        uuid.uuid5(uuid.NAMESPACE_URL, f"sec-replay:synthetic-login:{run_id}:{scenario}:{seq}")
+    )
+    record: dict[str, Any] = {
+        "eventVersion": "1.09",
+        "userIdentity": identity,
+        "eventTime": utc_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "eventSource": "signin.amazonaws.com",
+        "eventName": "ConsoleLogin",
+        "awsRegion": region,
+        "sourceIPAddress": canon_ip,
+        "userAgent": USER_AGENT,
+        "requestParameters": None,
+        "responseElements": {"ConsoleLogin": outcome},
+        "additionalEventData": {
+            "LoginTo": f"https://console.aws.amazon.com/console/home?region={region}",
+            "MobileVersion": "No",
+            "MFAUsed": mfa_used,
+        },
+        "eventID": event_id,
+        "readOnly": False,
+        "eventType": "AwsConsoleSignIn",
+        "managementEvent": True,
+        "recipientAccountId": account_id,
+        "eventCategory": "Management",
+    }
+    if outcome == "Failure":
+        record["errorMessage"] = "Failed authentication"
+    return record
+
+
+def _travel_fires(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del stage
+    first_ip = ip_a or "198.51.100.10"
+    second_ip = ip_b or "203.0.113.10"
+    user = "synth-travel-fires"
+    return [
+        build_console_login(
+            scenario="impossible_travel_fires",
+            seq=1,
+            event_time=base_time - timedelta(minutes=30),
+            source_ip=first_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+        build_console_login(
+            scenario="impossible_travel_fires",
+            seq=2,
+            event_time=base_time,
+            source_ip=second_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+    ]
+
+
+def _travel_quiet(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del stage
+    first_ip = ip_a or "198.51.100.20"
+    second_ip = ip_b or "198.51.100.21"
+    user = "synth-travel-quiet"
+    return [
+        build_console_login(
+            scenario="impossible_travel_quiet",
+            seq=1,
+            event_time=base_time - timedelta(minutes=60),
+            source_ip=first_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+        build_console_login(
+            scenario="impossible_travel_quiet",
+            seq=2,
+            event_time=base_time,
+            source_ip=second_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+    ]
+
+
+def _travel_equal_timestamps(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del stage
+    first_ip = ip_a or "198.51.100.30"
+    second_ip = ip_b or "203.0.113.30"
+    user = "synth-travel-equal"
+    return [
+        build_console_login(
+            scenario="impossible_travel_equal_timestamps",
+            seq=1,
+            event_time=base_time,
+            source_ip=first_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+        build_console_login(
+            scenario="impossible_travel_equal_timestamps",
+            seq=2,
+            event_time=base_time,
+            source_ip=second_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+    ]
+
+
+def _travel_late_intermediate(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    first_ip = ip_a or "198.51.100.40"
+    second_ip = ip_b or "203.0.113.40"
+    mid_ip = "192.0.2.40"
+    user = "synth-travel-retract"
+    stage_one = [
+        build_console_login(
+            scenario="impossible_travel_late_intermediate",
+            seq=1,
+            event_time=base_time - timedelta(minutes=30),
+            source_ip=first_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+        build_console_login(
+            scenario="impossible_travel_late_intermediate",
+            seq=2,
+            event_time=base_time,
+            source_ip=second_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+    ]
+    stage_two = [
+        build_console_login(
+            scenario="impossible_travel_late_intermediate",
+            seq=3,
+            event_time=base_time - timedelta(minutes=15),
+            source_ip=mid_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+    ]
+    if stage == "1":
+        return stage_one
+    if stage == "2":
+        return stage_two
+    return [*stage_one, *stage_two]
+
+
+def _travel_ipv6(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del stage
+    first_ip = ip_a or "2001:db8::10"
+    second_ip = ip_b or "203.0.113.50"
+    user = "synth-travel-ipv6"
+    return [
+        build_console_login(
+            scenario="impossible_travel_ipv6",
+            seq=1,
+            event_time=base_time - timedelta(minutes=15),
+            source_ip=first_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+        build_console_login(
+            scenario="impossible_travel_ipv6",
+            seq=2,
+            event_time=base_time,
+            source_ip=second_ip,
+            outcome="Success",
+            user_name=user,
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+    ]
+
+
+def _brute_force_ip_burst(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del ip_b, stage
+    source_ip = ip_a or "192.0.2.10"
+    start = base_time - timedelta(seconds=135)
+    return [
+        build_console_login(
+            scenario="brute_force_ip_burst",
+            seq=idx + 1,
+            event_time=start + timedelta(seconds=idx * 15),
+            source_ip=source_ip,
+            outcome="Failure",
+            user_name="synth-bf-ip",
+            account_id=account_id,
+            region=region,
+            mfa_used="No",
+            run_id=run_id,
+        )
+        for idx in range(10)
+    ]
+
+
+def _brute_force_ip_escalation(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del ip_b
+    source_ip = ip_a or "192.0.2.20"
+    start = base_time - timedelta(seconds=150)
+    failures = [
+        build_console_login(
+            scenario="brute_force_ip_escalation",
+            seq=idx + 1,
+            event_time=start + timedelta(seconds=idx * 10),
+            source_ip=source_ip,
+            outcome="Failure",
+            user_name="synth-bf-escalate",
+            account_id=account_id,
+            region=region,
+            mfa_used="No",
+            run_id=run_id,
+        )
+        for idx in range(10)
+    ]
+    success = [
+        build_console_login(
+            scenario="brute_force_ip_escalation",
+            seq=11,
+            event_time=base_time,
+            source_ip=source_ip,
+            outcome="Success",
+            user_name="synth-bf-escalate",
+            account_id=account_id,
+            region=region,
+            mfa_used="Yes",
+            run_id=run_id,
+        )
+    ]
+    if stage == "1":
+        return failures
+    if stage == "2":
+        return success
+    return [*failures, *success]
+
+
+def _brute_force_user_burst(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del ip_a, ip_b, stage
+    start = base_time - timedelta(seconds=135)
+    return [
+        build_console_login(
+            scenario="brute_force_user_burst",
+            seq=idx + 1,
+            event_time=start + timedelta(seconds=idx * 15),
+            source_ip=f"198.51.100.{101 + idx}",
+            outcome="Failure",
+            user_name="synth-bf-user",
+            account_id=account_id,
+            region=region,
+            mfa_used="No",
+            run_id=run_id,
+        )
+        for idx in range(10)
+    ]
+
+
+def _brute_force_hidden_users(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del ip_b, stage
+    source_ip = ip_a or "192.0.2.30"
+    start = base_time - timedelta(seconds=135)
+    return [
+        build_console_login(
+            scenario="brute_force_hidden_users",
+            seq=idx + 1,
+            event_time=start + timedelta(seconds=idx * 15),
+            source_ip=source_ip,
+            outcome="Failure",
+            user_name=HIDDEN_USER,
+            account_id=account_id,
+            region=region,
+            mfa_used="No",
+            run_id=run_id,
+        )
+        for idx in range(10)
+    ]
+
+
+def _brute_force_shared_ip(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del ip_b, stage
+    source_ip = ip_a or "192.0.2.40"
+    start = base_time - timedelta(seconds=135)
+    return [
+        build_console_login(
+            scenario="brute_force_shared_ip",
+            seq=idx + 1,
+            event_time=start + timedelta(seconds=idx * 15),
+            source_ip=source_ip,
+            outcome="Failure",
+            user_name=f"synth-shared-{idx + 1:02d}",
+            account_id=account_id,
+            region=region,
+            mfa_used="No",
+            run_id=run_id,
+        )
+        for idx in range(10)
+    ]
+
+
+def _brute_force_quiet(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del ip_b, stage
+    source_ip = ip_a or "192.0.2.50"
+    start = base_time - timedelta(seconds=120)
+    return [
+        build_console_login(
+            scenario="brute_force_quiet",
+            seq=idx + 1,
+            event_time=start + timedelta(seconds=idx * 15),
+            source_ip=source_ip,
+            outcome="Failure",
+            user_name="synth-bf-quiet",
+            account_id=account_id,
+            region=region,
+            mfa_used="No",
+            run_id=run_id,
+        )
+        for idx in range(9)
+    ]
+
+
+def _all_scenarios(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    for name, spec in SCENARIOS.items():
+        if name == "all":
+            continue
+        records.extend(
+            spec.builder(
+                base_time=base_time,
+                ip_a=ip_a,
+                ip_b=ip_b,
+                account_id=account_id,
+                region=region,
+                run_id=run_id,
+                stage=stage,
+            )
+        )
+    records.sort(key=lambda r: (r["eventTime"], r["eventID"]))
+    return records
+
+
+SCENARIOS: dict[str, ScenarioSpec] = {
+    "impossible_travel_fires": ScenarioSpec(
+        name="impossible_travel_fires",
+        rule="impossible_travel",
+        description="Two successful logins 30m apart from distinct networks/locations (t-30m, t).",
+        builder=_travel_fires,
+    ),
+    "impossible_travel_quiet": ScenarioSpec(
+        name="impossible_travel_quiet",
+        rule="impossible_travel",
+        description="Two successful logins 60m apart from the same TEST-NET-2 subnet.",
+        builder=_travel_quiet,
+    ),
+    "impossible_travel_equal_timestamps": ScenarioSpec(
+        name="impossible_travel_equal_timestamps",
+        rule="impossible_travel",
+        description="Two simultaneous successful logins from distinct IPs at exact time t.",
+        builder=_travel_equal_timestamps,
+    ),
+    "impossible_travel_late_intermediate": ScenarioSpec(
+        name="impossible_travel_late_intermediate",
+        rule="impossible_travel",
+        description="Stage 1: t-30m and t endpoints; Stage 2: midpoint t-15m for retraction.",
+        builder=_travel_late_intermediate,
+    ),
+    "impossible_travel_ipv6": ScenarioSpec(
+        name="impossible_travel_ipv6",
+        rule="impossible_travel",
+        description="Login pair mixing RFC 3849 IPv6 (2001:db8::10) and IPv4 (D6 skip case).",
+        builder=_travel_ipv6,
+    ),
+    "brute_force_ip_burst": ScenarioSpec(
+        name="brute_force_ip_burst",
+        rule="brute_force_burst",
+        description="10 failed logins from one IP within 5 minutes (threshold exact).",
+        builder=_brute_force_ip_burst,
+    ),
+    "brute_force_ip_escalation": ScenarioSpec(
+        name="brute_force_ip_escalation",
+        rule="brute_force_burst",
+        description="Stage 1: 10 failures from one IP; Stage 2: follow-up Success within 30m.",
+        builder=_brute_force_ip_escalation,
+    ),
+    "brute_force_user_burst": ScenarioSpec(
+        name="brute_force_user_burst",
+        rule="brute_force_burst",
+        description="10 failed logins for one known user spread across 10 distinct IPs.",
+        builder=_brute_force_user_burst,
+    ),
+    "brute_force_hidden_users": ScenarioSpec(
+        name="brute_force_hidden_users",
+        rule="brute_force_burst",
+        description="10 failed logins from one IP with HIDDEN_DUE_TO_SECURITY_REASONS userName.",
+        builder=_brute_force_hidden_users,
+    ),
+    "brute_force_shared_ip": ScenarioSpec(
+        name="brute_force_shared_ip",
+        rule="brute_force_burst",
+        description="10 distinct known users each failing once from the same IP.",
+        builder=_brute_force_shared_ip,
+    ),
+    "brute_force_quiet": ScenarioSpec(
+        name="brute_force_quiet",
+        rule="brute_force_burst",
+        description="9 failed logins from one IP within 5 minutes (threshold minus 1, quiet).",
+        builder=_brute_force_quiet,
+    ),
+    "all": ScenarioSpec(
+        name="all",
+        rule="impossible_travel+brute_force_burst",
+        description="All impossible-travel and brute-force scenarios combined cleanly.",
+        builder=_all_scenarios,
+    ),
+}
+
+
+def generate_scenario(
+    scenario: str,
+    *,
+    base_time: str | datetime | None = None,
+    stage: str = "all",
+    ip_a: str | None = None,
+    ip_b: str | None = None,
+    account_id: str = DEFAULT_ACCOUNT_ID,
+    region: str = DEFAULT_REGION,
+    run_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Generate CloudTrail ConsoleLogin records for a named replay scenario."""
+    if scenario not in SCENARIOS:
+        available = ", ".join(sorted(SCENARIOS))
+        raise ValueError(f"Unknown scenario {scenario!r}; choose one of: {available}")
+    if stage not in VALID_STAGES:
+        raise ValueError(f"Invalid stage {stage!r}; choose 1, 2, or all")
+    resolved_run_id = run_id or uuid.uuid4().hex[:12]
+    if not RUN_ID_RE.fullmatch(resolved_run_id):
+        raise ValueError(f"Invalid run_id: {resolved_run_id!r}")
+    resolved_time = (
+        parse_utc(base_time)
+        if base_time is not None
+        else datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=10)
+    )
+    if ip_a is not None:
+        _validate_ip(ip_a)
+    if ip_b is not None:
+        _validate_ip(ip_b)
+    return SCENARIOS[scenario].builder(
+        base_time=resolved_time,
+        ip_a=ip_a,
+        ip_b=ip_b,
+        account_id=account_id,
+        region=region,
+        run_id=resolved_run_id,
+        stage=stage,
+    )

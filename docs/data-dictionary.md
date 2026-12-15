@@ -940,3 +940,13 @@ location rules begin querying `v_authentication` / `v_api_activity` during
 cycles, grant `detect` read access (`glue:GetTable` on `${curated_database}`
 views and `geo_ranges`, plus `s3:GetObject`/`ListBucket` on
 `warehouse/${curated_database}/geo_ranges_data/*`) in `detect.json.tftpl`.
+
+## Synthetic login generator (`security-replay` only, #28)
+
+`tools/synthetic_logins/` generates CloudTrail v1.09 `ConsoleLogin` objects
+(`eventSource = signin.amazonaws.com`, `eventName = ConsoleLogin`, account
+`111111111111`, RFC 5737 / RFC 3849 documentation IPs by default) covering
+impossible-travel and brute-force burst scenarios from `docs/plan.md` 7.4 and
+8.2. Uploads target only `security-replay` (`cloudtrail/AWSLogs/o-replay000000/111111111111/CloudTrail/<region>/YYYY/MM/DD/synthetic-<scenario>-<run_id>.json.gz`
+with SSE-KMS), never `security-live`, and normalise cleanly into
+`landing.authentication` with zero rejects.

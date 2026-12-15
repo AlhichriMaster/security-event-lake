@@ -257,3 +257,18 @@ Until the scheduled dbt build job (`docs/plan.md` 6.5) lands in a follow-up tick
 To seed `security-replay` deterministically with a pinned GeoLite2 release, copy an archived `geoip/{city_blocks_ipv4,city_locations_en,asn_blocks_ipv4}/ingest_date=YYYY-MM-DD/` prefix into the replay raw bucket before running `make geo-enrichment ENV=security-replay PROFILE=sec-security-admin`.
 
 Note: `make geo-enrichment` executes its `geo_ranges` CTAS in `sec-<env>-writer`, so run it outside a 5-minute cycle window (or expect `Guard` to skip overlapping cycles until completion and cancel writer queries running past `orphan_age_seconds = 360`).
+
+## Synthetic Login Generator (`security-replay` Only, #28)
+
+Generate synthetic CloudTrail `ConsoleLogin` records (`impossible_travel` and `brute_force_burst` scenarios) for `security-replay`:
+
+```bash
+# Inspect scenarios locally without touching AWS:
+uv run python -m tools.synthetic_logins --list
+make synthetic-logins SCENARIO=all DRY_RUN=1
+
+# Upload a gzipped CloudTrail batch into sec-replay-raw-* (SSE-KMS):
+make synthetic-logins SCENARIO=all PROFILE=sec-security-admin
+```
+
+`tools.synthetic_logins` refuses any environment other than `security-replay` and rejects non-replay S3 buckets.

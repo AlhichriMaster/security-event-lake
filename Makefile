@@ -2,7 +2,7 @@ SHELL := /bin/bash
 TF_ENVS := management security-live security-replay sandbox
 ENV ?=
 
-.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check measure iam-snapshot dim-principal geoip-refresh geo-enrichment
+.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check measure iam-snapshot dim-principal geoip-refresh geo-enrichment synthetic-logins
 
 help:
 	@echo "make bootstrap-state        create the Terraform state bucket (local state, once)"
@@ -22,6 +22,7 @@ help:
 	@echo "make dim-principal ENV=<security-live|security-replay> [START=YYYY-MM-DD END=YYYY-MM-DD] [PROFILE=...]  build curated.dim_principal"
 	@echo "make geoip-refresh ENV=security-live [PROFILE=...]  invoke MaxMind GeoLite2 CSV refresh"
 	@echo "make geo-enrichment ENV=<security-live|security-replay> [INGEST_DATE=YYYY-MM-DD] [PROFILE=...]  build curated.geo_ranges and enrichment views"
+	@echo "make synthetic-logins [SCENARIO=all] [STAGE=all] [BASE_TIME=…] [DRY_RUN=1] [PROFILE=…]  upload synthetic ConsoleLogin events to security-replay"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -149,3 +150,16 @@ geo-enrichment: export INGEST_DATE := $(INGEST_DATE)
 geo-enrichment: export PROFILE := $(PROFILE)
 geo-enrichment:
 	@uv run --no-sync python -m tools.geo_enrichment
+
+synthetic-logins: export ENV := $(ENV)
+synthetic-logins: export SCENARIO := $(SCENARIO)
+synthetic-logins: export STAGE := $(STAGE)
+synthetic-logins: export BASE_TIME := $(BASE_TIME)
+synthetic-logins: export IP_A := $(IP_A)
+synthetic-logins: export IP_B := $(IP_B)
+synthetic-logins: export RUN_ID := $(RUN_ID)
+synthetic-logins: export PROFILE := $(PROFILE)
+synthetic-logins: export OUT := $(OUT)
+synthetic-logins: export DRY_RUN := $(DRY_RUN)
+synthetic-logins:
+	@uv run --no-sync python -m tools.synthetic_logins
