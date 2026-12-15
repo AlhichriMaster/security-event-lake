@@ -56,11 +56,11 @@ resource "aws_guardduty_member" "sandbox" {
   email       = var.guardduty.sandbox_account_email
   invite      = false
 
-  # Organization CreateMembers immediately sets relationship_status = Enabled,
-  # which the AWS provider reads back as invite = true. Ignoring invite stops
-  # subsequent plans from seeing true -> false and calling DisassociateMembers.
+  # Organization CreateMembers sets relationship_status = Enabled (read back by
+  # the AWS provider as invite = true) and GetMembers returns Email = null.
+  # Ignore both so subsequent plans never replace or disassociate sandbox.
   lifecycle {
-    ignore_changes = [invite]
+    ignore_changes = [email, invite]
   }
 
   depends_on = [

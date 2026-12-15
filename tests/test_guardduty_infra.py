@@ -78,7 +78,7 @@ def test_guardduty_detector_org_member_and_export_settings():
     setting(member, "detector_id", "aws_guardduty_detector.main[0].id")
     setting(member, "email", "var.guardduty.sandbox_account_email")
     setting(member, "invite", "false")
-    assert re.search(r"lifecycle\s*{\s*ignore_changes\s*=\s*\[invite\]\s*}", member)
+    assert re.search(r"lifecycle\s*{\s*ignore_changes\s*=\s*\[email,\s*invite\]\s*}", member)
     assert re.search(
         r"depends_on\s*=\s*\[[^\]]*aws_guardduty_organization_configuration\.main",
         member,

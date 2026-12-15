@@ -210,8 +210,10 @@ aws s3api put-object \
 ```
 
 5. Refresh `TFVARS_MANAGEMENT` and `TFVARS_SECURITY_LIVE` Actions secrets, run `make plan ENV=security-live`, review the plan, and run `make apply ENV=security-live`.
-6. Verify after apply that `make plan ENV=security-live` shows no changes (confirming `sandbox` membership stays `Enabled`), and check member status and disabled add-on features:
+6. Verify after apply that `make plan ENV=security-live` shows no changes (confirming `sandbox` membership stays `Enabled`), and confirm org auto-enable `NONE`, `sandbox` member features `DISABLED`, and export `Status: PUBLISHING`:
 
 ```bash
-aws guardduty get-member-detectors --detector-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_detector_id)" --account-ids <sandbox-account-id> --profile sec-security-admin
+aws guardduty describe-organization-configuration --detector-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_detector_id)" --region us-east-1 --profile sec-security-admin
+aws guardduty get-member-detectors --detector-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_detector_id)" --account-ids <sandbox-account-id> --region us-east-1 --profile sec-security-admin
+aws guardduty describe-publishing-destination --detector-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_detector_id)" --destination-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_publishing_destination_id)" --region us-east-1 --profile sec-security-admin
 ```
