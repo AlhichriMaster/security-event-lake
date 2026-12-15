@@ -59,8 +59,13 @@ recent_chosen_run AS (
     ingest_date,
     refresh_run_id
   FROM complete_runs
-  {% if var('ingest_date', none) is not none %}
+  {% if var('ingest_date', none) is not none and var('refresh_run_id', none) is not none %}
   WHERE ingest_date = '{{ var("ingest_date") }}'
+    AND refresh_run_id = '{{ var("refresh_run_id") }}'
+  {% elif var('ingest_date', none) is not none %}
+  WHERE ingest_date = '{{ var("ingest_date") }}'
+  {% elif var('refresh_run_id', none) is not none %}
+  WHERE refresh_run_id = '{{ var("refresh_run_id") }}'
   {% elif var('built_at', none) is not none %}
   WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
   {% else %}
@@ -74,7 +79,7 @@ fallback_chosen_run AS (
     ingest_date,
     refresh_run_id
   FROM complete_runs
-  {% if var('ingest_date', none) is not none %}
+  {% if var('ingest_date', none) is not none or var('refresh_run_id', none) is not none %}
   WHERE 1 = 0
   {% endif %}
   ORDER BY ingest_date DESC, ingested_at DESC, refresh_run_id DESC

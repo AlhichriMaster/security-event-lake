@@ -147,6 +147,7 @@ geoip-refresh:
 
 geo-enrichment: export ENV := $(ENV)
 geo-enrichment: export INGEST_DATE := $(INGEST_DATE)
+geo-enrichment: export REFRESH_RUN_ID := $(REFRESH_RUN_ID)
 geo-enrichment: export PROFILE := $(PROFILE)
 geo-enrichment:
 	@uv run --no-sync python -m tools.geo_enrichment

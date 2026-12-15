@@ -71,7 +71,8 @@ def test_every_scenario_normalises_cleanly_to_authentication_with_zero_rejects(n
 
 @mock_aws
 def test_full_normaliser_lambda_pipeline_writes_parquet_and_zero_reject_receipt(monkeypatch):
-    monkeypatch.setenv("DATA_ORIGIN", "synthetic")
+    # Match infra/envs/security-replay/main.tf: deployed normaliser sets DATA_ORIGIN="capture".
+    monkeypatch.setenv("DATA_ORIGIN", "capture")
     monkeypatch.setenv("NORMALISER_VERSION", "test-v1")
     kms = boto3.client("kms", region_name="us-east-1")
     kms_key_arn = kms.create_key(Description="replay-test")["KeyMetadata"]["Arn"]
@@ -123,6 +124,7 @@ def test_full_normaliser_lambda_pipeline_writes_parquet_and_zero_reject_receipt(
         s3.get_object(Bucket=landing_bucket, Key=receipt_objs["Contents"][0]["Key"])["Body"].read()
     )
     assert receipt["source_kind"] == "cloudtrail"
+    assert receipt["data_origin"] == "capture"
     assert receipt["source_record_count"] == len(records)
     assert receipt["rejected_count"] == 0
     assert receipt["rows_per_table"] == {
@@ -148,10 +150,11 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     assert len(role_recs) == 2
     role_rows = [cloudtrail_row(rec)[0][1] for rec in role_recs]
     assert {r["principal_type"] for r in role_rows} == {"AssumedRole"}
+    tag = scenarios._run_tag("r1")
     assert {r["principal_key"] for r in role_rows} == {
-        "arn:aws:iam::111111111111:role/synth-travel-role"
+        f"arn:aws:iam::111111111111:role/synth-travel-role-{tag}"
     }
-    assert {r["user_name"] for r in role_rows} == {"synth-travel-role"}
+    assert {r["user_name"] for r in role_rows} == {f"synth-travel-role-{tag}"}
     assert role_rows[0]["principal_arn"] != role_rows[1]["principal_arn"]
 
     # Pairwise disjoint IPs and disjoint principals across all individual scenarios
@@ -252,6 +255,35 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     assert li_2["min_event_time"] == li_2["max_event_time"]
     assert li_1[0]["eventTime"] < li_2["min_event_time"] < li_1[1]["eventTime"]
 
+    # Same-day Stage 1 and Stage 2 keys are distinct so uploads never overwrite each other.
+    k1 = generator.build_object_key("all", "r1", stage="1", upload_time=NOW)
+    k2 = generator.build_object_key("all", "r1", stage="2", upload_time=NOW)
+    assert k1 != k2
+    assert k1.endswith("-stage1.json.gz")
+    assert k2.endswith("-stage2.json.gz")
+
+    # Distinct run_ids isolate named principals and default brute-force IP slots.
+    alpha = scenarios.generate_scenario("all", base_time=NOW, run_id="run-alpha")
+    beta = scenarios.generate_scenario("all", base_time=NOW, run_id="run-beta")
+    alpha_named = {
+        cloudtrail_row(r)[0][1]["principal_key"]
+        for r in alpha
+        if cloudtrail_row(r)[0][1]["user_known"]
+    }
+    beta_named = {
+        cloudtrail_row(r)[0][1]["principal_key"]
+        for r in beta
+        if cloudtrail_row(r)[0][1]["user_known"]
+    }
+    assert not (alpha_named & beta_named)
+    alpha_hidden_ip = scenarios.generate_scenario(
+        "brute_force_hidden_users", base_time=NOW, run_id="run-alpha"
+    )[0]["sourceIPAddress"]
+    beta_hidden_ip = scenarios.generate_scenario(
+        "brute_force_hidden_users", base_time=NOW, run_id="run-beta"
+    )[0]["sourceIPAddress"]
+    assert alpha_hidden_ip != beta_hidden_ip
+
     with pytest.raises(ValueError, match="explicit --base-time"):
         scenarios.generate_scenario("all", stage="1")
     with pytest.raises(ValueError, match="has no stage 2"):
@@ -293,11 +325,11 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
         ingested_at="2026-12-15T18:00:00Z",
         run_id="synth-geo-1",
     )
-    # Include an archived prior GeoLite2 release on 2026-12-10 covering an unrelated IP
+    # Include an archived prior GeoLite2 release on the SAME ingest_date='2026-12-15'
     _, arch_s, arch_e, arch_sb, arch_eb = _parse_ipv4_cidr("192.0.2.0/24")
     archived_city = {
         "geo_version": "city=archive;asn=archive",
-        "ingested_at": "2026-12-10T04:00:00Z",
+        "ingested_at": "2026-12-15T04:00:00Z",
         "refresh_run_id": "archive-run",
         "data_origin": "live",
         "network": "192.0.2.0/24",
@@ -311,11 +343,11 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
         "latitude": 51.5074,
         "longitude": -0.1278,
         "accuracy_radius": 10,
-        "ingest_date": "2026-12-10",
+        "ingest_date": "2026-12-15",
     }
     archived_loc = {
         "geo_version": "city=archive;asn=archive",
-        "ingested_at": "2026-12-10T04:00:00Z",
+        "ingested_at": "2026-12-15T04:00:00Z",
         "refresh_run_id": "archive-run",
         "data_origin": "live",
         "geoname_id": 999999,
@@ -328,11 +360,11 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
         "subdivision_1_name": None,
         "city_name": "London",
         "time_zone": "Europe/London",
-        "ingest_date": "2026-12-10",
+        "ingest_date": "2026-12-15",
     }
     archived_asn = {
         "geo_version": "city=archive;asn=archive",
-        "ingested_at": "2026-12-10T04:00:00Z",
+        "ingested_at": "2026-12-15T04:00:00Z",
         "refresh_run_id": "archive-run",
         "data_origin": "live",
         "network": "192.0.2.0/24",
@@ -342,7 +374,7 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
         "end_bucket_16": arch_eb,
         "autonomous_system_number": 64599,
         "autonomous_system_organization": "Archived ISP",
-        "ingest_date": "2026-12-10",
+        "ingest_date": "2026-12-15",
     }
     geo_enrichment.load_geoip_to_duckdb(
         con,
@@ -387,9 +419,12 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
     ).fetchall()
     assert cities == [("New York",), ("Ithaca",), ("Toronto",)]
 
-    # Pinning ingest_date='2026-12-10' cleanly restores the prior archived GeoLite2 snapshot
+    # Pinning ingest_date + refresh_run_id restores the archived snapshot on the same date
     restored = geo_enrichment.build_geo_ranges_on_duckdb(
-        con, ingest_date="2026-12-10", built_at="2026-12-15 18:10:00"
+        con,
+        ingest_date="2026-12-15",
+        refresh_run_id="archive-run",
+        built_at="2026-12-15 18:10:00",
     )
     assert {r["geo_version"] for r in restored} == {"city=archive;asn=archive"}
 

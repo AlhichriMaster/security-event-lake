@@ -122,19 +122,22 @@ def build_object_key(
     scenario: str,
     run_id: str,
     *,
+    stage: str = "all",
     upload_time: datetime,
     account_id: str = DEFAULT_ACCOUNT_ID,
     region: str = DEFAULT_REGION,
 ) -> str:
-    """Return a CloudTrail raw key matching raw-cloudtrail-pattern and normaliser dispatch."""
+    """Return a stage-distinct CloudTrail raw key matching raw-cloudtrail-pattern."""
     if not SLUG_RE.fullmatch(scenario):
         raise ValueError(f"Invalid scenario slug: {scenario!r}")
     if not RUN_ID_RE.fullmatch(run_id):
         raise ValueError(f"Invalid run_id: {run_id!r}")
+    if stage not in {"1", "2", "all"}:
+        raise ValueError(f"Invalid stage: {stage!r}")
     utc_now = upload_time.astimezone(UTC)
     return (
         f"cloudtrail/AWSLogs/o-replay000000/{account_id}/CloudTrail/{region}/"
-        f"{utc_now:%Y/%m/%d}/synthetic-{scenario}-{run_id}.json.gz"
+        f"{utc_now:%Y/%m/%d}/synthetic-{scenario}-{run_id}-stage{stage}.json.gz"
     )
 
 
@@ -422,6 +425,7 @@ def generate_and_upload(
     key = build_object_key(
         scenario,
         effective_run_id,
+        stage=stage,
         upload_time=upload_time,
         account_id=account_id,
         region=region,

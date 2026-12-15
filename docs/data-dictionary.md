@@ -954,6 +954,9 @@ and 8.2. Optional `SEED_GEO=1` seeds non-overlapping RFC 5737 geography (`New Yo
 so impossible-travel firing (`>= 500 km`, `> 900 km/h`), speed-limit quietness
 (`>= 500 km`, `<= 900 km/h` over 60 min), and midpoint retraction (`< 500 km`)
 work deterministically in `security-replay` (restorable to any archived live
-GeoLite2 date via `make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD`).
-Uploads target only `security-replay`, never `security-live`, and normalise cleanly into
-`landing.authentication` with zero rejects.
+GeoLite2 snapshot—even on the same date—via `make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD REFRESH_RUN_ID=<run-id>`).
+Uploads write stage-distinct keys (`...-stage{1,2,all}.json.gz`) strictly to
+`security-replay`, never `security-live`, and normalise cleanly into
+`landing.authentication` with zero rejects (carrying `data_origin = "capture"`
+from the shared replay normaliser configuration, while seeded GeoIP rows carry
+`data_origin = "synthetic"`).

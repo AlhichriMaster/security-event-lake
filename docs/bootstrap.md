@@ -282,6 +282,10 @@ make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=2 BASE_
 make cycle ENV=security-replay
 ```
 
-Note: `SEED_GEO=1` writes a complete synthetic GeoLite2 snapshot under today's `ingest_date` partition, which becomes the active `geo_ranges` source on replay until restored. To switch `sec_replay_curated.geo_ranges` back to an archived live GeoLite2 snapshot date afterward, run `make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD PROFILE=sec-security-admin`.
+Note: `SEED_GEO=1` writes a synthetic GeoLite2 snapshot under today's `ingest_date` partition, which becomes the active `geo_ranges` source on replay until restored. To restore `sec_replay_curated.geo_ranges` back to an archived GeoLite2 snapshot (even when both sit on the same `ingest_date`), pass both `INGEST_DATE=` and `REFRESH_RUN_ID=`:
 
-`tools.synthetic_logins` refuses any environment other than `security-replay`, rejects non-replay S3 buckets, and requires explicit `BASE_TIME` whenever `STAGE=1` or `STAGE=2`.
+```bash
+make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD REFRESH_RUN_ID=<archive-run-id> PROFILE=sec-security-admin
+```
+
+Note on provenance and multi-run isolation: the deployed `sec-replay-normaliser` tags all ingested replay CloudTrail batches with `data_origin = "capture"` (matching `infra/envs/security-replay/main.tf`), while `SEED_GEO=1` records carry `"data_origin": "synthetic"`. Distinct `RUN_ID`s isolate principal keys and allocate up to 24 disjoint `/25` brute-force IP slots inside `192.0.2.0/25`; if running more than 24 batches or reusing a `RUN_ID` inside 30 minutes, separate replay windows by `> 30` minutes or use a clean replay state. `tools.synthetic_logins` refuses any environment other than `security-replay`, rejects non-replay S3 buckets, writes distinct `-stage<stage>.json.gz` S3 keys per stage, and requires explicit `BASE_TIME` whenever `STAGE=1` or `STAGE=2`.

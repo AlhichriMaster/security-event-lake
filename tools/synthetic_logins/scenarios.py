@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import re
 import uuid
@@ -156,6 +157,17 @@ def build_console_login(
     return record
 
 
+def _run_tag(run_id: str) -> str:
+    return hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:6]
+
+
+def _bf_ip(run_id: str, offset: int) -> str:
+    # 24 disjoint 5-IP slots in 192.0.2.0/25 (.1..120), leaving .128/25 for Ithaca midpoint.
+    slot = int(hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:8], 16) % 24
+    host = 1 + slot * 5 + offset
+    return f"192.0.2.{host}"
+
+
 def _travel_fires(
     *,
     base_time: datetime,
@@ -168,6 +180,7 @@ def _travel_fires(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_mid, stage
+    user = f"synth-travel-fires-{_run_tag(run_id)}"
     return [
         build_console_login(
             scenario="impossible_travel_fires",
@@ -175,7 +188,7 @@ def _travel_fires(
             event_time=base_time - timedelta(minutes=30),
             source_ip=ip_a or "198.51.100.10",
             outcome="Success",
-            user_name="synth-travel-fires",
+            user_name=user,
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -186,7 +199,7 @@ def _travel_fires(
             event_time=base_time,
             source_ip=ip_b or "203.0.113.10",
             outcome="Success",
-            user_name="synth-travel-fires",
+            user_name=user,
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -206,6 +219,7 @@ def _travel_quiet(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_mid, stage
+    user = f"synth-travel-quiet-{_run_tag(run_id)}"
     return [
         build_console_login(
             scenario="impossible_travel_quiet",
@@ -213,7 +227,7 @@ def _travel_quiet(
             event_time=base_time - timedelta(minutes=60),
             source_ip=ip_a or "198.51.100.20",
             outcome="Success",
-            user_name="synth-travel-quiet",
+            user_name=user,
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -224,7 +238,7 @@ def _travel_quiet(
             event_time=base_time,
             source_ip=ip_b or "203.0.113.20",
             outcome="Success",
-            user_name="synth-travel-quiet",
+            user_name=user,
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -244,6 +258,7 @@ def _travel_equal_timestamps(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_mid, stage
+    user = f"synth-travel-equal-{_run_tag(run_id)}"
     return [
         build_console_login(
             scenario="impossible_travel_equal_timestamps",
@@ -251,7 +266,7 @@ def _travel_equal_timestamps(
             event_time=base_time,
             source_ip=ip_a or "198.51.100.30",
             outcome="Success",
-            user_name="synth-travel-equal",
+            user_name=user,
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -262,7 +277,7 @@ def _travel_equal_timestamps(
             event_time=base_time,
             source_ip=ip_b or "203.0.113.30",
             outcome="Success",
-            user_name="synth-travel-equal",
+            user_name=user,
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -282,6 +297,7 @@ def _travel_assumed_role(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_mid, stage
+    role = f"synth-travel-role-{_run_tag(run_id)}"
     return [
         build_console_login(
             scenario="impossible_travel_assumed_role",
@@ -289,7 +305,7 @@ def _travel_assumed_role(
             event_time=base_time - timedelta(minutes=25),
             source_ip=ip_a or "198.51.100.35",
             outcome="Success",
-            user_name="synth-travel-role",
+            user_name=role,
             principal_type="AssumedRole",
             session_name="console-nyc",
             account_id=account_id,
@@ -302,7 +318,7 @@ def _travel_assumed_role(
             event_time=base_time,
             source_ip=ip_b or "203.0.113.35",
             outcome="Success",
-            user_name="synth-travel-role",
+            user_name=role,
             principal_type="AssumedRole",
             session_name="console-yyz",
             account_id=account_id,
@@ -326,7 +342,7 @@ def _travel_late_intermediate(
     first_ip = ip_a or "198.51.100.40"
     second_ip = ip_b or "203.0.113.40"
     mid_ip = ip_mid or "192.0.2.200"
-    user = "synth-travel-retract"
+    user = f"synth-travel-retract-{_run_tag(run_id)}"
     stage_one = [
         build_console_login(
             scenario="impossible_travel_late_intermediate",
@@ -383,6 +399,7 @@ def _travel_ipv6(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_mid, stage
+    user = f"synth-travel-ipv6-{_run_tag(run_id)}"
     return [
         build_console_login(
             scenario="impossible_travel_ipv6",
@@ -390,7 +407,7 @@ def _travel_ipv6(
             event_time=base_time - timedelta(minutes=15),
             source_ip=ip_a or "2001:db8::10",
             outcome="Success",
-            user_name="synth-travel-ipv6",
+            user_name=user,
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -401,7 +418,7 @@ def _travel_ipv6(
             event_time=base_time,
             source_ip=ip_b or "203.0.113.50",
             outcome="Success",
-            user_name="synth-travel-ipv6",
+            user_name=user,
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -421,7 +438,8 @@ def _brute_force_ip_burst(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid, stage
-    source_ip = ip_a or "192.0.2.10"
+    source_ip = ip_a or _bf_ip(run_id, 0)
+    user = f"synth-bf-ip-{_run_tag(run_id)}"
     start = base_time - timedelta(seconds=135)
     return [
         build_console_login(
@@ -430,7 +448,7 @@ def _brute_force_ip_burst(
             event_time=start + timedelta(seconds=idx * 15),
             source_ip=source_ip,
             outcome="Failure",
-            user_name="synth-bf-ip",
+            user_name=user,
             account_id=account_id,
             region=region,
             mfa_used="No",
@@ -452,7 +470,8 @@ def _brute_force_ip_escalation(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid
-    source_ip = ip_a or "192.0.2.20"
+    source_ip = ip_a or _bf_ip(run_id, 1)
+    user = f"synth-bf-escalate-{_run_tag(run_id)}"
     start = base_time - timedelta(seconds=150)
     failures = [
         build_console_login(
@@ -461,7 +480,7 @@ def _brute_force_ip_escalation(
             event_time=start + timedelta(seconds=idx * 10),
             source_ip=source_ip,
             outcome="Failure",
-            user_name="synth-bf-escalate",
+            user_name=user,
             account_id=account_id,
             region=region,
             mfa_used="No",
@@ -476,7 +495,7 @@ def _brute_force_ip_escalation(
             event_time=base_time,
             source_ip=source_ip,
             outcome="Success",
-            user_name="synth-bf-escalate",
+            user_name=user,
             account_id=account_id,
             region=region,
             mfa_used="Yes",
@@ -502,6 +521,7 @@ def _brute_force_user_burst(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_a, ip_b, ip_mid, stage
+    user = f"synth-bf-user-{_run_tag(run_id)}"
     start = base_time - timedelta(seconds=135)
     return [
         build_console_login(
@@ -510,7 +530,7 @@ def _brute_force_user_burst(
             event_time=start + timedelta(seconds=idx * 15),
             source_ip=f"198.51.100.{101 + idx}",
             outcome="Failure",
-            user_name="synth-bf-user",
+            user_name=user,
             account_id=account_id,
             region=region,
             mfa_used="No",
@@ -532,7 +552,7 @@ def _brute_force_hidden_users(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid, stage
-    source_ip = ip_a or "192.0.2.30"
+    source_ip = ip_a or _bf_ip(run_id, 2)
     start = base_time - timedelta(seconds=135)
     return [
         build_console_login(
@@ -563,7 +583,8 @@ def _brute_force_shared_ip(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid, stage
-    source_ip = ip_a or "192.0.2.40"
+    source_ip = ip_a or _bf_ip(run_id, 3)
+    tag = _run_tag(run_id)
     start = base_time - timedelta(seconds=135)
     return [
         build_console_login(
@@ -572,7 +593,7 @@ def _brute_force_shared_ip(
             event_time=start + timedelta(seconds=idx * 15),
             source_ip=source_ip,
             outcome="Failure",
-            user_name=f"synth-shared-{idx + 1:02d}",
+            user_name=f"synth-shared-{tag}-{idx + 1:02d}",
             account_id=account_id,
             region=region,
             mfa_used="No",
@@ -594,7 +615,8 @@ def _brute_force_quiet(
     stage: str,
 ) -> list[dict[str, Any]]:
     del ip_b, ip_mid, stage
-    source_ip = ip_a or "192.0.2.50"
+    source_ip = ip_a or _bf_ip(run_id, 4)
+    user = f"synth-bf-quiet-{_run_tag(run_id)}"
     start = base_time - timedelta(seconds=120)
     return [
         build_console_login(
@@ -603,7 +625,7 @@ def _brute_force_quiet(
             event_time=start + timedelta(seconds=idx * 15),
             source_ip=source_ip,
             outcome="Failure",
-            user_name="synth-bf-quiet",
+            user_name=user,
             account_id=account_id,
             region=region,
             mfa_used="No",
