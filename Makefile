@@ -2,7 +2,7 @@ SHELL := /bin/bash
 TF_ENVS := management security-live security-replay sandbox
 ENV ?=
 
-.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check measure iam-snapshot dim-principal
+.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check measure iam-snapshot dim-principal geoip-refresh geo-enrichment
 
 help:
 	@echo "make bootstrap-state        create the Terraform state bucket (local state, once)"
@@ -20,6 +20,8 @@ help:
 	@echo "make measure ENV=<security-live|security-replay> [HOURS=24] [PROFILE=...] [MARKDOWN=1]  measure Athena bytes, SFN transitions, and durations"
 	@echo "make iam-snapshot ENV=security-live [PROFILE=...]  invoke cross-account IAM inventory snapshot"
 	@echo "make dim-principal ENV=<security-live|security-replay> [START=YYYY-MM-DD END=YYYY-MM-DD] [PROFILE=...]  build curated.dim_principal"
+	@echo "make geoip-refresh ENV=security-live [PROFILE=...]  invoke MaxMind GeoLite2 CSV refresh"
+	@echo "make geo-enrichment ENV=<security-live|security-replay> [INGEST_DATE=YYYY-MM-DD] [PROFILE=...]  build curated.geo_ranges and enrichment views"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -136,3 +138,14 @@ dim-principal: export END := $(END)
 dim-principal: export PROFILE := $(PROFILE)
 dim-principal:
 	@uv run --no-sync python -m tools.dim_principal
+
+geoip-refresh: export ENV := $(ENV)
+geoip-refresh: export PROFILE := $(PROFILE)
+geoip-refresh:
+	@uv run --no-sync python -m tools.geoip_refresh
+
+geo-enrichment: export ENV := $(ENV)
+geo-enrichment: export INGEST_DATE := $(INGEST_DATE)
+geo-enrichment: export PROFILE := $(PROFILE)
+geo-enrichment:
+	@uv run --no-sync python -m tools.geo_enrichment

@@ -116,3 +116,18 @@ output "iam_snapshot_role_arn" {
   description = "IAM snapshot Lambda execution role ARN (null in replay where disabled)."
   value       = module.sec_lake.iam_snapshot_role_arn
 }
+
+output "geoip_table_names" {
+  description = "Sorted Glue landing table names for raw GeoLite2 CSV datasets."
+  value       = module.sec_lake.geoip_table_names
+}
+
+output "geoip_refresh_function_name" {
+  description = "GeoLite2 refresh Lambda function name (null in replay where disabled)."
+  value       = module.sec_lake.geoip_refresh_function_name
+}
+
+output "geoip_secret_arn" {
+  description = "Secrets Manager secret ARN holding MaxMind GeoLite2 credentials (null in replay where disabled)."
+  value       = module.sec_lake.geoip_secret_arn
+}

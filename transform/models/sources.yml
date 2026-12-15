@@ -62,3 +62,30 @@ sources:
             description: "Sorted IAM group names for IAMUser; empty list otherwise."
           - name: ingest_date
             description: "UTC YYYY-MM-DD partition key matching s3://.../ingest_date=YYYY-MM-DD/."
+      - name: geoip_city_blocks_ipv4
+        description: "Weekly MaxMind GeoLite2 City IPv4 CIDR blocks parsed to NDJSON by ingestion/geoip_refresh (#27)."
+      - name: geoip_city_locations_en
+        description: "Weekly MaxMind GeoLite2 City English location metadata parsed to NDJSON by ingestion/geoip_refresh (#27)."
+      - name: geoip_asn_blocks_ipv4
+        description: "Weekly MaxMind GeoLite2 ASN IPv4 CIDR blocks parsed to NDJSON by ingestion/geoip_refresh (#27)."
+
+  - name: staged
+    schema: >-
+      {{
+        var('staged_database', none)
+        if var('staged_database', none) is not none
+        else (
+          'sec_live_staged'
+          if target.name == 'live'
+          else (
+            'sec_replay_staged'
+            if target.name == 'replay'
+            else env_var('CI_STAGED_DB', target.schema)
+          )
+        )
+      }}
+    tables:
+      - name: authentication
+        description: "Deduplicated OCSF authentication (3002) Iceberg table maintained by staging merge (#16)."
+      - name: api_activity
+        description: "Deduplicated OCSF API activity (6003) Iceberg table maintained by staging merge (#16)."

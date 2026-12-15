@@ -276,3 +276,26 @@ variable "iam_snapshot_target_accounts" {
     error_message = "iam_snapshot_target_accounts must be non-empty when enable_iam_snapshot is true."
   }
 }
+
+variable "enable_geoip_refresh" {
+  description = "Enable the weekly MaxMind GeoLite2 CSV refresh Lambda, Secrets Manager secret, and error alarm (#27)."
+  type        = bool
+  default     = false
+}
+
+variable "geoip_refresh_schedule_enabled" {
+  description = "Enable the weekly EventBridge schedule for the GeoLite2 refresh Lambda."
+  type        = bool
+  default     = false
+}
+
+variable "geoip_refresh_schedule_expression" {
+  description = "EventBridge schedule expression for the GeoLite2 refresh Lambda (default weekly Wednesday 04:00 UTC)."
+  type        = string
+  default     = "cron(0 4 ? * WED *)"
+
+  validation {
+    condition     = can(regex("^(rate|cron)\\(.+\\)$", var.geoip_refresh_schedule_expression))
+    error_message = "geoip_refresh_schedule_expression must be a valid EventBridge rate(...) or cron(...) expression."
+  }
+}

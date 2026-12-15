@@ -857,3 +857,86 @@ reproduce identical SCD2 intervals and state flags:
   enforces zero overlaps, zero gaps, single current row per `(account_id, principal_key)`,
   and valid posture/flag combinations. Run locally with DuckDB in CI or on Athena
   with `make dim-principal ENV=<security-live|security-replay>`.
+
+## GeoLite2 refresh, `geo_ranges`, and enrichment views (#27)
+
+Weekly MaxMind GeoLite2 City & ASN CSV downloads (`ingestion/geoip_refresh/`)
+read `{"account_id": ..., "license_key": ...}` from Secrets Manager
+(`<prefix>-<env>-maxmind-geolite2`, KMS-encrypted), archive the raw `.zip` files
+to `s3://<raw-bucket>/geoip/archives/<edition>/ingest_date=YYYY-MM-DD/`, and
+stream IPv4 CSV tables into gzipped UTF-8 NDJSON (`compresslevel=1`, with
+`city_blocks_ipv4` sharded across up to 8 parallel `-partXX.jsonl.gz` objects for
+Athena scan parallelism) exposed in `<prefix>_<env>_landing`
+with `ingest_date` partition projection (`date` `yyyy-MM-dd` `2026-12-01,NOW`):
+
+- Lambda sizing note: `docs/plan.md` initially sketched 512 MB; based on local
+  350k-row streaming benchmark scaling (~9.3 s at ~0.93 s per 350k rows for
+  integer CIDR parsing + gzip level 1, scaling linearly to ~3.5M GeoLite2 City
+  IPv4 rows plus CSV decoding and S3 upload), `sec-<env>-geoip-refresh` uses
+  `1769` MB (`1` full vCPU on arm64) and a `600` s timeout for comfortable
+  weekly headroom.
+
+- `geoip_city_blocks_ipv4` (`ingestion/geoip_refresh/city_blocks_schema.json`)
+- `geoip_city_locations_en` (`ingestion/geoip_refresh/city_locations_schema.json`)
+- `geoip_asn_blocks_ipv4` (`ingestion/geoip_refresh/asn_blocks_schema.json`)
+
+Every landing row records `geo_version` (`city=<ver>;asn=<ver>`), `ingested_at`,
+`refresh_run_id`, and `data_origin`, plus unsigned 32-bit IPv4 bounds
+(`ip_start_int`, `ip_end_int`) and `/16` bucket bounds (`start_bucket_16`,
+`end_bucket_16`).
+
+### `curated.geo_ranges`
+
+`transform/models/geo_ranges.sql` builds `<prefix>_<env>_curated.geo_ranges`
+(Iceberg Parquet/ZSTD partitioned by `range_kind` in `{'city', 'asn'}` and
+clustered via `ORDER BY range_kind, ip_bucket_16, ip_start_int` for row-group
+pruning) preferring the latest complete `(ingest_date, refresh_run_id)` snapshot
+inside the trailing 35-day `ingest_date` window and falling back to the latest
+complete snapshot overall (unless `INGEST_DATE` is explicitly pinned) so a
+stalled weekly refresh never replaces `geo_ranges` with an empty table.
+`make geo-enrichment` validates all invariants on a staging Iceberg build and
+verifies both `city` and `asn` partitions are non-empty before atomic Glue
+promotion, tracking `sec_lake:previous_location` on the promoted table metadata
+so the immediately prior snapshot stays intact for concurrent cycle queries and
+only the superseded two-generation-old prefix is deleted. Until scheduled dbt
+orchestration is added in a follow-up ticket, run `make geo-enrichment` manually
+after weekly refreshes. Each CIDR block is replicated across every `/16` bucket
+(`ip_bucket_16` from `start_bucket_16` through `end_bucket_16`) it spans so rule
+queries can perform `/16` equality-pruned range joins:
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `range_kind` | `string` | Partition key: `city` or `asn`. |
+| `ip_bucket_16` | `int` | First-two-octet `/16` bucket index (`0..65535`). |
+| `ip_start_int` | `bigint` | Inclusive IPv4 start address as 32-bit unsigned integer. |
+| `ip_end_int` | `bigint` | Inclusive IPv4 end address as 32-bit unsigned integer. |
+| `network` | `string` | Canonical IPv4 CIDR string. |
+| `geo_country` | `string` | ISO country code (`city` rows; fallback registered/represented country). |
+| `geo_city` | `string` | English city name (`city` rows). |
+| `geo_lat` | `double` | Approximate latitude (`city` rows). |
+| `geo_lon` | `double` | Approximate longitude (`city` rows). |
+| `asn` | `bigint` | Autonomous System Number (`asn` rows). |
+| `asn_org` | `string` | Autonomous System organization name (`asn` rows). |
+| `geo_version` | `string` | Composite MaxMind release version (`city=<ver>;asn=<ver>`). |
+| `_source_ingest_date` | `string` | Source `ingest_date` partition. |
+| `_run_id` | `string` | Build run identifier. |
+| `_built_at` | `timestamp` | UTC build timestamp (`timestamp(6)`). |
+
+`transform/tests/assert_geo_ranges_invariants.sql` verifies valid integer bounds,
+`/16` bucket range (`0..65535`), non-empty `geo_version`, and zero overlapping
+ranges within any `(range_kind, ip_bucket_16)`.
+
+### `curated.v_authentication` and `curated.v_api_activity`
+
+Athena views over live `<prefix>_<env>_staged.authentication` and
+`<prefix>_<env>_staged.api_activity` left-joined separately to `city` and `asn`
+partitions of `curated.geo_ranges` on `ip_bucket_16` equality and
+`ip_int BETWEEN ip_start_int AND ip_end_int`. Because these are SQL views over
+live `staged.*` tables, every newly arrived IPv4 event is enriched in the cycle
+it appears without rebuilding `geo_ranges`. Per decision D6, IPv6, null, or
+non-IP `src_ip` values are skipped cleanly with null `geo_country`, `geo_city`,
+`geo_lat`, `geo_lon`, `asn`, `asn_org`, and `geo_version`. Note: when Week 4
+location rules begin querying `v_authentication` / `v_api_activity` during
+cycles, grant `detect` read access (`glue:GetTable` on `${curated_database}`
+views and `geo_ranges`, plus `s3:GetObject`/`ListBucket` on
+`warehouse/${curated_database}/geo_ranges_data/*`) in `detect.json.tftpl`.

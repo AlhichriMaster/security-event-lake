@@ -231,3 +231,29 @@ make dim-principal ENV=security-live PROFILE=sec-security-admin
 ```
 
 Note: passing `START=` or `END=` (`YYYY-MM-DD`) to `make dim-principal` or `dbt run` writes to a diagnostic window table (`dim_principal__window_<start|begin>_<end|latest>`) without modifying canonical `dim_principal`; canonical builds read all archived snapshots. `make dim-principal` executes in `sec-<env>-writer`, so run it outside a 5-minute cycle window (or expect `Guard` to skip overlapping cycles until completion / cancel queries older than 360 s).
+
+## Enabling GeoLite2 Refresh and Enrichment Views (#27)
+
+1. `enable_geoip_refresh` is enabled by default in `security-live` (`false` in `security-replay`). Apply `security-live` to create `sec-live-maxmind-geolite2`, `sec-live-geoip-refresh`, the Wednesday 04:00 UTC EventBridge schedule, and the three `geoip_*` Glue landing tables.
+2. Store your MaxMind account ID and license key once in Secrets Manager (values are never committed to Terraform or logs):
+
+```bash
+aws secretsmanager put-secret-value \
+  --secret-id sec-live-maxmind-geolite2 \
+  --secret-string '{"account_id":"<maxmind-account-id>","license_key":"<maxmind-license-key>"}' \
+  --region us-east-1 \
+  --profile sec-security-admin
+```
+
+3. Run an initial GeoLite2 download and build `curated.geo_ranges`, `curated.v_authentication`, and `curated.v_api_activity`:
+
+```bash
+make geoip-refresh ENV=security-live PROFILE=sec-security-admin
+make geo-enrichment ENV=security-live PROFILE=sec-security-admin
+```
+
+Until the scheduled dbt build job (`docs/plan.md` 6.5) lands in a follow-up ticket, the Wednesday 04:00 UTC EventBridge schedule refreshes only the raw `geoip/*` landing tables; re-run `make geo-enrichment ENV=security-live PROFILE=sec-security-admin` after weekly refreshes to publish new `geo_version` releases to `curated.geo_ranges`.
+
+To seed `security-replay` deterministically with a pinned GeoLite2 release, copy an archived `geoip/{city_blocks_ipv4,city_locations_en,asn_blocks_ipv4}/ingest_date=YYYY-MM-DD/` prefix into the replay raw bucket before running `make geo-enrichment ENV=security-replay PROFILE=sec-security-admin`.
+
+Note: `make geo-enrichment` executes its `geo_ranges` CTAS in `sec-<env>-writer`, so run it outside a 5-minute cycle window (or expect `Guard` to skip overlapping cycles until completion and cancel writer queries running past `orphan_age_seconds = 360`).

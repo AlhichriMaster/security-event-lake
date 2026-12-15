@@ -23,3 +23,6 @@ state_bucket_name = "sec-tfstate-xxxxxxxx"
 
 # Enable in week 3 (#26) after management and sandbox deploy iam_snapshot_read (requires sandbox_account_id):
 # enable_iam_snapshot = true
+
+# GeoLite2 refresh (#27) is enabled by default in security-live. After apply, populate MaxMind credentials once:
+# aws secretsmanager put-secret-value --secret-id sec-live-maxmind-geolite2 --secret-string '{"account_id":"<id>","license_key":"<key>"}' --profile sec-security-admin

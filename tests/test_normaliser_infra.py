@@ -379,6 +379,7 @@ def test_every_landing_table_uses_projection_and_correct_storage(landing_tables)
         "projection",
         "projection_batch",
         "iam_inventory",
+        "geoip",
     }
     table = resources("aws_glue_catalog_table")["landing"]
     setting(table, "for_each", "local.landing_tables")

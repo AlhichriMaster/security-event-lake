@@ -17,6 +17,8 @@ module "sec_lake" {
   data_origin                       = "capture"
   enable_merge                      = true
   cycle_schedule_enabled            = false
+  enable_geoip_refresh              = false
+  geoip_refresh_schedule_enabled    = false
   ops_alert_emails                  = var.ops_alert_emails
   alert_emails                      = var.alert_emails
   writer_workgroup                  = module.platform.writer_workgroup

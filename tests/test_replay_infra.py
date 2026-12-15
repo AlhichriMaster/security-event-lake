@@ -101,6 +101,12 @@ REPLAY_EXPR_VALUES = {
     "aws_cloudwatch_log_group.iam_snapshot[0].arn": (
         '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-iam-snapshot"'
     ),
+    "aws_cloudwatch_log_group.geoip_refresh[0].arn": (
+        '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-geoip-refresh"'
+    ),
+    "aws_secretsmanager_secret.maxmind_geolite2[0].arn": (
+        '"arn:aws:secretsmanager:us-east-1:111111111111:secret:sec-replay-maxmind-geolite2-AbCdEf"'
+    ),
     "local.iam_snapshot_target_role_arns": "[]",
 }
 
@@ -187,6 +193,9 @@ def test_replay_and_live_expose_cycle_and_alert_outputs():
         "iam_inventory_table_name",
         "iam_snapshot_function_name",
         "iam_snapshot_role_arn",
+        "geoip_table_names",
+        "geoip_refresh_function_name",
+        "geoip_secret_arn",
     }
     exported = set(re.findall(r'^output "([^"]+)"', REPLAY_OUTPUTS, re.MULTILINE))
     assert required_replay_outputs <= exported

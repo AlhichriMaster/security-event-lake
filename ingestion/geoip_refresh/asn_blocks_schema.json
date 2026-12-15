@@ -1,0 +1,13 @@
+[
+  {"name": "geo_version", "type": "string"},
+  {"name": "ingested_at", "type": "timestamp"},
+  {"name": "refresh_run_id", "type": "string"},
+  {"name": "data_origin", "type": "string"},
+  {"name": "network", "type": "string"},
+  {"name": "ip_start_int", "type": "bigint"},
+  {"name": "ip_end_int", "type": "bigint"},
+  {"name": "start_bucket_16", "type": "int"},
+  {"name": "end_bucket_16", "type": "int"},
+  {"name": "autonomous_system_number", "type": "bigint"},
+  {"name": "autonomous_system_organization", "type": "string"}
+]

@@ -1,0 +1,182 @@
+{{
+  config(
+    materialized='table',
+    table_type='iceberg',
+    format='parquet',
+    write_compression='zstd',
+    partitioned_by=['range_kind']
+  )
+}}
+
+WITH city_block_runs AS (
+  SELECT
+    ingest_date,
+    refresh_run_id,
+    MAX(ingested_at) AS ingested_at
+  FROM {{ source('landing', 'geoip_city_blocks_ipv4') }}
+  {% if var('ingest_date', none) is not none %}
+  WHERE ingest_date = '{{ var("ingest_date") }}'
+  {% endif %}
+  GROUP BY ingest_date, refresh_run_id
+),
+city_location_runs AS (
+  SELECT
+    ingest_date,
+    refresh_run_id,
+    MAX(ingested_at) AS ingested_at
+  FROM {{ source('landing', 'geoip_city_locations_en') }}
+  {% if var('ingest_date', none) is not none %}
+  WHERE ingest_date = '{{ var("ingest_date") }}'
+  {% endif %}
+  GROUP BY ingest_date, refresh_run_id
+),
+asn_block_runs AS (
+  SELECT
+    ingest_date,
+    refresh_run_id,
+    MAX(ingested_at) AS ingested_at
+  FROM {{ source('landing', 'geoip_asn_blocks_ipv4') }}
+  {% if var('ingest_date', none) is not none %}
+  WHERE ingest_date = '{{ var("ingest_date") }}'
+  {% endif %}
+  GROUP BY ingest_date, refresh_run_id
+),
+complete_runs AS (
+  SELECT
+    cb.ingest_date,
+    cb.refresh_run_id,
+    cb.ingested_at
+  FROM city_block_runs AS cb
+  INNER JOIN city_location_runs AS cl
+    ON cb.ingest_date = cl.ingest_date
+    AND cb.refresh_run_id = cl.refresh_run_id
+  INNER JOIN asn_block_runs AS ab
+    ON cb.ingest_date = ab.ingest_date
+    AND cb.refresh_run_id = ab.refresh_run_id
+),
+recent_chosen_run AS (
+  SELECT
+    ingest_date,
+    refresh_run_id
+  FROM complete_runs
+  {% if var('ingest_date', none) is not none %}
+  WHERE ingest_date = '{{ var("ingest_date") }}'
+  {% elif var('built_at', none) is not none %}
+  WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
+  {% else %}
+  WHERE ingest_date >= date_format(CURRENT_DATE - INTERVAL '35' DAY, '%Y-%m-%d')
+  {% endif %}
+  ORDER BY ingest_date DESC, ingested_at DESC, refresh_run_id DESC
+  LIMIT 1
+),
+fallback_chosen_run AS (
+  SELECT
+    ingest_date,
+    refresh_run_id
+  FROM complete_runs
+  {% if var('ingest_date', none) is not none %}
+  WHERE 1 = 0
+  {% endif %}
+  ORDER BY ingest_date DESC, ingested_at DESC, refresh_run_id DESC
+  LIMIT 1
+),
+chosen_run AS (
+  SELECT ingest_date, refresh_run_id FROM recent_chosen_run
+  UNION ALL
+  SELECT ingest_date, refresh_run_id
+  FROM fallback_chosen_run
+  WHERE NOT EXISTS (SELECT 1 FROM recent_chosen_run)
+),
+locations AS (
+  SELECT
+    l.geoname_id,
+    l.country_iso_code,
+    l.city_name
+  FROM {{ source('landing', 'geoip_city_locations_en') }} AS l
+  INNER JOIN chosen_run AS r
+    ON l.ingest_date = r.ingest_date
+    AND l.refresh_run_id = r.refresh_run_id
+),
+city_ranges AS (
+  SELECT
+    'city' AS range_kind,
+    CAST(t.ip_bucket_16 AS INTEGER) AS ip_bucket_16,
+    CAST(cb.ip_start_int AS BIGINT) AS ip_start_int,
+    CAST(cb.ip_end_int AS BIGINT) AS ip_end_int,
+    cb.network,
+    COALESCE(
+      loc_primary.country_iso_code,
+      loc_registered.country_iso_code,
+      loc_represented.country_iso_code
+    ) AS geo_country,
+    COALESCE(
+      loc_primary.city_name,
+      loc_registered.city_name,
+      loc_represented.city_name
+    ) AS geo_city,
+    CAST(cb.latitude AS DOUBLE) AS geo_lat,
+    CAST(cb.longitude AS DOUBLE) AS geo_lon,
+    CAST(NULL AS BIGINT) AS asn,
+    CAST(NULL AS VARCHAR) AS asn_org,
+    cb.geo_version,
+    r.ingest_date AS _source_ingest_date
+  FROM {{ source('landing', 'geoip_city_blocks_ipv4') }} AS cb
+  INNER JOIN chosen_run AS r
+    ON cb.ingest_date = r.ingest_date
+    AND cb.refresh_run_id = r.refresh_run_id
+  LEFT JOIN locations AS loc_primary
+    ON cb.geoname_id = loc_primary.geoname_id
+  LEFT JOIN locations AS loc_registered
+    ON cb.registered_country_geoname_id = loc_registered.geoname_id
+  LEFT JOIN locations AS loc_represented
+    ON cb.represented_country_geoname_id = loc_represented.geoname_id
+  CROSS JOIN UNNEST(sequence(CAST(cb.start_bucket_16 AS INTEGER), CAST(cb.end_bucket_16 AS INTEGER))) AS t(ip_bucket_16)
+),
+asn_ranges AS (
+  SELECT
+    'asn' AS range_kind,
+    CAST(t.ip_bucket_16 AS INTEGER) AS ip_bucket_16,
+    CAST(ab.ip_start_int AS BIGINT) AS ip_start_int,
+    CAST(ab.ip_end_int AS BIGINT) AS ip_end_int,
+    ab.network,
+    CAST(NULL AS VARCHAR) AS geo_country,
+    CAST(NULL AS VARCHAR) AS geo_city,
+    CAST(NULL AS DOUBLE) AS geo_lat,
+    CAST(NULL AS DOUBLE) AS geo_lon,
+    CAST(ab.autonomous_system_number AS BIGINT) AS asn,
+    ab.autonomous_system_organization AS asn_org,
+    ab.geo_version,
+    r.ingest_date AS _source_ingest_date
+  FROM {{ source('landing', 'geoip_asn_blocks_ipv4') }} AS ab
+  INNER JOIN chosen_run AS r
+    ON ab.ingest_date = r.ingest_date
+    AND ab.refresh_run_id = r.refresh_run_id
+  CROSS JOIN UNNEST(sequence(CAST(ab.start_bucket_16 AS INTEGER), CAST(ab.end_bucket_16 AS INTEGER))) AS t(ip_bucket_16)
+),
+combined AS (
+  SELECT * FROM city_ranges
+  UNION ALL
+  SELECT * FROM asn_ranges
+)
+SELECT
+  range_kind,
+  ip_bucket_16,
+  ip_start_int,
+  ip_end_int,
+  network,
+  geo_country,
+  geo_city,
+  geo_lat,
+  geo_lon,
+  asn,
+  asn_org,
+  geo_version,
+  _source_ingest_date,
+  '{{ invocation_id }}' AS _run_id,
+  {% if var('built_at', none) is not none %}
+  CAST(TIMESTAMP '{{ var("built_at") }}' AS timestamp(6)) AS _built_at
+  {% else %}
+  CAST(CURRENT_TIMESTAMP AS timestamp(6)) AS _built_at
+  {% endif %}
+FROM combined
+ORDER BY range_kind, ip_bucket_16, ip_start_int

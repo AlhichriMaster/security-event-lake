@@ -87,3 +87,97 @@ models:
         description: "Latest ingest_date included in this build."
         data_tests:
           - not_null
+
+  - name: geo_ranges
+    description: "Weekly IPv4 City & ASN range table replicated across every /16 bucket spanned (#27, docs/plan.md 6.5)."
+    columns:
+      - name: range_kind
+        description: "Range family discriminant: city or asn."
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["city", "asn"]
+      - name: ip_bucket_16
+        description: "First-two-octet /16 bucket index (0..65535) for equality join pruning."
+        data_tests:
+          - not_null
+      - name: ip_start_int
+        description: "Inclusive IPv4 start address as 32-bit unsigned integer."
+        data_tests:
+          - not_null
+      - name: ip_end_int
+        description: "Inclusive IPv4 end address as 32-bit unsigned integer."
+        data_tests:
+          - not_null
+      - name: network
+        description: "Source IPv4 CIDR block string."
+        data_tests:
+          - not_null
+      - name: geo_country
+        description: "ISO 3166-1 alpha-2 country code (city rows only)."
+      - name: geo_city
+        description: "English city name (city rows only)."
+      - name: geo_lat
+        description: "Approximate latitude (city rows only)."
+      - name: geo_lon
+        description: "Approximate longitude (city rows only)."
+      - name: asn
+        description: "Autonomous System Number (asn rows only)."
+      - name: asn_org
+        description: "Autonomous System organization name (asn rows only)."
+      - name: geo_version
+        description: "Composite MaxMind release version (city=<ver>;asn=<ver>)."
+        data_tests:
+          - not_null
+      - name: _source_ingest_date
+        description: "UTC ingest_date partition of the source GeoLite2 snapshot."
+        data_tests:
+          - not_null
+      - name: _run_id
+        description: "dbt or tool build run identifier."
+        data_tests:
+          - not_null
+      - name: _built_at
+        description: "UTC build timestamp."
+        data_tests:
+          - not_null
+
+  - name: v_authentication
+    description: "Athena enrichment view joining staged.authentication to curated.geo_ranges on /16 bucket + integer range (IPv6 skipped as null per D6, #27)."
+    columns:
+      - name: event_uid
+        description: "Event identifier carried from staged.authentication."
+      - name: geo_country
+        description: "ISO country code from GeoLite2 City."
+      - name: geo_city
+        description: "English city name from GeoLite2 City."
+      - name: geo_lat
+        description: "Approximate latitude from GeoLite2 City."
+      - name: geo_lon
+        description: "Approximate longitude from GeoLite2 City."
+      - name: asn
+        description: "Autonomous System Number from GeoLite2 ASN."
+      - name: asn_org
+        description: "Autonomous System organization from GeoLite2 ASN."
+      - name: geo_version
+        description: "GeoLite2 release version used for enrichment (null when unenriched)."
+
+  - name: v_api_activity
+    description: "Athena enrichment view joining staged.api_activity to curated.geo_ranges on /16 bucket + integer range (IPv6 skipped as null per D6, #27)."
+    columns:
+      - name: event_uid
+        description: "Event identifier carried from staged.api_activity."
+      - name: geo_country
+        description: "ISO country code from GeoLite2 City."
+      - name: geo_city
+        description: "English city name from GeoLite2 City."
+      - name: geo_lat
+        description: "Approximate latitude from GeoLite2 City."
+      - name: geo_lon
+        description: "Approximate longitude from GeoLite2 City."
+      - name: asn
+        description: "Autonomous System Number from GeoLite2 ASN."
+      - name: asn_org
+        description: "Autonomous System organization from GeoLite2 ASN."
+      - name: geo_version
+        description: "GeoLite2 release version used for enrichment (null when unenriched)."
