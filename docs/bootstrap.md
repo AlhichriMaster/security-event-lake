@@ -181,3 +181,20 @@ AWS_PROFILE=sec-stratus-runner stratus status
 ```
 
 Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner, IAM Identity Center roles and SAML provider, and the sandbox CI plan role and GitHub OIDC provider from direct IAM changes.
+
+## Enabling GuardDuty (Week 3)
+
+1. In local, git-ignored `infra/envs/management/terraform.tfvars`, set `enable_guardduty_delegation = true` and run `make apply ENV=management`.
+2. Designating `security` as delegated administrator may auto-create a GuardDuty detector in `security-live` (`us-east-1`). Check before applying `security-live`:
+
+```bash
+aws guardduty list-detectors --region us-east-1 --profile sec-security-admin
+```
+
+If `DetectorIds` is non-empty, import the existing detector first so Terraform adopts it cleanly:
+
+```bash
+terraform -chdir=infra/envs/security-live import 'module.sec_lake.aws_guardduty_detector.main[0]' <detector-id>
+```
+
+3. Set `enable_guardduty = true`, `sandbox_account_id`, and `sandbox_account_email` in `infra/envs/security-live/terraform.tfvars`, refresh `TFVARS_MANAGEMENT` and `TFVARS_SECURITY_LIVE` Actions secrets, and run `make apply ENV=security-live`.

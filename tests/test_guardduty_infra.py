@@ -131,3 +131,28 @@ def test_invalid_live_guardduty_inputs_rejected(tmp_path, overrides):
         overrides,
     )
     assert "Invalid value for variable" in result.stderr
+
+
+def test_normaliser_read_policy_covers_every_raw_eventbridge_wildcard():
+    raw_arn = "arn:aws:s3:::sec-live-raw-offline"
+    normaliser_policy = json.loads(
+        (ROOT / "infra/modules/sec_lake/policies/normaliser.json.tftpl")
+        .read_text()
+        .replace("${raw_bucket_arn}", raw_arn)
+        .replace("${landing_bucket_arn}", "arn:aws:s3:::sec-live-landing-offline")
+        .replace("${kms_key_arn}", "arn:aws:kms:us-east-1:111111111111:key/test")
+        .replace("${queue_arn}", "arn:aws:sqs:us-east-1:111111111111:sec-live-raw-objects")
+        .replace("${log_group_arn}", "arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/n")
+    )
+    read_stmt = next(s for s in normaliser_policy["Statement"] if "s3:GetObject" in s["Action"])
+    prefixes = [res.removeprefix(f"{raw_arn}/").removesuffix("*") for res in read_stmt["Resource"]]
+    pattern_files = sorted(
+        (ROOT / "infra/modules/sec_lake/policies").glob("raw-*-pattern.json.tftpl")
+    )
+    assert len(pattern_files) >= 2
+    for path in pattern_files:
+        doc = json.loads(path.read_text().replace("${bucket_name}", "sec-live-raw-offline"))
+        wildcard = doc["detail"]["object"]["key"][0]["wildcard"]
+        assert any(wildcard.startswith(prefix) for prefix in prefixes), (
+            f"{path.name} wildcard {wildcard!r} not covered by normaliser read prefixes {prefixes}"
+        )

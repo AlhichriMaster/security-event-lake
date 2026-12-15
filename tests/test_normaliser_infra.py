@@ -44,7 +44,7 @@ def test_execution_policy_exact_frozen_permissions(tmp_path):
             {
                 "Effect": "Allow",
                 "Action": ["s3:GetObject", "s3:GetObjectVersion"],
-                "Resource": f"{RAW_ARN}/cloudtrail/*",
+                "Resource": [f"{RAW_ARN}/cloudtrail/*", f"{RAW_ARN}/guardduty/AWSLogs/*"],
             },
             {"Effect": "Allow", "Action": "s3:PutObject", "Resource": f"{LANDING_ARN}/landing/*"},
             {

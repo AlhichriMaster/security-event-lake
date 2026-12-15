@@ -167,7 +167,7 @@ def test_raw_policy_tls_and_exact_cloudtrail_permissions(bucket_policy):
     }
     gd_put = next(s for s in gd_allows if s["Action"] == "s3:PutObject")
     assert gd_put["Effect"] == "Allow"
-    assert gd_put["Resource"] == f"{BUCKET_ARN}/guardduty/*"
+    assert gd_put["Resource"] == f"{BUCKET_ARN}/guardduty/AWSLogs/*"
     assert gd_put["Condition"] == {
         "StringEquals": {"aws:SourceAccount": "111111111111", "aws:SourceArn": DETECTOR_ARN}
     }

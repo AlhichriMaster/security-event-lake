@@ -70,7 +70,7 @@
       "Effect": "Allow",
       "Principal": {"Service": "guardduty.amazonaws.com"},
       "Action": "s3:PutObject",
-      "Resource": "${bucket_arn}/guardduty/*",
+      "Resource": "${bucket_arn}/guardduty/AWSLogs/*",
       "Condition": {
         "StringEquals": {
           "aws:SourceAccount": "${security_account_id}",
