@@ -101,3 +101,18 @@ output "merge_read_settle_seconds" {
   description = "Seconds landing rows must age before staging merge reads them."
   value       = module.sec_lake.merge_read_settle_seconds
 }
+
+output "iam_inventory_table_name" {
+  description = "Glue table name for raw IAM inventory snapshots."
+  value       = module.sec_lake.iam_inventory_table_name
+}
+
+output "iam_snapshot_function_name" {
+  description = "IAM snapshot Lambda function name (null in replay where disabled)."
+  value       = module.sec_lake.iam_snapshot_function_name
+}
+
+output "iam_snapshot_role_arn" {
+  description = "IAM snapshot Lambda execution role ARN (null in replay where disabled)."
+  value       = module.sec_lake.iam_snapshot_role_arn
+}

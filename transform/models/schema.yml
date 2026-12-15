@@ -1,0 +1,89 @@
+version: 2
+
+models:
+  - name: dim_principal
+    description: "SCD2 principal dimension built from all archived IAM inventory snapshots (#26, docs/plan.md 6.5)."
+    columns:
+      - name: principal_version_id
+        description: "Deterministic version identifier derived from account_id, principal_key, valid_from, and known flag."
+        data_tests:
+          - not_null
+          - unique
+      - name: account_id
+        description: "12-digit AWS account ID."
+        data_tests:
+          - not_null
+      - name: principal_key
+        description: "Stable identity key matching normaliser events."
+        data_tests:
+          - not_null
+      - name: principal_arn
+        description: "AWS IAM principal ARN."
+        data_tests:
+          - not_null
+      - name: principal_id
+        description: "AWS principal ID (UserId, RoleId, or account ID for Root)."
+        data_tests:
+          - not_null
+      - name: principal_type
+        description: "Principal kind: IAMUser, IAMRole, or Root."
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["IAMUser", "IAMRole", "Root"]
+      - name: principal_name
+        description: "IAM principal name."
+        data_tests:
+          - not_null
+      - name: path
+        description: "IAM path (null for Root)."
+      - name: created_at
+        description: "UTC principal creation time (null for Root)."
+      - name: has_console
+        description: "Console login profile enabled flag (null when unknown or deleted)."
+      - name: mfa_enabled
+        description: "MFA device active flag (null for IAMRole, unknown, or deleted)."
+      - name: access_key_ids
+        description: "Sorted list of access key IDs (null when unknown or deleted)."
+      - name: active_access_key_count
+        description: "Count of active access keys (null when unknown or deleted)."
+      - name: policies
+        description: "Sorted list of direct, inline, and group policies (null when unknown or deleted)."
+      - name: permissions_boundary_arn
+        description: "Permissions boundary ARN if attached."
+      - name: groups
+        description: "Sorted list of group memberships for IAMUser (null when unknown or deleted)."
+      - name: valid_from
+        description: "Inclusive UTC start of validity interval."
+        data_tests:
+          - not_null
+      - name: valid_to
+        description: "Exclusive UTC end of validity interval; null when is_current is true."
+      - name: is_current
+        description: "Whether this version is the latest observed state for the principal."
+        data_tests:
+          - not_null
+      - name: is_deleted
+        description: "Whether the principal was absent at this snapshot."
+        data_tests:
+          - not_null
+      - name: principal_state_known
+        description: "False for synthetic pre-first-snapshot intervals starting at 1970-01-01; true once observed."
+        data_tests:
+          - not_null
+      - name: _run_id
+        description: "dbt or tool build run identifier."
+        data_tests:
+          - not_null
+      - name: _built_at
+        description: "UTC build timestamp."
+        data_tests:
+          - not_null
+      - name: _source_start_date
+        description: "Earliest ingest_date included in this build."
+        data_tests:
+          - not_null
+      - name: _source_end_date
+        description: "Latest ingest_date included in this build."
+        data_tests:
+          - not_null

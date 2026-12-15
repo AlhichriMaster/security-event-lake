@@ -1,0 +1,32 @@
+security_event_lake:
+  target: live
+  outputs:
+    live:
+      type: athena
+      s3_staging_dir: "s3://<platform-bucket>/athena-results/writer/"
+      s3_data_dir: "s3://<platform-bucket>/warehouse/"
+      region_name: us-east-1
+      schema: sec_live_curated
+      database: awsdatacatalog
+      work_group: sec-live-writer
+      aws_profile_name: sec-security-admin
+      threads: 2
+    replay:
+      type: athena
+      s3_staging_dir: "s3://<replay-platform-bucket>/athena-results/writer/"
+      s3_data_dir: "s3://<replay-platform-bucket>/warehouse/"
+      region_name: us-east-1
+      schema: sec_replay_curated
+      database: awsdatacatalog
+      work_group: sec-replay-writer
+      aws_profile_name: sec-security-admin
+      threads: 2
+    ci:
+      type: athena
+      s3_staging_dir: "s3://<platform-bucket>/athena-results/ci/"
+      s3_data_dir: "s3://<platform-bucket>/warehouse/"
+      region_name: us-east-1
+      schema: "{{ env_var('CI_DB') }}"
+      database: awsdatacatalog
+      work_group: sec-live-ci
+      threads: 2

@@ -69,6 +69,11 @@ def policies(request, tmp_path_factory):
         assert set(found) == {
             name,
             "ci_plan" if resource_type == "aws_iam_role" else "ci_plan_deny_object_reads",
+            (
+                "iam_snapshot_read"
+                if resource_type == "aws_iam_role"
+                else "iam_snapshot_read_policy"
+            ),
         }
         match = re.search(
             rf"\b{attribute}\s*=\s*(templatefile\(.*?\n  }}\))",
@@ -126,6 +131,7 @@ def test_protection_denies_changes_to_runner_sso_and_ci_identities(policies):
             f"arn:aws:iam::{account}:role/aws-reserved/sso.amazonaws.com/*",
             f"arn:aws:iam::{account}:saml-provider/AWSSSO_*",
             f"arn:aws:iam::{account}:role/{ci_role_name}",
+            f"arn:aws:iam::{account}:role/sec-iam-snapshot-read",
             f"arn:aws:iam::{account}:oidc-provider/token.actions.githubusercontent.com",
         ],
     }
@@ -215,3 +221,35 @@ def test_valid_sso_admin_role_name_patterns_are_accepted(tmp_path, pattern):
     assert result.returncode == 0, result.stderr
     assert "Invalid value for variable" not in result.stderr
     assert json.loads(result.stdout) == pattern
+
+
+def test_sandbox_iam_snapshot_read_role_and_validation(tmp_path):
+    role_body = resources("aws_iam_role")["iam_snapshot_read"]
+    assert "count = var.security_account_id != null ? 1 : 0" in role_body
+    trust = re.search(r"assume_role_policy\s*=\s*(templatefile\(.*?\n  }\))", role_body, re.DOTALL)
+    assert trust
+    expr = trust[1].replace("${path.module}", str(MODULE))
+    res = console(
+        tmp_path,
+        f"jsonencode(jsondecode({expr}))",
+        {"security_account_id": "111111111111"},
+    )
+    assert res.returncode == 0, res.stderr
+    assert json.loads(json.loads(res.stdout)) == {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Principal": {"AWS": "arn:aws:iam::111111111111:root"},
+                "Action": "sts:AssumeRole",
+                "Condition": {
+                    "ArnEquals": {
+                        "aws:PrincipalArn": "arn:aws:iam::111111111111:role/sec-live-iam-snapshot"
+                    },
+                    "StringLike": {"sts:RoleSessionName": "iam-snapshot-*"},
+                },
+            }
+        ],
+    }
+    bad = console(tmp_path, "var.security_account_id", {"security_account_id": "222222222222"})
+    assert "Invalid value for variable" in bad.stderr
