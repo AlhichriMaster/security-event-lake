@@ -77,9 +77,12 @@ resource "aws_s3_bucket_lifecycle_configuration" "raw" {
 resource "aws_s3_bucket_policy" "raw" {
   bucket = aws_s3_bucket.raw.id
   policy = templatefile("${path.module}/policies/raw-bucket.json.tftpl", {
-    bucket_arn         = aws_s3_bucket.raw.arn
-    organization_trail = var.organization_trail
-    trail_arn          = local.organization_trail_arn
+    bucket_arn             = aws_s3_bucket.raw.arn
+    organization_trail     = var.organization_trail
+    trail_arn              = local.organization_trail_arn
+    guardduty_enabled      = var.guardduty != null
+    guardduty_detector_arn = var.guardduty != null ? aws_guardduty_detector.main[0].arn : ""
+    security_account_id    = data.aws_caller_identity.current.account_id
   })
 
   depends_on = [aws_s3_bucket_public_access_block.raw]

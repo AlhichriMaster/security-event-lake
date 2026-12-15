@@ -7,7 +7,7 @@
       "Principal": {"Service": "events.amazonaws.com"},
       "Action": "sqs:SendMessage",
       "Resource": "${queue_arn}",
-      "Condition": {"ArnEquals": {"aws:SourceArn": "${rule_arn}"}}
+      "Condition": {"ArnEquals": {"aws:SourceArn": ["${rule_arn}", "${guardduty_rule_arn}"]}}
     },
     {
       "Sid": "DenyInsecureTransport",

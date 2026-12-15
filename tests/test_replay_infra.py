@@ -43,6 +43,12 @@ REPLAY_EXPR_VALUES = {
     "aws_cloudwatch_event_rule.raw_cloudtrail.arn": (
         '"arn:aws:events:us-east-1:111111111111:rule/sec-replay-raw-cloudtrail"'
     ),
+    "aws_cloudwatch_event_rule.raw_guardduty.arn": (
+        '"arn:aws:events:us-east-1:111111111111:rule/sec-replay-raw-guardduty"'
+    ),
+    "aws_guardduty_detector.main[0].arn": (
+        '"arn:aws:guardduty:us-east-1:111111111111:detector/replay"'
+    ),
     "aws_cloudwatch_event_rule.cycle_failed[0].arn": (
         '"arn:aws:events:us-east-1:111111111111:rule/sec-replay-cycle-failed"'
     ),
@@ -250,13 +256,17 @@ def test_all_policy_templates_are_covered_and_strictly_replay_scoped(tmp_path):
         serialized = json.dumps(doc)
         assert "sec-live" not in serialized and "sec_live" not in serialized, template_name
 
-        if template_name == "raw-cloudtrail-pattern.json.tftpl":
+        if template_name in {
+            "raw-cloudtrail-pattern.json.tftpl",
+            "raw-guardduty-pattern.json.tftpl",
+        }:
             assert doc["detail"]["bucket"]["name"] == ["sec-replay-raw-abcd1234"]
             continue
 
         assert doc["Version"] == "2012-10-17", template_name
         if template_name == "raw-bucket.json.tftpl":
             assert "cloudtrail.amazonaws.com" not in serialized
+            assert "guardduty.amazonaws.com" not in serialized
         if template_name not in {
             "normaliser-trust.json.tftpl",
             "landing-bucket.json.tftpl",

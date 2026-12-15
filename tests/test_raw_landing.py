@@ -13,8 +13,10 @@ ACCOUNT = "111111111111"
 QUEUE_ARN = f"arn:aws:sqs:us-east-1:{ACCOUNT}:sec-live-raw-objects"
 DLQ_ARN = f"{QUEUE_ARN}-dlq"
 RULE_ARN = f"arn:aws:events:us-east-1:{ACCOUNT}:rule/sec-live-raw-cloudtrail"
+GD_RULE_ARN = f"arn:aws:events:us-east-1:{ACCOUNT}:rule/sec-live-raw-guardduty"
 TOPIC_ARN = f"arn:aws:sns:us-east-1:{ACCOUNT}:sec-live-ops"
 WILDCARD = "cloudtrail/AWSLogs/*/CloudTrail/*.json.gz"
+GD_WILDCARD = "guardduty/AWSLogs/*/GuardDuty/*.jsonl.gz"
 
 
 def setting(body, name, expression):
@@ -85,6 +87,38 @@ def test_rendered_wildcard_filters_objects(event_pattern):
         assert not wildcard_matches(pattern, key), key
 
 
+def test_guardduty_event_pattern_filters_objects(tmp_path):
+    event_pattern = render_binding(
+        tmp_path,
+        "aws_cloudwatch_event_rule",
+        "raw_guardduty",
+        "event_pattern",
+        {"aws_s3_bucket.raw.id": BUCKET},
+    )
+    assert event_pattern == {
+        "source": ["aws.s3"],
+        "detail-type": ["Object Created"],
+        "detail": {
+            "bucket": {"name": [BUCKET]},
+            "object": {"key": [{"wildcard": GD_WILDCARD}]},
+        },
+    }
+    pattern = event_pattern["detail"]["object"]["key"][0]["wildcard"]
+    for account in ["111111111111", "222222222222"]:
+        assert wildcard_matches(
+            pattern,
+            f"guardduty/AWSLogs/{account}/GuardDuty/us-east-1/2026/12/15/abcd1234.jsonl.gz",
+        )
+    for key in [
+        "guardduty/",
+        "guardduty/AWSLogs/111111111111/GuardDuty/us-east-1/2026/12/15/testing",
+        "guardduty/AWSLogs/111111111111/GuardDuty/x.json.gz",
+        "guardduty/AWSLogs/111111111111/GuardDuty/x.jsonl.gz.extra",
+        "cloudtrail/AWSLogs/o-exampleorgid/111111111111/CloudTrail/us-east-1/2026/12/08/a.json.gz",
+    ]:
+        assert not wildcard_matches(pattern, key), key
+
+
 @pytest.mark.parametrize("name, arn", [("raw_objects", QUEUE_ARN), ("raw_objects_dlq", DLQ_ARN)])
 def test_queue_policies_are_scoped_and_tls_only(tmp_path, name, arn):
     policy = render_binding(
@@ -95,6 +129,7 @@ def test_queue_policies_are_scoped_and_tls_only(tmp_path, name, arn):
         {
             f"aws_sqs_queue.{name}.arn": arn,
             "aws_cloudwatch_event_rule.raw_cloudtrail.arn": RULE_ARN,
+            "aws_cloudwatch_event_rule.raw_guardduty.arn": GD_RULE_ARN,
         },
     )
     assert_policy(
@@ -103,7 +138,7 @@ def test_queue_policies_are_scoped_and_tls_only(tmp_path, name, arn):
         "events.amazonaws.com",
         "sqs:SendMessage",
         "sqs:*",
-        {"ArnEquals": {"aws:SourceArn": RULE_ARN}},
+        {"ArnEquals": {"aws:SourceArn": [RULE_ARN, GD_RULE_ARN]}},
     )
     setting(resources("aws_sqs_queue_policy")[name], "queue_url", f"aws_sqs_queue.{name}.id")
 
@@ -254,7 +289,9 @@ def test_names_and_resources_are_unconditional_for_both_environments():
         ("aws_sqs_queue", "raw_objects", "name", "raw-objects"),
         ("aws_sqs_queue", "raw_objects_dlq", "name", "raw-objects-dlq"),
         ("aws_cloudwatch_event_rule", "raw_cloudtrail", "name", "raw-cloudtrail"),
+        ("aws_cloudwatch_event_rule", "raw_guardduty", "name", "raw-guardduty"),
         ("aws_cloudwatch_event_target", "raw_objects", "target_id", "raw-objects"),
+        ("aws_cloudwatch_event_target", "raw_guardduty", "target_id", "raw-guardduty-objects"),
         ("aws_sns_topic", "ops", "name", "ops"),
         (
             "aws_cloudwatch_metric_alarm",
@@ -296,6 +333,7 @@ def test_live_wiring_and_outputs():
         "raw_dlq_url": "aws_sqs_queue.raw_objects_dlq.id",
         "ops_topic_arn": "aws_sns_topic.ops.arn",
         "raw_cloudtrail_rule_name": "aws_cloudwatch_event_rule.raw_cloudtrail.name",
+        "raw_guardduty_rule_name": "aws_cloudwatch_event_rule.raw_guardduty.name",
     }.items():
         for hcl, value in [(LAKE_HCL, reference), (LIVE_HCL, f"module.sec_lake.{name}")]:
             output = re.search(rf'^output "{name}" {{\n(.*?)^}}', hcl, re.MULTILINE | re.DOTALL)

@@ -139,3 +139,49 @@ variable "github_repository_id" {
     error_message = "github_repository_id must contain only digits."
   }
 }
+
+variable "enable_guardduty" {
+  description = "Enable the delegated GuardDuty detector, S3 export, and sandbox membership in week 3 (D5, #25)."
+  type        = bool
+  default     = false
+}
+
+variable "sandbox_account_id" {
+  description = "Sandbox member account ID enrolled in GuardDuty when enable_guardduty is true."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.sandbox_account_id == null || can(regex("^[0-9]{12}$", var.sandbox_account_id))
+    error_message = "sandbox_account_id must be null or a 12-digit AWS account ID."
+  }
+
+  validation {
+    condition = (
+      var.sandbox_account_id == null ||
+      (var.sandbox_account_id != var.security_account_id && var.sandbox_account_id != var.management_account_id)
+    )
+    error_message = "sandbox_account_id must be distinct from security_account_id and management_account_id."
+  }
+
+  validation {
+    condition     = !var.enable_guardduty || var.sandbox_account_id != null
+    error_message = "sandbox_account_id must be set when enable_guardduty is true."
+  }
+}
+
+variable "sandbox_account_email" {
+  description = "Root email address for the sandbox member account when enable_guardduty is true."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.sandbox_account_email == null || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.sandbox_account_email))
+    error_message = "sandbox_account_email must be null or a valid email address."
+  }
+
+  validation {
+    condition     = !var.enable_guardduty || var.sandbox_account_email != null
+    error_message = "sandbox_account_email must be set when enable_guardduty is true."
+  }
+}

@@ -67,6 +67,26 @@ output "raw_cloudtrail_rule_name" {
   value       = module.sec_lake.raw_cloudtrail_rule_name
 }
 
+output "raw_guardduty_rule_name" {
+  description = "Default-bus rule forwarding raw GuardDuty export objects."
+  value       = module.sec_lake.raw_guardduty_rule_name
+}
+
+output "guardduty_detector_id" {
+  description = "Delegated GuardDuty detector ID, or null when GuardDuty is disabled."
+  value       = module.sec_lake.guardduty_detector_id
+}
+
+output "guardduty_detector_arn" {
+  description = "Delegated GuardDuty detector ARN, or null when GuardDuty is disabled."
+  value       = module.sec_lake.guardduty_detector_arn
+}
+
+output "guardduty_publishing_destination_id" {
+  description = "GuardDuty S3 export destination ID, or null when GuardDuty is disabled."
+  value       = module.sec_lake.guardduty_publishing_destination_id
+}
+
 output "ci_plan_role_arn" {
   description = "GitHub OIDC role ARN for read-only Terraform plans."
   value       = aws_iam_role.ci_plan.arn

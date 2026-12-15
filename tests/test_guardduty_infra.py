@@ -1,0 +1,133 @@
+"""Offline proofs for GuardDuty delegation, S3 export, and sandbox membership (#25)."""
+
+import json
+import re
+
+import pytest
+from test_sec_lake_policies import (
+    GD_CONFIG,
+    LAKE,
+    LAKE_HCL,
+    LIVE,
+    LIVE_HCL,
+    ROOT,
+    console,
+    resources,
+)
+
+
+def setting(body, name, expression):
+    assert re.search(rf"^\s*{name}\s*=\s*{re.escape(expression)}\s*$", body, re.MULTILINE)
+
+
+@pytest.mark.parametrize("config, expected", [(None, 0), (GD_CONFIG, 1)])
+def test_guardduty_resources_are_gated_by_var_guardduty(tmp_path, config, expected):
+    for resource_type, name in [
+        ("aws_guardduty_detector", "main"),
+        ("aws_guardduty_organization_configuration", "main"),
+        ("aws_guardduty_member", "sandbox"),
+        ("aws_s3_object", "guardduty_prefix"),
+        ("aws_guardduty_publishing_destination", "raw"),
+    ]:
+        body = resources(resource_type)[name]
+        count = re.search(r"\bcount\s*=\s*([^\n]+)", body)
+        assert count, f"{resource_type}.{name} missing count"
+        result = console(tmp_path, LAKE, count[1], {"guardduty": config})
+        assert result.returncode == 0, result.stderr
+        assert not result.stderr
+        assert json.loads(result.stdout) == expected
+
+
+def test_guardduty_detector_org_member_and_export_settings():
+    detector = resources("aws_guardduty_detector")["main"]
+    setting(detector, "enable", "true")
+    setting(detector, "finding_publishing_frequency", "var.guardduty.finding_publishing_frequency")
+
+    org = resources("aws_guardduty_organization_configuration")["main"]
+    setting(org, "detector_id", "aws_guardduty_detector.main[0].id")
+    setting(org, "auto_enable_organization_members", '"NONE"')
+
+    member = resources("aws_guardduty_member")["sandbox"]
+    setting(member, "account_id", "var.guardduty.sandbox_account_id")
+    setting(member, "detector_id", "aws_guardduty_detector.main[0].id")
+    setting(member, "email", "var.guardduty.sandbox_account_email")
+    setting(member, "invite", "false")
+    assert re.search(
+        r"depends_on\s*=\s*\[[^\]]*aws_guardduty_organization_configuration\.main",
+        member,
+    )
+
+    prefix = resources("aws_s3_object")["guardduty_prefix"]
+    setting(prefix, "bucket", "aws_s3_bucket.raw.id")
+    setting(prefix, "key", '"guardduty/"')
+    setting(prefix, "kms_key_id", "var.kms_key_arn")
+
+    dest = resources("aws_guardduty_publishing_destination")["raw"]
+    setting(dest, "detector_id", "aws_guardduty_detector.main[0].id")
+    setting(dest, "destination_arn", '"${aws_s3_bucket.raw.arn}/guardduty"')
+    setting(dest, "destination_type", '"S3"')
+    setting(dest, "kms_key_arn", "var.kms_key_arn")
+    for dep in [
+        "aws_s3_bucket_policy.raw",
+        "aws_s3_bucket_ownership_controls.raw",
+        "aws_s3_bucket_server_side_encryption_configuration.raw",
+        "aws_s3_object.guardduty_prefix",
+    ]:
+        assert dep in dest
+
+
+def test_live_and_replay_guardduty_wiring():
+    live = re.search(r'^module "sec_lake" {\n(.*?)^}', LIVE_HCL, re.MULTILINE | re.DOTALL)
+    assert live
+    assert "guardduty = var.enable_guardduty ?" in live[1]
+    assert "sandbox_account_id    = var.sandbox_account_id" in live[1]
+    assert "sandbox_account_email = var.sandbox_account_email" in live[1]
+
+    replay_hcl = (ROOT / "infra/envs/security-replay/main.tf").read_text()
+    assert "guardduty" not in replay_hcl
+
+    for name, reference in {
+        "guardduty_detector_id": "one(aws_guardduty_detector.main[*].id)",
+        "guardduty_detector_arn": "one(aws_guardduty_detector.main[*].arn)",
+        "guardduty_publishing_destination_id": (
+            "one(aws_guardduty_publishing_destination.raw[*].destination_id)"
+        ),
+    }.items():
+        for hcl, value in [(LAKE_HCL, reference), (LIVE_HCL, f"module.sec_lake.{name}")]:
+            output = re.search(rf'^output "{name}" {{\n(.*?)^}}', hcl, re.MULTILINE | re.DOTALL)
+            assert output, name
+            setting(output[1], "value", value)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"guardduty": GD_CONFIG | {"sandbox_account_id": "bad"}},
+        {"guardduty": GD_CONFIG | {"sandbox_account_email": "not-an-email"}},
+        {"guardduty": GD_CONFIG | {"finding_publishing_frequency": "FIVE_MINUTES"}},
+    ],
+)
+def test_invalid_module_guardduty_inputs_rejected(tmp_path, overrides):
+    result = console(tmp_path, LAKE, "var.guardduty", overrides)
+    assert "Invalid value for variable" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"enable_guardduty": True},
+        {"enable_guardduty": True, "sandbox_account_id": "222222222222"},
+        {"sandbox_account_id": "111111111111"},
+        {"sandbox_account_id": "000000000000"},
+        {"sandbox_account_id": "bad"},
+        {"sandbox_account_email": "not-an-email"},
+    ],
+)
+def test_invalid_live_guardduty_inputs_rejected(tmp_path, overrides):
+    result = console(
+        tmp_path,
+        LIVE,
+        "[var.enable_guardduty, var.sandbox_account_id, var.sandbox_account_email]",
+        overrides,
+    )
+    assert "Invalid value for variable" in result.stderr

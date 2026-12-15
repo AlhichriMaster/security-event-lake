@@ -7,3 +7,8 @@ organization_id         = "o-exampleorgid"
 organization_trail_name = "sec-org-trail"
 # ops_alert_emails = ["you@example.com"]
 state_bucket_name = "sec-tfstate-xxxxxxxx"
+
+# Enable in week 3 (D5, #25) once management enables GuardDuty delegation.
+# enable_guardduty      = true
+# sandbox_account_id    = "222222222222"
+# sandbox_account_email = "sandbox@example.com"

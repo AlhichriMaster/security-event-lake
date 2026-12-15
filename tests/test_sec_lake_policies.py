@@ -29,6 +29,11 @@ LIVE_INPUTS = {
 }
 BUCKET_ARN = "arn:aws:s3:::sec-live-raw-offline"
 TRAIL_ARN = "arn:aws:cloudtrail:us-east-1:000000000000:trail/test-org-trail"
+DETECTOR_ARN = "arn:aws:guardduty:us-east-1:111111111111:detector/0123456789abcdef0123456789abcdef"
+GD_CONFIG = {
+    "sandbox_account_id": "222222222222",
+    "sandbox_account_email": "sandbox@example.com",
+}
 LAKE_INPUTS = {
     "env": "live",
     "kms_key_arn": "arn:aws:kms:us-east-1:111111111111:key/offline-test",
@@ -73,8 +78,12 @@ def rendered(result):
     return policy["Statement"]
 
 
-@pytest.fixture(params=[None, TRAIL], ids=["without-trail", "with-trail"])
+@pytest.fixture(
+    params=[(None, None), (TRAIL, None), (TRAIL, GD_CONFIG)],
+    ids=["without-trail", "with-trail", "with-trail-and-guardduty"],
+)
 def bucket_policy(request, tmp_path):
+    trail, gd = request.param
     body = resources("aws_s3_bucket_policy")["raw"]
     binding = re.search(r"policy\s*=\s*(templatefile\(.*?\n  }\))", body, re.DOTALL)
     assert binding, "Raw bucket policy must use a readable template"
@@ -84,14 +93,22 @@ def bucket_policy(request, tmp_path):
     expression = binding[1].replace("${path.module}", str(LAKE))
     expression = expression.replace("aws_s3_bucket.raw.arn", json.dumps(BUCKET_ARN))
     expression = expression.replace("local.organization_trail_arn", f"({arn_expression})")
+    expression = expression.replace("aws_guardduty_detector.main[0].arn", json.dumps(DETECTOR_ARN))
+    expression = expression.replace(
+        "data.aws_caller_identity.current.account_id", json.dumps("111111111111")
+    )
     expression = f"jsonencode(jsondecode({expression}))"
-    return request.param, rendered(
-        console(tmp_path, LAKE, expression, {"organization_trail": request.param})
+    return (
+        trail,
+        gd,
+        rendered(
+            console(tmp_path, LAKE, expression, {"organization_trail": trail, "guardduty": gd})
+        ),
     )
 
 
 def test_raw_policy_tls_and_exact_cloudtrail_permissions(bucket_policy):
-    trail, statements = bucket_policy
+    trail, gd, statements = bucket_policy
     assert statements[0] == {
         "Sid": "DenyInsecureTransport",
         "Effect": "Deny",
@@ -103,21 +120,23 @@ def test_raw_policy_tls_and_exact_cloudtrail_permissions(bucket_policy):
     if trail is None:
         assert len(statements) == 1
         assert "cloudtrail.amazonaws.com" not in json.dumps(statements)
+        assert "guardduty.amazonaws.com" not in json.dumps(statements)
         return
 
-    assert len(statements) == 4
-    allows = statements[1:]
-    for statement in allows:
+    cloudtrail_allows = [
+        s for s in statements[1:] if s["Principal"] == {"Service": "cloudtrail.amazonaws.com"}
+    ]
+    assert len(cloudtrail_allows) == 3
+    for statement in cloudtrail_allows:
         assert statement["Effect"] == "Allow"
-        assert statement["Principal"] == {"Service": "cloudtrail.amazonaws.com"}
         assert "NotAction" not in statement
         assert "NotResource" not in statement
         assert "NotPrincipal" not in statement
-    acl = [s for s in allows if s["Action"] == "s3:GetBucketAcl"]
+    acl = [s for s in cloudtrail_allows if s["Action"] == "s3:GetBucketAcl"]
     assert len(acl) == 1
     assert acl[0]["Resource"] == BUCKET_ARN
     assert acl[0]["Condition"] == {"StringEquals": {"aws:SourceArn": TRAIL_ARN}}
-    writes = [s for s in allows if s["Action"] == "s3:PutObject"]
+    writes = [s for s in cloudtrail_allows if s["Action"] == "s3:PutObject"]
     assert len(writes) == 2
     assert {s["Resource"] for s in writes} == {
         f"{BUCKET_ARN}/cloudtrail/AWSLogs/000000000000/*",
@@ -131,26 +150,49 @@ def test_raw_policy_tls_and_exact_cloudtrail_permissions(bucket_policy):
             }
         }
 
+    gd_allows = [
+        s for s in statements[1:] if s["Principal"] == {"Service": "guardduty.amazonaws.com"}
+    ]
+    if gd is None:
+        assert not gd_allows
+        assert len(statements) == 4
+        return
+    assert len(statements) == 6
+    assert len(gd_allows) == 2
+    gd_loc = next(s for s in gd_allows if s["Action"] == "s3:GetBucketLocation")
+    assert gd_loc["Effect"] == "Allow"
+    assert gd_loc["Resource"] == BUCKET_ARN
+    assert gd_loc["Condition"] == {
+        "StringEquals": {"aws:SourceAccount": "111111111111", "aws:SourceArn": DETECTOR_ARN}
+    }
+    gd_put = next(s for s in gd_allows if s["Action"] == "s3:PutObject")
+    assert gd_put["Effect"] == "Allow"
+    assert gd_put["Resource"] == f"{BUCKET_ARN}/guardduty/*"
+    assert gd_put["Condition"] == {
+        "StringEquals": {"aws:SourceAccount": "111111111111", "aws:SourceArn": DETECTOR_ARN}
+    }
+
 
 def test_kms_binding_and_permissions(tmp_path):
-    binding = re.search(
-        r"additional_kms_policy_documents\s*=\s*\[(templatefile\(.*?\n  }\))\]",
+    block = re.search(
+        r"additional_kms_policy_documents\s*=\s*\[(.*?)\n  \]",
         LIVE_HCL,
         re.DOTALL,
     )
-    assert binding, "Platform KMS extension must use a readable template"
-    # Every template input must come directly from variables, preventing a cycle.
-    assert re.findall(r"^\s+\w+\s*=\s*(.+)$", binding[1], re.MULTILINE) == [
+    assert block, "Platform KMS extension must pass a list of templatefile calls"
+    templates = re.findall(r"templatefile\(.*?\n    \}\)", block[1], re.DOTALL)
+    assert len(templates) == 2
+
+    ct_expr = templates[0].replace("${path.module}", str(LIVE))
+    assert re.findall(r"^\s+\w+\s*=\s*(.+)$", templates[0], re.MULTILINE) == [
         "var.region",
         "var.management_account_id",
         "var.organization_trail_name",
     ]
-    expression = binding[1].replace("${path.module}", str(LIVE))
-    expression = f"jsonencode(jsondecode({expression}))"
-    statements = rendered(console(tmp_path, LIVE, expression))
-    assert len(statements) == 2
-    assert {s["Action"] for s in statements} == {"kms:GenerateDataKey*", "kms:DescribeKey"}
-    for statement in statements:
+    ct_statements = rendered(console(tmp_path, LIVE, f"jsonencode(jsondecode({ct_expr}))"))
+    assert len(ct_statements) == 2
+    assert {s["Action"] for s in ct_statements} == {"kms:GenerateDataKey*", "kms:DescribeKey"}
+    for statement in ct_statements:
         assert statement["Effect"] == "Allow"
         assert statement["Principal"] == {"Service": "cloudtrail.amazonaws.com"}
         assert statement["Resource"] == "*"
@@ -164,7 +206,27 @@ def test_kms_binding_and_permissions(tmp_path):
                 )
             }
         assert statement["Condition"] == condition
-    assert "kms:Decrypt" not in json.dumps(statements)
+    assert "kms:Decrypt" not in json.dumps(ct_statements)
+
+    gd_expr = templates[1].replace("${path.module}", str(LIVE))
+    assert re.findall(r"^\s+\w+\s*=\s*(.+)$", templates[1], re.MULTILINE) == [
+        "var.region",
+        "var.security_account_id",
+    ]
+    gd_statements = rendered(console(tmp_path, LIVE, f"jsonencode(jsondecode({gd_expr}))"))
+    assert gd_statements == [
+        {
+            "Sid": "GuardDutyGenerateDataKey",
+            "Effect": "Allow",
+            "Principal": {"Service": "guardduty.amazonaws.com"},
+            "Action": "kms:GenerateDataKey",
+            "Resource": "*",
+            "Condition": {
+                "StringEquals": {"aws:SourceAccount": "111111111111"},
+                "ArnLike": {"aws:SourceArn": "arn:aws:guardduty:us-east-1:111111111111:detector/*"},
+            },
+        }
+    ]
 
 
 def test_trail_configuration_and_live_wiring():
