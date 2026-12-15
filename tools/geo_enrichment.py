@@ -42,6 +42,7 @@ GEO_RANGES_TEST_PATH = TRANSFORM_DIR / "tests/assert_geo_ranges_invariants.sql"
 
 VALID_ENVS = frozenset({"security-live", "security-replay"})
 BUILT_AT_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+REFRESH_RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CONFIG_BLOCK_RE = re.compile(r"^(?:\s|\{%[\s\S]*?%\}|\{\{[\s\S]*?\}\})+")
 IF_INGEST_DATE_RE = re.compile(
     r"\{%-?\s*if\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s*-?%\}"
@@ -57,12 +58,24 @@ IF_BUILT_AT_RE = re.compile(
     r"\{%-?\s*endif\s*-?%\}",
     re.DOTALL,
 )
-IF_INGEST_OR_WINDOW_RE = re.compile(
-    r"\{%-?\s*if\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s*-?%\}"
+IF_RECENT_CHOICE_RE = re.compile(
+    r"\{%-?\s*if\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s+and\s+"
+    r"var\('refresh_run_id',\s*none\)\s+is\s+not\s+none\s*-?%\}"
+    r"((?:(?!\{%-?\s*endif\b).)*?)"
+    r"\{%-?\s*elif\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s*-?%\}"
+    r"((?:(?!\{%-?\s*endif\b).)*?)"
+    r"\{%-?\s*elif\s+var\('refresh_run_id',\s*none\)\s+is\s+not\s+none\s*-?%\}"
     r"((?:(?!\{%-?\s*endif\b).)*?)"
     r"\{%-?\s*elif\s+var\('built_at',\s*none\)\s+is\s+not\s+none\s*-?%\}"
     r"((?:(?!\{%-?\s*endif\b).)*?)"
     r"\{%-?\s*else\s*-?%\}"
+    r"((?:(?!\{%-?\s*endif\b).)*?)"
+    r"\{%-?\s*endif\s*-?%\}",
+    re.DOTALL,
+)
+IF_FALLBACK_GUARD_RE = re.compile(
+    r"\{%-?\s*if\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s+or\s+"
+    r"var\('refresh_run_id',\s*none\)\s+is\s+not\s+none\s*-?%\}"
     r"((?:(?!\{%-?\s*endif\b).)*?)"
     r"\{%-?\s*endif\s*-?%\}",
     re.DOTALL,
@@ -83,6 +96,7 @@ def render_geo_ranges_sql(
     *,
     landing_db: str = "sec_live_landing",
     ingest_date: str | None = None,
+    refresh_run_id: str | None = None,
     built_at: str | None = None,
     run_id: str = "manual",
 ) -> str:
@@ -90,6 +104,8 @@ def render_geo_ranges_sql(
     _validate_identifier(landing_db, "landing_db")
     if ingest_date is not None:
         validate_date(ingest_date, "ingest_date")
+    if refresh_run_id is not None and not REFRESH_RUN_ID_RE.fullmatch(refresh_run_id):
+        raise ValueError(f"Invalid refresh_run_id: {refresh_run_id!r}")
     if built_at is not None and not BUILT_AT_RE.fullmatch(built_at):
         raise ValueError("built_at must be 'YYYY-MM-DD HH:MM:SS' UTC")
 
@@ -102,21 +118,34 @@ def render_geo_ranges_sql(
         )
     sql = sql.replace("'{{ invocation_id }}'", literal(run_id))
 
-    # Handle both single-if and if/elif/else blocks cleanly when rendering Jinja templates.
-    def replace_ingest(match: re.Match[str]) -> str:
-        if ingest_date is not None:
+    def replace_recent(match: re.Match[str]) -> str:
+        if ingest_date is not None and refresh_run_id is not None:
             return match.group(1)
-        if built_at is not None:
+        if ingest_date is not None:
             return match.group(2)
-        return match.group(3)
+        if refresh_run_id is not None:
+            return match.group(3)
+        if built_at is not None:
+            return match.group(4)
+        return match.group(5)
 
-    sql = IF_INGEST_OR_WINDOW_RE.sub(replace_ingest, sql)
+    sql = IF_RECENT_CHOICE_RE.sub(replace_recent, sql)
+    sql = IF_FALLBACK_GUARD_RE.sub(
+        lambda match: (
+            match.group(1) if (ingest_date is not None or refresh_run_id is not None) else ""
+        ),
+        sql,
+    )
     sql = IF_INGEST_DATE_RE.sub(
         lambda match: match.group(1) if ingest_date is not None else "", sql
     )
     if ingest_date is not None:
         sql = sql.replace('{{ var("ingest_date") }}', ingest_date).replace(
             "{{ var('ingest_date') }}", ingest_date
+        )
+    if refresh_run_id is not None:
+        sql = sql.replace('{{ var("refresh_run_id") }}', refresh_run_id).replace(
+            "{{ var('refresh_run_id') }}", refresh_run_id
         )
 
     def replace_built_at(match: re.Match[str]) -> str:
@@ -305,6 +334,7 @@ def build_geo_ranges_on_duckdb(
     curated_schema: str = "sec_live_curated",
     target_table: str = "geo_ranges",
     ingest_date: str | None = None,
+    refresh_run_id: str | None = None,
     built_at: str | None = None,
     run_id: str = "duckdb-test",
     verify_invariants: bool = True,
@@ -315,6 +345,7 @@ def build_geo_ranges_on_duckdb(
     select_sql = render_geo_ranges_sql(
         landing_db=landing_schema,
         ingest_date=ingest_date,
+        refresh_run_id=refresh_run_id,
         built_at=built_at,
         run_id=run_id,
     )
@@ -371,6 +402,7 @@ def build_on_athena(
     env: str,
     *,
     ingest_date: str | None = None,
+    refresh_run_id: str | None = None,
     profile: str | None = None,
     run: Any = subprocess.run,
     clients: dict[str, Any] | None = None,
@@ -380,6 +412,8 @@ def build_on_athena(
         raise ValueError("set ENV=security-live or ENV=security-replay")
     if ingest_date is not None:
         validate_date(ingest_date, "ingest_date")
+    if refresh_run_id is not None and not REFRESH_RUN_ID_RE.fullmatch(refresh_run_id):
+        raise ValueError(f"Invalid refresh_run_id: {refresh_run_id!r}")
 
     outputs = json.loads(
         run(  # noqa: S603 -- fixed executable; env validated above
@@ -416,6 +450,7 @@ def build_on_athena(
     select_sql = render_geo_ranges_sql(
         landing_db=landing_db,
         ingest_date=ingest_date,
+        refresh_run_id=refresh_run_id,
         built_at=built_at,
         run_id=run_id,
     )
@@ -561,12 +596,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build curated geo_ranges and enrichment views.")
     parser.add_argument("--env", default=os.environ.get("ENV", ""))
     parser.add_argument("--ingest-date", default=os.environ.get("INGEST_DATE") or None)
+    parser.add_argument("--refresh-run-id", default=os.environ.get("REFRESH_RUN_ID") or None)
     parser.add_argument("--profile", default=os.environ.get("PROFILE") or None)
     args = parser.parse_args(argv)
     try:
         result = build_on_athena(
             args.env,
             ingest_date=args.ingest_date,
+            refresh_run_id=args.refresh_run_id,
             profile=args.profile,
         )
         print(json.dumps(result, sort_keys=True))

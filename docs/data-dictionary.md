@@ -940,3 +940,29 @@ location rules begin querying `v_authentication` / `v_api_activity` during
 cycles, grant `detect` read access (`glue:GetTable` on `${curated_database}`
 views and `geo_ranges`, plus `s3:GetObject`/`ListBucket` on
 `warehouse/${curated_database}/geo_ranges_data/*`) in `detect.json.tftpl`.
+
+## Synthetic login generator (`security-replay` only, #28)
+
+`tools/synthetic_logins/` generates CloudTrail v1.09 `ConsoleLogin` objects
+(`eventSource = signin.amazonaws.com`, `eventName = ConsoleLogin`, account
+`111111111111`, disjoint RFC 5737 / RFC 3849 documentation IPs, covering both
+`IAMUser` and `AssumedRole` identities plus `HIDDEN_DUE_TO_SECURITY_REASONS`)
+for impossible-travel and brute-force burst scenarios from `docs/plan.md` 7.4
+and 8.2. Optional `SEED_GEO=1` seeds non-overlapping RFC 5737 geography (`New York`
+`198.51.100.0/24`, `Toronto` `203.0.113.0/24`, midpoint `Ithaca`
+`192.0.2.128/25`, `Newark` `192.0.2.0/25`) into `sec-replay-raw-*` (`geoip/*`)
+so impossible-travel firing (`>= 500 km`, `> 900 km/h`), speed-limit quietness
+(`>= 500 km`, `<= 900 km/h` over 60 min), and midpoint retraction (`< 500 km`)
+work deterministically in `security-replay` (restorable to any archived live
+GeoLite2 snapshot—even on the same date—via `make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD REFRESH_RUN_ID=<run-id>`).
+Uploads write `synthetic-<scenario>-<run_id>.json.gz` (or `.stage{1,2}.json.gz`
+for numbered stages) under `CloudTrail/us-east-1/` strictly to `security-replay`,
+never `security-live`, require both `BASE_TIME` and `RUN_ID` for numbered stages
+(`STAGE=1|2`), namespace seeded GeoIP `refresh_run_id` values as
+`synthgeo-<sha256[:24]>` with `seed.`-prefixed objects (isolated by
+`data_origin` in `geo_ranges`), support
+explicit `--ip-slot 0..19` disjoint IP-pool allocation across concurrent runs
+(plus config- and timestamp-bound deterministic `eventID`s), and normalise
+cleanly into `landing.authentication` -> `staged.authentication` with zero
+rejects (carrying `data_origin = "capture"` from the shared replay normaliser
+configuration, while seeded GeoIP rows carry `data_origin = "synthetic"`).

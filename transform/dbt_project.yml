@@ -16,6 +16,7 @@ vars:
   end: null
   built_at: null
   ingest_date: null
+  refresh_run_id: null
 
 models:
   security_event_lake:
