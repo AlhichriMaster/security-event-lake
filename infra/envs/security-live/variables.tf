@@ -185,3 +185,25 @@ variable "sandbox_account_email" {
     error_message = "sandbox_account_email must be set when enable_guardduty is true."
   }
 }
+
+variable "enable_iam_snapshot" {
+  description = "Enable the daily cross-account IAM snapshot Lambda and schedule (#26)."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_iam_snapshot || var.sandbox_account_id != null
+    error_message = "sandbox_account_id must be set when enable_iam_snapshot is true."
+  }
+}
+
+variable "iam_snapshot_read_role_name" {
+  description = "Cross-account IAM read role name deployed in management and sandbox."
+  type        = string
+  default     = "sec-iam-snapshot-read"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_+=,.@-]{1,64}$", var.iam_snapshot_read_role_name))
+    error_message = "iam_snapshot_read_role_name must be 1-64 characters using letters, digits, or _+=,.@-."
+  }
+}

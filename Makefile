@@ -2,7 +2,7 @@ SHELL := /bin/bash
 TF_ENVS := management security-live security-replay sandbox
 ENV ?=
 
-.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check measure
+.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check measure iam-snapshot dim-principal
 
 help:
 	@echo "make bootstrap-state        create the Terraform state bucket (local state, once)"
@@ -18,6 +18,8 @@ help:
 	@echo "make replay CAPTURE=… [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
 	@echo "make measure ENV=<security-live|security-replay> [HOURS=24] [PROFILE=...] [MARKDOWN=1]  measure Athena bytes, SFN transitions, and durations"
+	@echo "make iam-snapshot ENV=security-live  invoke cross-account IAM inventory snapshot"
+	@echo "make dim-principal ENV=<security-live|security-replay> [START=YYYY-MM-DD END=YYYY-MM-DD] [PROFILE=...]  build curated.dim_principal"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -122,3 +124,14 @@ measure: export HOURS := $(if $(HOURS),$(HOURS),24)
 measure: export PROFILE := $(PROFILE)
 measure:
 	@uv run --no-sync python -m tools.measure $(if $(MARKDOWN),--markdown,) $(ARGS)
+
+iam-snapshot: export ENV := $(ENV)
+iam-snapshot:
+	@uv run --no-sync python -m tools.iam_snapshot
+
+dim-principal: export ENV := $(ENV)
+dim-principal: export START := $(START)
+dim-principal: export END := $(END)
+dim-principal: export PROFILE := $(PROFILE)
+dim-principal:
+	@uv run --no-sync python -m tools.dim_principal

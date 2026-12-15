@@ -1,0 +1,22 @@
+[
+  { "name": "record_type", "type": "string" },
+  { "name": "snapshot_at", "type": "timestamp" },
+  { "name": "snapshot_run_id", "type": "string" },
+  { "name": "account_id", "type": "string" },
+  { "name": "data_origin", "type": "string" },
+  { "name": "principal_count", "type": "int" },
+  { "name": "principal_key", "type": "string" },
+  { "name": "principal_arn", "type": "string" },
+  { "name": "principal_id", "type": "string" },
+  { "name": "principal_type", "type": "string" },
+  { "name": "principal_name", "type": "string" },
+  { "name": "path", "type": "string" },
+  { "name": "created_at", "type": "timestamp" },
+  { "name": "has_console", "type": "boolean" },
+  { "name": "mfa_enabled", "type": "boolean" },
+  { "name": "access_key_ids", "type": "array<string>" },
+  { "name": "active_access_key_count", "type": "int" },
+  { "name": "policies", "type": "array<string>" },
+  { "name": "permissions_boundary_arn", "type": "string" },
+  { "name": "groups", "type": "array<string>" }
+]

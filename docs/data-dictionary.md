@@ -791,3 +791,58 @@ than a millisecond later.
 sets `project_pending` on every occurrence and/or alert (a keys-only scan;
 `updated_at` is left alone), so the next cycles insert any row missing from the
 table. To rebuild a table from scratch, recreate it empty, then requeue.
+
+## IAM inventory snapshots and `dim_principal` (#26)
+
+Daily cross-account IAM snapshots land as gzipped UTF-8 NDJSON at
+`s3://<raw-bucket>/iam/inventory/ingest_date=YYYY-MM-DD/<run_id>.json.gz`
+(SSE-KMS) and are queried through external table `<prefix>_<env>_landing.iam_inventory`
+with date partition projection (`ingest_date` string, range `2026-12-01,NOW`).
+Shared column definitions live in `ingestion/iam_snapshot/schema.json`.
+
+| Column | Hive type | Source / rule | Notes |
+| --- | --- | --- | --- |
+| `record_type` | `string` | `account_snapshot` or `principal` | Sentinel row carries `principal_count`; principal rows carry identity and posture. |
+| `snapshot_at` | `timestamp` | Single UTC instant for the Lambda run | Format `YYYY-MM-DDTHH:MM:SSZ`. |
+| `snapshot_run_id` | `string` | Sanitized Lambda request or run ID | Used with `snapshot_at` to break same-timestamp ties. |
+| `account_id` | `string` | Target 12-digit AWS account ID | Covers `security`, `management`, and `sandbox`. |
+| `data_origin` | `string` | `DATA_ORIGIN` env var | `live`, `capture`, `synthetic`, or `import`. |
+| `principal_count` | `int` | Emitted principal count for the account | Non-null on `account_snapshot`; null on `principal`. |
+| `principal_key` | `string` | User/role ARN or `root:<account_id>` | Matches normaliser `principal_key`; null on `account_snapshot`. |
+| `principal_arn` | `string` | Full IAM ARN (`arn:aws:iam::<acct>:root` for Root) | Null on `account_snapshot`. |
+| `principal_id` | `string` | `UserId`, `RoleId`, or `account_id` (Root) | Null on `account_snapshot`. |
+| `principal_type` | `string` | `IAMUser`, `IAMRole`, or `Root` | Null on `account_snapshot`. |
+| `principal_name` | `string` | `UserName`, `RoleName`, or `root` | Null on `account_snapshot`. |
+| `path` | `string` | IAM path (`/` etc.) | Null for Root and `account_snapshot`. |
+| `created_at` | `timestamp` | UTC IAM `CreateDate` | Null for Root and `account_snapshot`. |
+| `has_console` | `boolean` | Login profile exists (`IAMUser`), `true` (`Root`), `false` (`IAMRole`) | Null on `account_snapshot`. |
+| `mfa_enabled` | `boolean` | Active MFA device (`IAMUser`), `AccountMFAEnabled` (`Root`), null (`IAMRole`) | Null on `account_snapshot`. |
+| `access_key_ids` | `array<string>` | Sorted access key IDs (`IAMUser`), `[]` (`IAMRole`/`Root`) | Null on `account_snapshot`. |
+| `active_access_key_count` | `int` | Count of `Active` keys (`IAMUser`), `AccountAccessKeysPresent` (`Root`), `0` (`IAMRole`) | Null on `account_snapshot`. |
+| `policies` | `array<string>` | Sorted direct, `inline:<name>`, and `group:<group>:<policy>` entries | Null on `account_snapshot`. |
+| `permissions_boundary_arn` | `string` | Attached permissions boundary ARN | Null when absent. |
+| `groups` | `array<string>` | Sorted IAM group names (`IAMUser`), `[]` (`IAMRole`/`Root`) | Null on `account_snapshot`. |
+
+### `curated.dim_principal` (dbt SCD2 dimension)
+
+`transform/models/dim_principal.sql` rebuilds `<prefix>_<env>_curated.dim_principal`
+from all archived snapshots in `landing.iam_inventory` (optionally bounded by
+`--vars '{start: YYYY-MM-DD, end: YYYY-MM-DD}'`). Backfills produce identical
+SCD2 intervals and state flags:
+
+- **Pre-first-snapshot intervals:** Principals observed at the account's first
+  snapshot whose `created_at` is null or earlier than `first_snapshot_at` get an
+  initial `[1970-01-01T00:00:00Z, first_snapshot_at)` row with
+  `principal_state_known = false`, `is_deleted = false`, `is_current = false`,
+  identity columns from the first snapshot, and null posture columns.
+- **Deletions & recreations:** Missing principals on a subsequent `account_snapshot`
+  transition to `is_deleted = true` with carried-forward static identity fields
+  and null posture columns. Recreation with the same `principal_key` (including
+  between consecutive snapshots via `principal_id`/`created_at` changes) opens a
+  new interval.
+- **Interval keys:** `[valid_from, valid_to)` with `is_current = (valid_to IS NULL)`
+  and deterministic `principal_version_id = <account_id>|<principal_key>|<valid_from>|<known|unknown>`.
+- **SCD2 invariants:** `transform/tests/assert_dim_principal_scd2_invariants.sql`
+  enforces zero overlaps, zero gaps, single current row per `(account_id, principal_key)`,
+  and valid posture/flag combinations. Run locally with DuckDB in CI or on Athena
+  with `make dim-principal ENV=<security-live|security-replay>`.

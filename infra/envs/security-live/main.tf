@@ -35,6 +35,22 @@ module "sec_lake" {
     sandbox_account_id    = var.sandbox_account_id
     sandbox_account_email = var.sandbox_account_email
   } : null
+  enable_iam_snapshot           = var.enable_iam_snapshot
+  iam_snapshot_schedule_enabled = var.enable_iam_snapshot
+  iam_snapshot_target_accounts = var.enable_iam_snapshot ? [
+    {
+      account_id = var.security_account_id
+      role_arn   = null
+    },
+    {
+      account_id = var.management_account_id
+      role_arn   = "arn:aws:iam::${var.management_account_id}:role/${var.iam_snapshot_read_role_name}"
+    },
+    {
+      account_id = var.sandbox_account_id
+      role_arn   = "arn:aws:iam::${var.sandbox_account_id}:role/${var.iam_snapshot_read_role_name}"
+    },
+  ] : []
   organization_trail = {
     name                  = var.organization_trail_name
     management_account_id = var.management_account_id

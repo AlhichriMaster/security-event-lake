@@ -1,0 +1,51 @@
+version: 2
+
+sources:
+  - name: landing
+    schema: "{{ var('landing_database', 'sec_live_landing') }}"
+    tables:
+      - name: iam_inventory
+        description: "Raw cross-account daily IAM inventory snapshots written by ingestion/iam_snapshot (#26)."
+        columns:
+          - name: record_type
+            description: "Row discriminant: account_snapshot or principal."
+          - name: snapshot_at
+            description: "UTC snapshot instant shared by every row in one snapshot run."
+          - name: snapshot_run_id
+            description: "Sanitized Lambda request or run identifier."
+          - name: account_id
+            description: "12-digit AWS account ID."
+          - name: data_origin
+            description: "Provenance label (live, capture, synthetic, or import)."
+          - name: principal_count
+            description: "Emitted principal count on account_snapshot sentinel rows; null on principal rows."
+          - name: principal_key
+            description: "Stable identity key matching normaliser convention (user/role ARN or root:<account>)."
+          - name: principal_arn
+            description: "AWS IAM principal ARN."
+          - name: principal_id
+            description: "Immutable AWS principal ID (UserId, RoleId, or account ID for Root)."
+          - name: principal_type
+            description: "Principal kind: IAMUser, IAMRole, or Root."
+          - name: principal_name
+            description: "IAM user name, role name, or root."
+          - name: path
+            description: "IAM path; null for Root."
+          - name: created_at
+            description: "Principal creation timestamp in UTC; null for Root."
+          - name: has_console
+            description: "Whether the principal has AWS Management Console sign-in access."
+          - name: mfa_enabled
+            description: "Whether MFA is configured (null for IAMRole)."
+          - name: access_key_ids
+            description: "Sorted list of IAM access key IDs."
+          - name: active_access_key_count
+            description: "Count of active access keys."
+          - name: policies
+            description: "Sorted list of direct, inline, and group-inherited policy references."
+          - name: permissions_boundary_arn
+            description: "Attached permissions boundary policy ARN, if any."
+          - name: groups
+            description: "Sorted IAM group names for IAMUser; empty list otherwise."
+          - name: ingest_date
+            description: "UTC YYYY-MM-DD partition key matching s3://.../ingest_date=YYYY-MM-DD/."

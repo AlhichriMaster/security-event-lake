@@ -20,3 +20,6 @@ state_bucket_name = "sec-tfstate-xxxxxxxx"
 # enable_guardduty      = true
 # sandbox_account_id    = "222222222222"
 # sandbox_account_email = "sandbox@example.com"
+
+# Enable in week 3 (#26) after management and sandbox deploy iam_snapshot_read (requires sandbox_account_id):
+# enable_iam_snapshot = true

@@ -19,8 +19,9 @@ resource "aws_iam_role_policy" "protect_identity" {
   role = aws_iam_role.stratus_runner.name
 
   policy = templatefile("${path.module}/policies/stratus-runner-protect.json.tftpl", {
-    sandbox_account_id = var.sandbox_account_id
-    runner_role_arn    = aws_iam_role.stratus_runner.arn
-    ci_plan_role_name  = var.ci_plan_role_name
+    sandbox_account_id          = var.sandbox_account_id
+    runner_role_arn             = aws_iam_role.stratus_runner.arn
+    ci_plan_role_name           = var.ci_plan_role_name
+    iam_snapshot_read_role_name = var.iam_snapshot_read_role_name
   })
 }

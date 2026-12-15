@@ -131,3 +131,25 @@ variable "github_repository_id" {
     error_message = "github_repository_id must contain only digits."
   }
 }
+
+variable "iam_snapshot_read_role_name" {
+  description = "Cross-account read role assumed by security's daily IAM snapshot Lambda."
+  type        = string
+  default     = "sec-iam-snapshot-read"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_+=,.@-]{1,64}$", var.iam_snapshot_read_role_name))
+    error_message = "iam_snapshot_read_role_name must be 1-64 characters using letters, digits, or _+=,.@-."
+  }
+}
+
+variable "iam_snapshot_lambda_role_name" {
+  description = "IAM role name of security's IAM snapshot Lambda allowed to assume the read role."
+  type        = string
+  default     = "sec-live-iam-snapshot"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_+=,.@-]{1,64}$", var.iam_snapshot_lambda_role_name))
+    error_message = "iam_snapshot_lambda_role_name must be 1-64 characters using letters, digits, or _+=,.@-."
+  }
+}

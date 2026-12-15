@@ -217,3 +217,15 @@ aws guardduty describe-organization-configuration --detector-id "$(terraform -ch
 aws guardduty get-member-detectors --detector-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_detector_id)" --account-ids <sandbox-account-id> --region us-east-1 --profile sec-security-admin
 aws guardduty describe-publishing-destination --detector-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_detector_id)" --destination-id "$(terraform -chdir=infra/envs/security-live output -raw guardduty_publishing_destination_id)" --region us-east-1 --profile sec-security-admin
 ```
+
+## Enabling Cross-Account IAM Snapshots (#26)
+
+1. Apply `management` (`make plan ENV=management && make apply ENV=management`) to create `sec-iam-snapshot-read`.
+2. In local, git-ignored `infra/envs/sandbox/terraform.tfvars`, set `security_account_id = "<security-account-id>"` and run `make plan ENV=sandbox && make apply ENV=sandbox` so `sandbox` deploys `sec-iam-snapshot-read`.
+3. In local `infra/envs/security-live/terraform.tfvars`, set `enable_iam_snapshot = true`, refresh `TFVARS_SANDBOX` and `TFVARS_SECURITY_LIVE` Actions secrets, then run `make plan ENV=security-live && make apply ENV=security-live`.
+4. Trigger a baseline snapshot and build `dim_principal`:
+
+```bash
+make iam-snapshot ENV=security-live
+make dim-principal ENV=security-live PROFILE=sec-security-admin
+```

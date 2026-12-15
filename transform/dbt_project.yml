@@ -1,0 +1,23 @@
+name: "security_event_lake"
+version: "0.1.0"
+config-version: 2
+
+profile: "security_event_lake"
+
+model-paths: ["models"]
+test-paths: ["tests"]
+
+vars:
+  landing_database: "sec_live_landing"
+  staged_database: "sec_live_staged"
+  curated_database: "sec_live_curated"
+  start: null
+  end: null
+  built_at: null
+
+models:
+  security_event_lake:
+    +materialized: table
+    +table_type: iceberg
+    +format: parquet
+    +write_compression: zstd

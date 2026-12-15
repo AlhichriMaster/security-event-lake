@@ -1,0 +1,61 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LocalIamRead",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetAccountAuthorizationDetails",
+        "iam:GetAccountSummary",
+        "iam:GetLoginProfile",
+        "iam:ListAccessKeys",
+        "iam:ListMFADevices"
+      ],
+      "Resource": "*"
+    },
+%{ if length(target_role_arns) > 0 ~}
+    {
+      "Sid": "CrossAccountAssume",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": ${jsonencode(target_role_arns)},
+      "Condition": {
+        "StringLike": {
+          "sts:RoleSessionName": "iam-snapshot-*"
+        }
+      }
+    },
+%{ endif ~}
+    {
+      "Sid": "WriteRawSnapshots",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "${raw_bucket_arn}/iam/inventory/*"
+    },
+    {
+      "Sid": "LakeKey",
+      "Effect": "Allow",
+      "Action": [
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+      ],
+      "Resource": "${kms_key_arn}"
+    },
+    {
+      "Sid": "OpsAlert",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "${ops_topic_arn}"
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "${log_group_arn}:log-stream:*"
+    }
+  ]
+}

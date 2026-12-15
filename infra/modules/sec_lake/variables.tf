@@ -215,3 +215,64 @@ variable "guardduty" {
     error_message = "guardduty.finding_publishing_frequency must be FIFTEEN_MINUTES, ONE_HOUR, or SIX_HOURS."
   }
 }
+
+variable "enable_iam_snapshot" {
+  description = "Enable the daily cross-account IAM inventory snapshot Lambda, error alarm, and IAM role (#26)."
+  type        = bool
+  default     = false
+}
+
+variable "iam_snapshot_schedule_enabled" {
+  description = "Enable the daily EventBridge schedule for the IAM snapshot Lambda."
+  type        = bool
+  default     = false
+}
+
+variable "iam_snapshot_schedule_expression" {
+  description = "EventBridge schedule expression for the IAM snapshot Lambda (default daily at 00:15 UTC)."
+  type        = string
+  default     = "cron(15 0 * * ? *)"
+
+  validation {
+    condition     = can(regex("^(rate|cron)\\(.+\\)$", var.iam_snapshot_schedule_expression))
+    error_message = "iam_snapshot_schedule_expression must be a valid EventBridge rate(...) or cron(...) expression."
+  }
+}
+
+variable "iam_snapshot_target_accounts" {
+  description = "Target AWS accounts and optional cross-account read role ARNs inventoried by the IAM snapshot Lambda."
+  type = list(object({
+    account_id = string
+    role_arn   = optional(string)
+  }))
+  default = []
+
+  validation {
+    condition     = alltrue([for target in var.iam_snapshot_target_accounts : can(regex("^[0-9]{12}$", target.account_id))])
+    error_message = "Every iam_snapshot_target_accounts account_id must be a 12-digit AWS account ID."
+  }
+
+  validation {
+    condition = (
+      length(distinct([for target in var.iam_snapshot_target_accounts : target.account_id])) ==
+      length(var.iam_snapshot_target_accounts)
+    )
+    error_message = "iam_snapshot_target_accounts account_id values must be unique."
+  }
+
+  validation {
+    condition = alltrue([
+      for target in var.iam_snapshot_target_accounts :
+      target.role_arn == null ? true : (
+        can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$", target.role_arn)) &&
+        split(":", target.role_arn)[4] == target.account_id
+      )
+    ])
+    error_message = "Every non-null role_arn in iam_snapshot_target_accounts must be an IAM role ARN belonging to that account_id."
+  }
+
+  validation {
+    condition     = !var.enable_iam_snapshot || length(var.iam_snapshot_target_accounts) > 0
+    error_message = "iam_snapshot_target_accounts must be non-empty when enable_iam_snapshot is true."
+  }
+}

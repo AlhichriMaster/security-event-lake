@@ -111,3 +111,18 @@ output "merge_read_settle_seconds" {
   description = "Seconds landing rows must age before staging merge reads them."
   value       = var.normaliser_timeout_seconds + 60
 }
+
+output "iam_inventory_table_name" {
+  description = "Glue table name for raw IAM inventory snapshots."
+  value       = aws_glue_catalog_table.iam_inventory.name
+}
+
+output "iam_snapshot_function_name" {
+  description = "IAM snapshot Lambda function name, or null when disabled."
+  value       = one(aws_lambda_function.iam_snapshot[*].function_name)
+}
+
+output "iam_snapshot_role_arn" {
+  description = "IAM snapshot Lambda execution role ARN, or null when disabled."
+  value       = one(aws_iam_role.iam_snapshot[*].arn)
+}

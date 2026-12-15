@@ -82,6 +82,8 @@ def policies(tmp_path_factory):
         "guardduty_membership",
         "ci_plan",
         "organizations_read",
+        "iam_snapshot_read",
+        "iam_snapshot_read_policy",
     }
     expression = "jsonencode({" + ",".join(f"{k}={v}" for k, v in expressions.items()) + "})"
     result = console(tmp_path_factory.mktemp("management-policies"), expression)
@@ -328,3 +330,36 @@ def test_immutable_subject_uses_repository_and_id_variables(tmp_path, overrides,
         f"repo:{expected_subject}:pull_request",
         f"repo:{expected_subject}:ref:refs/heads/main",
     ]
+
+
+def test_iam_snapshot_read_role_trust_and_least_privilege(policies):
+    security_account = INPUTS["security_account_id"]
+    assert policies["iam_snapshot_read"]["Statement"][0] == {
+        "Effect": "Allow",
+        "Principal": {"AWS": f"arn:aws:iam::{security_account}:root"},
+        "Action": "sts:AssumeRole",
+        "Condition": {
+            "ArnEquals": {
+                "aws:PrincipalArn": (f"arn:aws:iam::{security_account}:role/sec-live-iam-snapshot"),
+            },
+            "StringLike": {"sts:RoleSessionName": "iam-snapshot-*"},
+        },
+    }
+    assert policies["iam_snapshot_read_policy"]["Statement"][0] == {
+        "Effect": "Allow",
+        "Action": [
+            "iam:GetAccountAuthorizationDetails",
+            "iam:GetAccountSummary",
+            "iam:GetLoginProfile",
+            "iam:ListAccessKeys",
+            "iam:ListMFADevices",
+        ],
+        "Resource": "*",
+    }
+    outputs = (MODULE / "outputs.tf").read_text()
+    assert re.search(
+        r'output "iam_snapshot_read_role_arn" \{[^}]*value\s*=\s*'
+        r"aws_iam_role\.iam_snapshot_read\.arn",
+        outputs,
+        re.DOTALL,
+    )
