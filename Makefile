@@ -2,7 +2,7 @@ SHELL := /bin/bash
 TF_ENVS := management security-live security-replay sandbox
 ENV ?=
 
-.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check
+.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check measure
 
 help:
 	@echo "make bootstrap-state        create the Terraform state bucket (local state, once)"
@@ -17,6 +17,7 @@ help:
 	@echo "make capture NAME=… START=… END=… [TECHNIQUE=… EXPECTED=… FORCE=1]  capture Stratus CloudTrail events"
 	@echo "make replay CAPTURE=… [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
+	@echo "make measure ENV=<security-live|security-replay> [HOURS=24]  measure Athena bytes, SFN transitions, and durations"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -115,3 +116,10 @@ replay: export CAPTURE := $(CAPTURE)
 replay: export EXPECTED := $(EXPECTED)
 replay:
 	@uv run --no-sync python -m tools.replay
+
+.PHONY: measure
+measure: export ENV := $(ENV)
+measure: export HOURS := $(if $(HOURS),$(HOURS),24)
+measure: export PROFILE := $(PROFILE)
+measure:
+	@uv run --no-sync python -m tools.measure $(ARGS)

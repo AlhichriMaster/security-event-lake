@@ -387,6 +387,22 @@ The fixed and predictable total is about $8–17 plus GuardDuty, against the ove
 2. Run a 10-minute cycle overnight.
 3. Shorten H to 12 hours.
 
+#### Week 2 measured (`security-live`, 24 h window: 2026-12-14 02:47 UTC -> 2026-12-15 02:47 UTC)
+
+Collected with `make measure ENV=security-live HOURS=24` (`tools/measure.py`, 1 of 8 rules active):
+
+| `run_log` step | Runs (ok/fail) | p50 duration | p95 duration | Max duration | Mean `bytes_scanned` | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cycle` (active) | 287 (287/0) | 38.0 s (`37,988 ms`) | 49.0 s (`48,956 ms`) | 60.0 s (`59,950 ms`) | 18.8 MiB | 0 skipped cycles (`rows_out` = 363,040 across 24 h) |
+| `merge` | 288 (288/0) | 28.4 s (`28,446 ms`) | 33.2 s (`33,152 ms`) | 41.0 s (`40,988 ms`) | 18.8 MiB | 10,932,764 rows in -> 364,109 staged rows out |
+| `project` | 3 (3/0) | 5.7 s (`5,707 ms`) | 5.8 s (`5,822 ms`) | 5.8 s (`5,822 ms`) | 1.5 KiB | ran only on cycles with queued state changes |
+
+| Item | Plan estimate (9.3) | Week 2 measured | Projected 30d & comparison |
+| --- | --- | --- | --- |
+| Athena, cycle (`sec-live-writer`) | ~14 stmts/active cycle, 50% active (~2,000 stmts/day); **$3–9/mo** | **5,315 stmts/day** (~18.5/cycle, 100% active); 5.35 GiB/day raw (1.03 MiB/query mean); 51.92 GiB/day billed at 10 MiB floor | **$7.61/mo** (1.52 TiB/30d at $5/TiB) — within the $3–9 estimate despite 2.66× more statements (no idle skips; 6 quality checks + audit writes per cycle); adding 7 more rules in Weeks 3–4 will add ~2,016 queries/day (+~$2.95/mo at 10 MiB/query), motivating lever 1 or 2 |
+| Step Functions (`sec-live-cycle`) | ~10 transitions active / 4 skipped, <70k/mo; **$1–2/mo** | **289 executions** in 24 h (100% `SUCCEEDED`); **12.08 mean** (p50 12, p95/max 13) transitions over 50 sampled active runs | **$2.51/mo** at 288 cycles/day (104,371 transitions/mo; **$2.52/mo** observed) — ~$0.51/mo above the estimate because all cycles ran active (`Maintain?` + `Choice` states) |
+| Cycle wall-clock latency | < 300 s (5 min slot) | p50 **38.0 s**, p95 **49.0 s**, max **60.0 s** | Safely ~5× below the 5-minute cycle interval with `merge` accounting for ~74% of active cycle time |
+
 ## 10. Week-by-week plan
 
 **Cut from the specs up front:** Slack, the Firehose fast path, the flaws.cloud importer (becomes a stretch goal), the Glue compaction job, GuardDuty identity fallbacks, and any Grafana beyond five panels. `checkov` is dropped. There is one Airflow DAG.
