@@ -271,11 +271,13 @@ make synthetic-logins SCENARIO=all DRY_RUN=1
 make synthetic-logins SCENARIO=all SEED_GEO=1 PROFILE=sec-security-admin
 make geo-enrichment ENV=security-replay PROFILE=sec-security-admin
 
-# Capture one recent UTC base time inside the 24h detection horizon and share it + RUN_ID across stages:
+# Capture one fresh RUN_ID and recent UTC base time per experiment (reusing an old
+# RUN_ID with a new BASE_TIME leaves earlier events on the same principal):
+RUN_ID="retract-$(date -u +%Y%m%d%H%M%S)"
 BASE_TIME=$(date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
 
 # Stage 1 (stage 1/2 require explicit BASE_TIME and RUN_ID):
-make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=1 BASE_TIME="$BASE_TIME" RUN_ID=retract01 IP_SLOT=0 SEED_GEO=1 PROFILE=sec-security-admin
+make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=1 BASE_TIME="$BASE_TIME" RUN_ID="$RUN_ID" IP_SLOT=0 SEED_GEO=1 PROFILE=sec-security-admin
 # 1) Confirm Stage 1's normaliser receipt landed in landing/_receipts/ with rejected_count == 0,
 #    then wait merge_read_settle_seconds (120s) from that ingestion timestamp before cycle 1:
 make geo-enrichment ENV=security-replay PROFILE=sec-security-admin
@@ -283,10 +285,10 @@ make cycle ENV=security-replay
 # 2) `make cycle` only confirms the starter Lambda accepted the execution asynchronously (or returned duplicate),
 #    and a Step Functions SUCCEEDED state can still be `Busy` (skipping Merge) or have skipped detection.
 #    Verify cycle 1 proceeded past Guard, merged Stage 1 into sec_replay_staged.authentication (and ran detection
-#    when validating retraction) before uploading Stage 2:
-make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=2 BASE_TIME="$BASE_TIME" RUN_ID=retract01 IP_SLOT=0 PROFILE=sec-security-admin
+#    when validating retraction) before uploading Stage 2 with the exact same RUN_ID and BASE_TIME:
+make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=2 BASE_TIME="$BASE_TIME" RUN_ID="$RUN_ID" IP_SLOT=0 PROFILE=sec-security-admin
 # 3) Confirm Stage 2's normaliser receipt in landing/_receipts/ (rejected_count == 0), wait 120s from ingestion,
-#    then trigger cycle 2 and verify Merge + detection completed:
+#    then trigger cycle 2 and verify Merge + detection completed (use a fresh RUN_ID for each new experiment):
 make cycle ENV=security-replay
 ```
 
@@ -298,4 +300,4 @@ Note: `SEED_GEO=1` writes a synthetic GeoLite2 snapshot under today's `ingest_da
 make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD REFRESH_RUN_ID=<archive-run-id> PROFILE=sec-security-admin
 ```
 
-Note on provenance, concurrency, and `event_uid` identity: the deployed `sec-replay-normaliser` tags all ingested replay CloudTrail batches with `data_origin = "capture"` (matching `infra/envs/security-replay/main.tf`), while `SEED_GEO=1` records carry `"data_origin": "synthetic"`. Distinct `RUN_ID`s isolate principal keys, and explicit `IP_SLOT=0..19` (`--ip-slot`) allocates strictly disjoint brute-force IP pools across both `192.0.2.1..100` (single/shared/hidden/quiet IP scenarios) and `198.51.100.41..240` (`brute_force_user_burst`) for up to 20 concurrent batches within 30 minutes (use the same `IP_SLOT` across Stage 1 and Stage 2); when `IP_SLOT` is omitted, slots are derived from `hash(RUN_ID) % 20` on a best-effort basis and can collide across distinct `RUN_ID`s. Because each synthetic `eventID` (`event_uid`) hashes `(run_id, scenario, seq, eventTime)`, reusing a `RUN_ID` with a different `BASE_TIME` yields new `event_uid`s while re-uploading the same `(RUN_ID, BASE_TIME)` is idempotently deduplicated by `pipeline/merge_sql.py`. `tools.synthetic_logins` refuses any environment other than `security-replay`, rejects non-replay S3 buckets, writes `synthetic-<scenario>-<run_id>.json.gz` (or `-stage1`/`-stage2.json.gz` for numbered stages) under `CloudTrail/us-east-1/`, namespaces synthetic GeoIP seeds under `refresh_run_id = synthgeo-<sha256[:24]>`, and requires explicit `BASE_TIME` and `RUN_ID` whenever `STAGE=1` or `STAGE=2`.
+Note on provenance, concurrency, and `event_uid` identity: the deployed `sec-replay-normaliser` tags all ingested replay CloudTrail batches with `data_origin = "capture"` (matching `infra/envs/security-replay/main.tf`), while `SEED_GEO=1` records carry `"data_origin": "synthetic"`. Distinct `RUN_ID`s isolate principal keys, and explicit `IP_SLOT=0..19` (`--ip-slot`) allocates strictly disjoint brute-force IP pools across both `192.0.2.1..100` (single/shared/hidden/quiet IP scenarios) and `198.51.100.41..240` (`brute_force_user_burst`) for up to 20 concurrent batches within 30 minutes (use the same `IP_SLOT` across Stage 1 and Stage 2); when `IP_SLOT` is omitted, slots are derived from `hash(RUN_ID) % 20` on a best-effort basis and can collide across distinct `RUN_ID`s. Because each synthetic `eventID` (`event_uid`) hashes `(run_id, scenario, seq, eventTime)`, reusing a `RUN_ID` with a different `BASE_TIME` yields new `event_uid`s while re-uploading the same `(RUN_ID, BASE_TIME)` is idempotently deduplicated by `pipeline/merge_sql.py`. `tools.synthetic_logins` refuses any environment other than `security-replay`, rejects non-replay S3 buckets, writes `synthetic-<scenario>-<run_id>.json.gz` (or `.stage1`/`.stage2.json.gz` for numbered stages) under `CloudTrail/us-east-1/`, namespaces synthetic GeoIP seeds under `refresh_run_id = synthgeo-<sha256[:24]>` with `seed.`-prefixed keys, and requires explicit `BASE_TIME` and `RUN_ID` whenever `STAGE=1` or `STAGE=2`.

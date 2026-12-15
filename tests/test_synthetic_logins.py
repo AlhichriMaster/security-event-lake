@@ -311,20 +311,26 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     assert li_1[0]["eventTime"] < li_2["min_event_time"] < li_1[1]["eventTime"]
 
     # Ordinary stage='all' uses the plan path under CloudTrail/us-east-1/ without stage suffix;
-    # numbered stages append -stage1 / -stage2 so multi-cycle uploads never overwrite each other.
+    # numbered stages append .stage1 / .stage2 (`.` is excluded from RUN_ID_RE so stages can
+    # never collide with run_ids like 'demo-stage1').
     k_all = generator.build_object_key(
         "all", "r1", stage="all", upload_time=NOW, region="us-west-2"
     )
-    k1 = generator.build_object_key("all", "r1", stage="1", upload_time=NOW, region="us-west-2")
-    k2 = generator.build_object_key("all", "r1", stage="2", upload_time=NOW, region="us-west-2")
+    k1 = generator.build_object_key("all", "demo", stage="1", upload_time=NOW, region="us-west-2")
+    k2 = generator.build_object_key("all", "demo", stage="2", upload_time=NOW, region="us-west-2")
+    k_hyphen = generator.build_object_key(
+        "all", "demo-stage1", stage="all", upload_time=NOW, region="us-west-2"
+    )
     assert (
         k_all == "cloudtrail/AWSLogs/o-replay000000/111111111111/"
         "CloudTrail/us-east-1/2026/12/15/synthetic-all-r1.json.gz"
     )
     assert k1 != k2
+    assert k1 != k_hyphen
     assert "/CloudTrail/us-east-1/" in k1
-    assert k1.endswith("/synthetic-all-r1-stage1.json.gz")
-    assert k2.endswith("/synthetic-all-r1-stage2.json.gz")
+    assert k1.endswith("/synthetic-all-demo.stage1.json.gz")
+    assert k2.endswith("/synthetic-all-demo.stage2.json.gz")
+    assert k_hyphen.endswith("/synthetic-all-demo-stage1.json.gz")
 
     # Distinct run_ids isolate named principals; hashed slots are best-effort mod 20,
     # while explicit ip_slot (0..19) guarantees disjoint brute-force IPs across all scenarios.
@@ -461,14 +467,20 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
     assert quiet[0]["sourceIPAddress"].startswith("198.51.100.")
     assert quiet[1]["sourceIPAddress"].startswith("203.0.113.")
 
-    # Namespace synthetic GeoIP seeds into fixed-length synthgeo-<sha256[:24]> (<=64 chars) so
-    # max-length 64-char run_ids, foo vs synthetic-foo, and archive-run never collide or fail.
+    # Namespace synthetic GeoIP seeds into fixed-length synthgeo-<sha256[:24]> (<=64 chars) with
+    # `seed.` object keys so archive files written by geoip_refresh never overwrite or collide even
+    # when an archive explicitly reuses the exact same refresh_run_id and ingest_date.
     dry_same_id = generator.seed_replay_geography(run_id="archive-run", now=NOW, dry_run=True)
-    assert dry_same_id["refresh_run_id"].startswith("synthgeo-")
-    assert geo_enrichment.REFRESH_RUN_ID_RE.fullmatch(dry_same_id["refresh_run_id"])
-    assert dry_same_id["keys"]["city_blocks_ipv4"].endswith(
-        f"/{dry_same_id['refresh_run_id']}.jsonl.gz"
-    )
+    seed_refresh_id = dry_same_id["refresh_run_id"]
+    assert seed_refresh_id.startswith("synthgeo-")
+    assert geo_enrichment.REFRESH_RUN_ID_RE.fullmatch(seed_refresh_id)
+    for ds in ("city_blocks_ipv4", "city_locations_en", "asn_blocks_ipv4"):
+        archive_key = f"geoip/{ds}/ingest_date=2026-12-15/{seed_refresh_id}.jsonl.gz"
+        assert (
+            dry_same_id["keys"][ds]
+            == f"geoip/{ds}/ingest_date=2026-12-15/seed.{seed_refresh_id}.jsonl.gz"
+        )
+        assert dry_same_id["keys"][ds] != archive_key
 
     dry_maxlen = generator.seed_replay_geography(run_id="a" * 64, now=NOW, dry_run=True)
     assert len(dry_maxlen["refresh_run_id"]) <= 64
@@ -747,3 +759,19 @@ def test_upload_with_seed_geo_uses_kms_and_valid_cloudtrail_key(capsys):
     assert generator.main(["--ip-slot", "3", "--run-id", "cli03", "--dry-run"]) == 0
     cli_out = json.loads(capsys.readouterr().out)
     assert cli_out["ip_slot"] == 3
+
+
+def test_invalid_env_booleans_reject_before_upload(monkeypatch, capsys):
+    def fail_subprocess(*_a, **_kw):
+        raise AssertionError("invalid DRY_RUN/SEED_GEO must never invoke terraform or aws")
+
+    monkeypatch.setattr(generator.subprocess, "run", fail_subprocess)
+    monkeypatch.setenv("DRY_RUN", "on")
+    monkeypatch.setenv("SEED_GEO", "1")
+    assert generator.main([]) == 1
+    assert "Invalid DRY_RUN" in capsys.readouterr().err
+
+    monkeypatch.setenv("DRY_RUN", "0")
+    monkeypatch.setenv("SEED_GEO", "maybe")
+    assert generator.main([]) == 1
+    assert "Invalid SEED_GEO" in capsys.readouterr().err

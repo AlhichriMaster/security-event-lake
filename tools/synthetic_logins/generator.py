@@ -137,7 +137,7 @@ def build_object_key(
     if stage not in {"1", "2", "all"}:
         raise ValueError(f"Invalid stage: {stage!r}")
     utc_now = upload_time.astimezone(UTC)
-    stage_suffix = f"-stage{stage}" if stage in {"1", "2"} else ""
+    stage_suffix = f".stage{stage}" if stage in {"1", "2"} else ""
     return (
         f"cloudtrail/AWSLogs/o-replay000000/{account_id}/CloudTrail/{DEFAULT_REGION}/"
         f"{utc_now:%Y/%m/%d}/synthetic-{scenario}-{run_id}{stage_suffix}.json.gz"
@@ -356,7 +356,11 @@ def seed_replay_geography(
         run_id=geo_run_id,
     )
     prefixes = ("city_blocks_ipv4", "city_locations_en", "asn_blocks_ipv4")
-    keys = {ds: f"geoip/{ds}/ingest_date={ingest_date}/{geo_run_id}.jsonl.gz" for ds in prefixes}
+    # Leading `seed.` (`.` is rejected by geoip_refresh.RUN_ID_INVALID_RE) guarantees synthetic
+    # files never overwrite archived GeoIP objects sharing the same refresh_run_id and date.
+    keys = {
+        ds: f"geoip/{ds}/ingest_date={ingest_date}/seed.{geo_run_id}.jsonl.gz" for ds in prefixes
+    }
     if dry_run:
         return {
             "env": REPLAY_ENV,
@@ -497,6 +501,18 @@ def generate_and_upload(
     return summary | upload_meta
 
 
+def _parse_env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    norm = raw.strip().lower()
+    if norm in {"1", "true", "yes"}:
+        return True
+    if norm in {"0", "false", "no"}:
+        return False
+    raise ValueError(f"Invalid {name}={raw!r}; expected one of 1, 0, true, false, yes, no")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Generate CloudTrail ConsoleLogin records for security-replay."
@@ -520,13 +536,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--seed-geo",
         action="store_true",
-        default=os.environ.get("SEED_GEO", "").lower() in {"1", "true", "yes"},
+        default=False,
         help="Also seed synthetic RFC 5737 geography into security-replay raw/geoip/.",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        default=os.environ.get("DRY_RUN", "").lower() in {"1", "true", "yes"},
+        default=False,
     )
     parser.add_argument("--list", action="store_true", help="List available scenarios.")
     args = parser.parse_args(argv)
@@ -541,6 +557,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         ip_slot = int(args.ip_slot) if args.ip_slot is not None else None
+        seed_geo = True if args.seed_geo else _parse_env_bool("SEED_GEO")
+        dry_run = True if args.dry_run else _parse_env_bool("DRY_RUN")
         result = generate_and_upload(
             scenario=args.scenario,
             env=args.env,
@@ -552,9 +570,9 @@ def main(argv: list[str] | None = None) -> int:
             region=args.region,
             run_id=args.run_id,
             ip_slot=ip_slot,
-            dry_run=args.dry_run,
+            dry_run=dry_run,
             out_path=Path(args.out) if args.out else None,
-            seed_geo=args.seed_geo,
+            seed_geo=seed_geo,
             profile=args.profile,
         )
         print(json.dumps(result, indent=2, sort_keys=True))

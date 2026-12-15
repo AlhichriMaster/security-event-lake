@@ -955,11 +955,12 @@ so impossible-travel firing (`>= 500 km`, `> 900 km/h`), speed-limit quietness
 (`>= 500 km`, `<= 900 km/h` over 60 min), and midpoint retraction (`< 500 km`)
 work deterministically in `security-replay` (restorable to any archived live
 GeoLite2 snapshot—even on the same date—via `make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD REFRESH_RUN_ID=<run-id>`).
-Uploads write `synthetic-<scenario>-<run_id>.json.gz` (or `-stage{1,2}.json.gz`
+Uploads write `synthetic-<scenario>-<run_id>.json.gz` (or `.stage{1,2}.json.gz`
 for numbered stages) under `CloudTrail/us-east-1/` strictly to `security-replay`,
 never `security-live`, require both `BASE_TIME` and `RUN_ID` for numbered stages
 (`STAGE=1|2`), namespace seeded GeoIP `refresh_run_id` values as
-`synthgeo-<sha256[:24]>` (33 chars, isolated by `data_origin` in `geo_ranges`), support
+`synthgeo-<sha256[:24]>` with `seed.`-prefixed objects (isolated by
+`data_origin` in `geo_ranges`), support
 explicit `--ip-slot 0..19` disjoint IP-pool allocation across concurrent runs
 (plus config- and timestamp-bound deterministic `eventID`s), and normalise
 cleanly into `landing.authentication` -> `staged.authentication` with zero
