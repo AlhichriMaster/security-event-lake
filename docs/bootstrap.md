@@ -267,8 +267,13 @@ Generate synthetic CloudTrail `ConsoleLogin` records (`impossible_travel` and `b
 uv run python -m tools.synthetic_logins --list
 make synthetic-logins SCENARIO=all DRY_RUN=1
 
-# Upload a gzipped CloudTrail batch into sec-replay-raw-* (SSE-KMS):
-make synthetic-logins SCENARIO=all PROFILE=sec-security-admin
+# Seed synthetic RFC 5737 geography + upload all scenarios into sec-replay-raw-* (SSE-KMS):
+make synthetic-logins SCENARIO=all SEED_GEO=1 PROFILE=sec-security-admin
+make geo-enrichment ENV=security-replay PROFILE=sec-security-admin
+
+# Paired multi-cycle replay (pin identical BASE_TIME so late Stage 2 events align with Stage 1):
+make synthetic-logins SCENARIO=all STAGE=1 BASE_TIME=2026-12-15T18:00:00Z SEED_GEO=1 PROFILE=sec-security-admin
+make synthetic-logins SCENARIO=all STAGE=2 BASE_TIME=2026-12-15T18:00:00Z PROFILE=sec-security-admin
 ```
 
-`tools.synthetic_logins` refuses any environment other than `security-replay` and rejects non-replay S3 buckets.
+`tools.synthetic_logins` refuses any environment other than `security-replay`, rejects non-replay S3 buckets, and requires explicit `BASE_TIME` whenever `STAGE=1` or `STAGE=2`.

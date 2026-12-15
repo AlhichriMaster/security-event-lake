@@ -945,8 +945,13 @@ views and `geo_ranges`, plus `s3:GetObject`/`ListBucket` on
 
 `tools/synthetic_logins/` generates CloudTrail v1.09 `ConsoleLogin` objects
 (`eventSource = signin.amazonaws.com`, `eventName = ConsoleLogin`, account
-`111111111111`, RFC 5737 / RFC 3849 documentation IPs by default) covering
-impossible-travel and brute-force burst scenarios from `docs/plan.md` 7.4 and
-8.2. Uploads target only `security-replay` (`cloudtrail/AWSLogs/o-replay000000/111111111111/CloudTrail/<region>/YYYY/MM/DD/synthetic-<scenario>-<run_id>.json.gz`
-with SSE-KMS), never `security-live`, and normalise cleanly into
+`111111111111`, disjoint RFC 5737 / RFC 3849 documentation IPs, covering both
+`IAMUser` and `AssumedRole` identities plus `HIDDEN_DUE_TO_SECURITY_REASONS`)
+for impossible-travel and brute-force burst scenarios from `docs/plan.md` 7.4
+and 8.2. Optional `SEED_GEO=1` seeds non-overlapping RFC 5737 geography (`New York`
+`198.51.100.0/24`, `Toronto` `203.0.113.0/24`, midpoint `Ithaca`
+`192.0.2.128/25`, `Newark` `192.0.2.0/25`) into `sec-replay-raw-*` (`geoip/*`)
+so impossible-travel firing (`>= 500 km`, `> 900 km/h`) and midpoint retraction
+(`< 500 km`) work deterministically in `security-replay`. Uploads target only
+`security-replay`, never `security-live`, and normalise cleanly into
 `landing.authentication` with zero rejects.

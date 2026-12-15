@@ -18,6 +18,7 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 VALID_STAGES = frozenset({"1", "2", "all"})
+VALID_PRINCIPAL_TYPES = frozenset({"IAMUser", "AssumedRole"})
 RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 ACCOUNT_RE = re.compile(r"^[0-9]{12}$")
 
@@ -27,6 +28,7 @@ class ScenarioSpec:
     name: str
     rule: str
     description: str
+    multi_stage: bool
     builder: Callable[..., list[dict[str, Any]]]
 
 
@@ -48,9 +50,9 @@ def _validate_ip(raw_ip: str) -> str:
     return str(ipaddress.ip_address(raw_ip))
 
 
-def _principal_id(account_id: str, label: str) -> str:
-    digest = uuid.uuid5(uuid.NAMESPACE_URL, f"aida:{account_id}:{label}").hex.upper()
-    return f"AIDA{digest[:17]}"
+def _principal_id(prefix: str, account_id: str, label: str) -> str:
+    digest = uuid.uuid5(uuid.NAMESPACE_URL, f"{prefix}:{account_id}:{label}").hex.upper()
+    return f"{prefix}{digest[:17]}"
 
 
 def build_console_login(
@@ -61,6 +63,8 @@ def build_console_login(
     source_ip: str,
     outcome: str,
     user_name: str = "synth-user",
+    principal_type: str = "IAMUser",
+    session_name: str | None = None,
     account_id: str = DEFAULT_ACCOUNT_ID,
     region: str = DEFAULT_REGION,
     mfa_used: str = "Yes",
@@ -71,6 +75,8 @@ def build_console_login(
         raise ValueError(f"outcome must be 'Success' or 'Failure', got {outcome!r}")
     if mfa_used not in {"Yes", "No"}:
         raise ValueError(f"mfa_used must be 'Yes' or 'No', got {mfa_used!r}")
+    if principal_type not in VALID_PRINCIPAL_TYPES:
+        raise ValueError(f"Unsupported principal_type: {principal_type!r}")
     if not ACCOUNT_RE.fullmatch(account_id):
         raise ValueError(f"Invalid 12-digit account_id: {account_id!r}")
     if not user_name:
@@ -79,8 +85,33 @@ def build_console_login(
     utc_time = parse_utc(event_time)
     canon_ip = _validate_ip(source_ip)
 
-    if user_name == HIDDEN_USER:
+    if principal_type == "AssumedRole":
+        if user_name == HIDDEN_USER:
+            raise ValueError("AssumedRole cannot use HIDDEN_USER")
+        effective_session = session_name or f"synth-{seq}"
+        role_id = _principal_id("AROA", account_id, user_name)
+        role_arn = f"arn:aws:iam::{account_id}:role/{user_name}"
         identity: dict[str, Any] = {
+            "type": "AssumedRole",
+            "principalId": f"{role_id}:{effective_session}",
+            "arn": f"arn:aws:sts::{account_id}:assumed-role/{user_name}/{effective_session}",
+            "accountId": account_id,
+            "sessionContext": {
+                "sessionIssuer": {
+                    "type": "Role",
+                    "principalId": role_id,
+                    "arn": role_arn,
+                    "accountId": account_id,
+                    "userName": user_name,
+                },
+                "attributes": {
+                    "creationDate": utc_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "mfaAuthenticated": "true" if mfa_used == "Yes" else "false",
+                },
+            },
+        }
+    elif user_name == HIDDEN_USER:
+        identity = {
             "type": "IAMUser",
             "accountId": account_id,
             "userName": HIDDEN_USER,
@@ -88,7 +119,7 @@ def build_console_login(
     else:
         identity = {
             "type": "IAMUser",
-            "principalId": _principal_id(account_id, user_name),
+            "principalId": _principal_id("AIDA", account_id, user_name),
             "arn": f"arn:aws:iam::{account_id}:user/{user_name}",
             "accountId": account_id,
             "userName": user_name,
@@ -130,23 +161,21 @@ def _travel_fires(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del stage
-    first_ip = ip_a or "198.51.100.10"
-    second_ip = ip_b or "203.0.113.10"
-    user = "synth-travel-fires"
+    del ip_mid, stage
     return [
         build_console_login(
             scenario="impossible_travel_fires",
             seq=1,
             event_time=base_time - timedelta(minutes=30),
-            source_ip=first_ip,
+            source_ip=ip_a or "198.51.100.10",
             outcome="Success",
-            user_name=user,
+            user_name="synth-travel-fires",
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -155,9 +184,9 @@ def _travel_fires(
             scenario="impossible_travel_fires",
             seq=2,
             event_time=base_time,
-            source_ip=second_ip,
+            source_ip=ip_b or "203.0.113.10",
             outcome="Success",
-            user_name=user,
+            user_name="synth-travel-fires",
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -170,23 +199,21 @@ def _travel_quiet(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del stage
-    first_ip = ip_a or "198.51.100.20"
-    second_ip = ip_b or "198.51.100.21"
-    user = "synth-travel-quiet"
+    del ip_mid, stage
     return [
         build_console_login(
             scenario="impossible_travel_quiet",
             seq=1,
             event_time=base_time - timedelta(minutes=60),
-            source_ip=first_ip,
+            source_ip=ip_a or "198.51.100.20",
             outcome="Success",
-            user_name=user,
+            user_name="synth-travel-quiet",
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -195,9 +222,9 @@ def _travel_quiet(
             scenario="impossible_travel_quiet",
             seq=2,
             event_time=base_time,
-            source_ip=second_ip,
+            source_ip=ip_b or "198.51.100.21",
             outcome="Success",
-            user_name=user,
+            user_name="synth-travel-quiet",
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -210,23 +237,21 @@ def _travel_equal_timestamps(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del stage
-    first_ip = ip_a or "198.51.100.30"
-    second_ip = ip_b or "203.0.113.30"
-    user = "synth-travel-equal"
+    del ip_mid, stage
     return [
         build_console_login(
             scenario="impossible_travel_equal_timestamps",
             seq=1,
             event_time=base_time,
-            source_ip=first_ip,
+            source_ip=ip_a or "198.51.100.30",
             outcome="Success",
-            user_name=user,
+            user_name="synth-travel-equal",
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -235,9 +260,51 @@ def _travel_equal_timestamps(
             scenario="impossible_travel_equal_timestamps",
             seq=2,
             event_time=base_time,
-            source_ip=second_ip,
+            source_ip=ip_b or "203.0.113.30",
             outcome="Success",
-            user_name=user,
+            user_name="synth-travel-equal",
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+    ]
+
+
+def _travel_assumed_role(
+    *,
+    base_time: datetime,
+    ip_a: str | None,
+    ip_b: str | None,
+    ip_mid: str | None,
+    account_id: str,
+    region: str,
+    run_id: str,
+    stage: str,
+) -> list[dict[str, Any]]:
+    del ip_mid, stage
+    return [
+        build_console_login(
+            scenario="impossible_travel_assumed_role",
+            seq=1,
+            event_time=base_time - timedelta(minutes=25),
+            source_ip=ip_a or "198.51.100.35",
+            outcome="Success",
+            user_name="synth-travel-role",
+            principal_type="AssumedRole",
+            session_name="console-nyc",
+            account_id=account_id,
+            region=region,
+            run_id=run_id,
+        ),
+        build_console_login(
+            scenario="impossible_travel_assumed_role",
+            seq=2,
+            event_time=base_time,
+            source_ip=ip_b or "203.0.113.35",
+            outcome="Success",
+            user_name="synth-travel-role",
+            principal_type="AssumedRole",
+            session_name="console-yyz",
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -250,6 +317,7 @@ def _travel_late_intermediate(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
@@ -257,7 +325,7 @@ def _travel_late_intermediate(
 ) -> list[dict[str, Any]]:
     first_ip = ip_a or "198.51.100.40"
     second_ip = ip_b or "203.0.113.40"
-    mid_ip = "192.0.2.40"
+    mid_ip = ip_mid or "192.0.2.200"
     user = "synth-travel-retract"
     stage_one = [
         build_console_login(
@@ -308,23 +376,21 @@ def _travel_ipv6(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del stage
-    first_ip = ip_a or "2001:db8::10"
-    second_ip = ip_b or "203.0.113.50"
-    user = "synth-travel-ipv6"
+    del ip_mid, stage
     return [
         build_console_login(
             scenario="impossible_travel_ipv6",
             seq=1,
             event_time=base_time - timedelta(minutes=15),
-            source_ip=first_ip,
+            source_ip=ip_a or "2001:db8::10",
             outcome="Success",
-            user_name=user,
+            user_name="synth-travel-ipv6",
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -333,9 +399,9 @@ def _travel_ipv6(
             scenario="impossible_travel_ipv6",
             seq=2,
             event_time=base_time,
-            source_ip=second_ip,
+            source_ip=ip_b or "203.0.113.50",
             outcome="Success",
-            user_name=user,
+            user_name="synth-travel-ipv6",
             account_id=account_id,
             region=region,
             run_id=run_id,
@@ -348,12 +414,13 @@ def _brute_force_ip_burst(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del ip_b, stage
+    del ip_b, ip_mid, stage
     source_ip = ip_a or "192.0.2.10"
     start = base_time - timedelta(seconds=135)
     return [
@@ -378,12 +445,13 @@ def _brute_force_ip_escalation(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del ip_b
+    del ip_b, ip_mid
     source_ip = ip_a or "192.0.2.20"
     start = base_time - timedelta(seconds=150)
     failures = [
@@ -427,12 +495,13 @@ def _brute_force_user_burst(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del ip_a, ip_b, stage
+    del ip_a, ip_b, ip_mid, stage
     start = base_time - timedelta(seconds=135)
     return [
         build_console_login(
@@ -456,12 +525,13 @@ def _brute_force_hidden_users(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del ip_b, stage
+    del ip_b, ip_mid, stage
     source_ip = ip_a or "192.0.2.30"
     start = base_time - timedelta(seconds=135)
     return [
@@ -486,12 +556,13 @@ def _brute_force_shared_ip(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del ip_b, stage
+    del ip_b, ip_mid, stage
     source_ip = ip_a or "192.0.2.40"
     start = base_time - timedelta(seconds=135)
     return [
@@ -516,12 +587,13 @@ def _brute_force_quiet(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
-    del ip_b, stage
+    del ip_b, ip_mid, stage
     source_ip = ip_a or "192.0.2.50"
     start = base_time - timedelta(seconds=120)
     return [
@@ -546,20 +618,29 @@ def _all_scenarios(
     base_time: datetime,
     ip_a: str | None,
     ip_b: str | None,
+    ip_mid: str | None,
     account_id: str,
     region: str,
     run_id: str,
     stage: str,
 ) -> list[dict[str, Any]]:
+    if any(val is not None for val in (ip_a, ip_b, ip_mid)):
+        raise ValueError(
+            "IP overrides (--ip-a, --ip-b, --ip-mid) are not allowed with scenario='all'"
+        )
     records: list[dict[str, Any]] = []
     for name, spec in SCENARIOS.items():
         if name == "all":
             continue
+        # Single-stage scenarios belong only to stage="1" or stage="all" for disjoint stages.
+        if stage == "2" and not spec.multi_stage:
+            continue
         records.extend(
             spec.builder(
                 base_time=base_time,
-                ip_a=ip_a,
-                ip_b=ip_b,
+                ip_a=None,
+                ip_b=None,
+                ip_mid=None,
                 account_id=account_id,
                 region=region,
                 run_id=run_id,
@@ -574,73 +655,92 @@ SCENARIOS: dict[str, ScenarioSpec] = {
     "impossible_travel_fires": ScenarioSpec(
         name="impossible_travel_fires",
         rule="impossible_travel",
-        description="Two successful logins 30m apart from distinct networks/locations (t-30m, t).",
+        description="Two successful logins 30m apart (NYC -> Toronto, 551 km).",
+        multi_stage=False,
         builder=_travel_fires,
     ),
     "impossible_travel_quiet": ScenarioSpec(
         name="impossible_travel_quiet",
         rule="impossible_travel",
-        description="Two successful logins 60m apart from the same TEST-NET-2 subnet.",
+        description="Two successful logins 60m apart within the same TEST-NET-2 subnet.",
+        multi_stage=False,
         builder=_travel_quiet,
     ),
     "impossible_travel_equal_timestamps": ScenarioSpec(
         name="impossible_travel_equal_timestamps",
         rule="impossible_travel",
         description="Two simultaneous successful logins from distinct IPs at exact time t.",
+        multi_stage=False,
         builder=_travel_equal_timestamps,
+    ),
+    "impossible_travel_assumed_role": ScenarioSpec(
+        name="impossible_travel_assumed_role",
+        rule="impossible_travel",
+        description="AssumedRole sessions resolving to one role across distant networks.",
+        multi_stage=False,
+        builder=_travel_assumed_role,
     ),
     "impossible_travel_late_intermediate": ScenarioSpec(
         name="impossible_travel_late_intermediate",
         rule="impossible_travel",
-        description="Stage 1: t-30m and t endpoints; Stage 2: midpoint t-15m for retraction.",
+        description="Stage 1: t-30m & t (551 km); Stage 2: midpoint t-15m (<500 km retraction).",
+        multi_stage=True,
         builder=_travel_late_intermediate,
     ),
     "impossible_travel_ipv6": ScenarioSpec(
         name="impossible_travel_ipv6",
         rule="impossible_travel",
         description="Login pair mixing RFC 3849 IPv6 (2001:db8::10) and IPv4 (D6 skip case).",
+        multi_stage=False,
         builder=_travel_ipv6,
     ),
     "brute_force_ip_burst": ScenarioSpec(
         name="brute_force_ip_burst",
         rule="brute_force_burst",
         description="10 failed logins from one IP within 5 minutes (threshold exact).",
+        multi_stage=False,
         builder=_brute_force_ip_burst,
     ),
     "brute_force_ip_escalation": ScenarioSpec(
         name="brute_force_ip_escalation",
         rule="brute_force_burst",
         description="Stage 1: 10 failures from one IP; Stage 2: follow-up Success within 30m.",
+        multi_stage=True,
         builder=_brute_force_ip_escalation,
     ),
     "brute_force_user_burst": ScenarioSpec(
         name="brute_force_user_burst",
         rule="brute_force_burst",
         description="10 failed logins for one known user spread across 10 distinct IPs.",
+        multi_stage=False,
         builder=_brute_force_user_burst,
     ),
     "brute_force_hidden_users": ScenarioSpec(
         name="brute_force_hidden_users",
         rule="brute_force_burst",
         description="10 failed logins from one IP with HIDDEN_DUE_TO_SECURITY_REASONS userName.",
+        multi_stage=False,
         builder=_brute_force_hidden_users,
     ),
     "brute_force_shared_ip": ScenarioSpec(
         name="brute_force_shared_ip",
         rule="brute_force_burst",
         description="10 distinct known users each failing once from the same IP.",
+        multi_stage=False,
         builder=_brute_force_shared_ip,
     ),
     "brute_force_quiet": ScenarioSpec(
         name="brute_force_quiet",
         rule="brute_force_burst",
         description="9 failed logins from one IP within 5 minutes (threshold minus 1, quiet).",
+        multi_stage=False,
         builder=_brute_force_quiet,
     ),
     "all": ScenarioSpec(
         name="all",
         rule="impossible_travel+brute_force_burst",
         description="All impossible-travel and brute-force scenarios combined cleanly.",
+        multi_stage=True,
         builder=_all_scenarios,
     ),
 }
@@ -653,6 +753,7 @@ def generate_scenario(
     stage: str = "all",
     ip_a: str | None = None,
     ip_b: str | None = None,
+    ip_mid: str | None = None,
     account_id: str = DEFAULT_ACCOUNT_ID,
     region: str = DEFAULT_REGION,
     run_id: str | None = None,
@@ -661,8 +762,20 @@ def generate_scenario(
     if scenario not in SCENARIOS:
         available = ", ".join(sorted(SCENARIOS))
         raise ValueError(f"Unknown scenario {scenario!r}; choose one of: {available}")
+    spec = SCENARIOS[scenario]
     if stage not in VALID_STAGES:
         raise ValueError(f"Invalid stage {stage!r}; choose 1, 2, or all")
+    if stage == "2" and not spec.multi_stage:
+        raise ValueError(f"Scenario {scenario!r} has no stage 2 (single-stage scenario)")
+    if stage in {"1", "2"} and base_time is None:
+        raise ValueError(
+            "stage '1' and '2' require explicit --base-time so stages share one event epoch"
+        )
+    if scenario == "all" and any(val is not None for val in (ip_a, ip_b, ip_mid)):
+        raise ValueError(
+            "IP overrides (--ip-a, --ip-b, --ip-mid) are not allowed with scenario='all'"
+        )
+
     resolved_run_id = run_id or uuid.uuid4().hex[:12]
     if not RUN_ID_RE.fullmatch(resolved_run_id):
         raise ValueError(f"Invalid run_id: {resolved_run_id!r}")
@@ -671,14 +784,14 @@ def generate_scenario(
         if base_time is not None
         else datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=10)
     )
-    if ip_a is not None:
-        _validate_ip(ip_a)
-    if ip_b is not None:
-        _validate_ip(ip_b)
-    return SCENARIOS[scenario].builder(
+    for override in (ip_a, ip_b, ip_mid):
+        if override is not None:
+            _validate_ip(override)
+    return spec.builder(
         base_time=resolved_time,
         ip_a=ip_a,
         ip_b=ip_b,
+        ip_mid=ip_mid,
         account_id=account_id,
         region=region,
         run_id=resolved_run_id,

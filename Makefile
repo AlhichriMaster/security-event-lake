@@ -157,9 +157,11 @@ synthetic-logins: export STAGE := $(STAGE)
 synthetic-logins: export BASE_TIME := $(BASE_TIME)
 synthetic-logins: export IP_A := $(IP_A)
 synthetic-logins: export IP_B := $(IP_B)
+synthetic-logins: export IP_MID := $(IP_MID)
 synthetic-logins: export RUN_ID := $(RUN_ID)
 synthetic-logins: export PROFILE := $(PROFILE)
 synthetic-logins: export OUT := $(OUT)
+synthetic-logins: export SEED_GEO := $(SEED_GEO)
 synthetic-logins: export DRY_RUN := $(DRY_RUN)
 synthetic-logins:
 	@uv run --no-sync python -m tools.synthetic_logins

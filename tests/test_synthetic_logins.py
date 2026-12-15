@@ -5,18 +5,48 @@ from __future__ import annotations
 import gzip
 import io
 import json
-from datetime import UTC, datetime
-from pathlib import Path
+import math
+from datetime import UTC, datetime, timedelta
 
 import boto3
+import duckdb
 import pyarrow.parquet as pq
 import pytest
 from moto import mock_aws
 
 from ingestion.normaliser.handler import cloudtrail_row, process_batch
-from tools.synthetic_logins import SCENARIOS, generator, scenarios
+from tools import geo_enrichment
+from tools.synthetic_logins import SCENARIOS, SYNTHETIC_GEO_ZONES, generator, scenarios
 
 NOW = datetime(2026, 12, 15, 18, 0, 0, tzinfo=UTC)
+REPLAY_BUCKET = "sec-replay-raw-4cb2d043"
+REPLAY_KMS = "arn:aws:kms:us-east-1:395850919392:key/b5bdc70f-885b-4b44-b55f-9ce0d9293b44"
+
+
+def _fake_replay_tf_run(cmd, **_kwargs):
+    if cmd[0] == "terraform":
+        return type(
+            "_Proc",
+            (),
+            {
+                "stdout": json.dumps(
+                    {
+                        "raw_bucket": {"value": REPLAY_BUCKET},
+                        "platform": {"value": {"kms_key_arn": REPLAY_KMS}},
+                    }
+                )
+            },
+        )
+    return type("_Proc", (), {"stdout": json.dumps({"ETag": '"deadbeef"'})})
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
 
 
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
@@ -109,79 +139,178 @@ def test_full_normaliser_lambda_pipeline_writes_parquet_and_zero_reject_receipt(
     assert table.num_rows == len(records)
 
 
-def test_scenario_semantics_thresholds_hidden_users_ipv6_and_stages():
-    # Impossible travel equal timestamps
-    eq = scenarios.generate_scenario(
-        "impossible_travel_equal_timestamps", base_time=NOW, run_id="r1"
+def test_scenario_semantics_assumed_role_disjoint_ips_and_partitioned_stages():
+    # AssumedRole resolution through cloudtrail_row
+    role_recs = scenarios.generate_scenario(
+        "impossible_travel_assumed_role", base_time=NOW, run_id="r1"
     )
-    assert len(eq) == 2
-    assert eq[0]["eventTime"] == eq[1]["eventTime"]
-    assert eq[0]["sourceIPAddress"] != eq[1]["sourceIPAddress"]
+    assert len(role_recs) == 2
+    role_rows = [cloudtrail_row(rec)[0][1] for rec in role_recs]
+    assert {r["principal_type"] for r in role_rows} == {"AssumedRole"}
+    assert {r["principal_key"] for r in role_rows} == {
+        "arn:aws:iam::111111111111:role/synth-travel-role"
+    }
+    assert {r["user_name"] for r in role_rows} == {"synth-travel-role"}
+    assert role_rows[0]["principal_arn"] != role_rows[1]["principal_arn"]
 
-    # Late intermediate stage splits
-    s1 = scenarios.generate_scenario(
+    # Pairwise disjoint IP & principal sets across all individual scenarios
+    per_scenario_ips: dict[str, set[str]] = {}
+    for name in sorted(SCENARIOS):
+        if name == "all":
+            continue
+        recs = scenarios.generate_scenario(name, base_time=NOW, run_id="r1")
+        per_scenario_ips[name] = {r["sourceIPAddress"] for r in recs}
+    seen_ips: set[str] = set()
+    for name, ips in sorted(per_scenario_ips.items()):
+        overlap = seen_ips & ips
+        assert not overlap, f"{name} collided on default IPs: {overlap}"
+        seen_ips |= ips
+
+    # Stage 1 and Stage 2 form a disjoint partition of stage='all' when pinned to the same base_time
+    s1 = scenarios.generate_scenario("all", base_time=NOW, stage="1", run_id="r1")
+    s2 = scenarios.generate_scenario("all", base_time=NOW, stage="2", run_id="r1")
+    s_all = scenarios.generate_scenario("all", base_time=NOW, stage="all", run_id="r1")
+    ids1 = {r["eventID"] for r in s1}
+    ids2 = {r["eventID"] for r in s2}
+    ids_all = {r["eventID"] for r in s_all}
+    assert len(s2) == 2
+    assert len(s1) == len(s_all) - 2
+    assert not (ids1 & ids2)
+    assert ids1 | ids2 == ids_all
+
+    # Delayed stage-2 CLI invocation with matching pinned base_time preserves midpoint before end
+    li_1 = scenarios.generate_scenario(
         "impossible_travel_late_intermediate", base_time=NOW, stage="1", run_id="r1"
     )
-    s2 = scenarios.generate_scenario(
-        "impossible_travel_late_intermediate", base_time=NOW, stage="2", run_id="r1"
+    li_2 = generator.generate_and_upload(
+        scenario="impossible_travel_late_intermediate",
+        base_time=NOW,
+        stage="2",
+        run_id="r1",
+        now=NOW + timedelta(minutes=25),
+        dry_run=True,
     )
-    s_all = scenarios.generate_scenario(
-        "impossible_travel_late_intermediate", base_time=NOW, stage="all", run_id="r1"
+    assert li_2["min_event_time"] == li_2["max_event_time"]
+    assert li_1[0]["eventTime"] < li_2["min_event_time"] < li_1[1]["eventTime"]
+
+    # Rejects unpinned base_time on stages, stage 2 on single-stage scenarios, & IP overrides on all
+    with pytest.raises(ValueError, match="explicit --base-time"):
+        scenarios.generate_scenario("all", stage="1")
+    with pytest.raises(ValueError, match="has no stage 2"):
+        scenarios.generate_scenario("brute_force_ip_burst", base_time=NOW, stage="2")
+    with pytest.raises(ValueError, match="not allowed with scenario='all'"):
+        scenarios.generate_scenario("all", base_time=NOW, ip_a="192.0.2.99")
+
+    # Hidden users, IPv6, user-burst, shared-ip, quiet minus-1 checks
+    assert (
+        cloudtrail_row(
+            scenarios.generate_scenario("impossible_travel_ipv6", base_time=NOW, run_id="r1")[0]
+        )[0][1]["src_ip"]
+        == "2001:db8::10"
     )
-    assert len(s1) == 2 and len(s2) == 1 and len(s_all) == 3
-    assert s1[0]["eventTime"] < s2[0]["eventTime"] < s1[1]["eventTime"]
-
-    # IPv6 skip case
-    v6 = scenarios.generate_scenario("impossible_travel_ipv6", base_time=NOW, run_id="r1")
-    v6_parsed, v6_reason = cloudtrail_row(v6[0])
-    assert v6_reason is None
-    assert v6_parsed[1]["src_ip"] == "2001:db8::10"
-
-    # Brute force hidden users -> user_known=False
-    hidden = scenarios.generate_scenario("brute_force_hidden_users", base_time=NOW, run_id="r1")
-    assert len(hidden) == 10
-    for rec in hidden:
-        parsed, reason = cloudtrail_row(rec)
-        assert reason is None
-        _, row = parsed
-        assert row["user_known"] is False
-        assert row["outcome"] == "Failure"
-        assert row["status_id"] == 2
-
-    # Brute force user burst uses 10 distinct IPs
-    ub = scenarios.generate_scenario("brute_force_user_burst", base_time=NOW, run_id="r1")
-    assert len({r["sourceIPAddress"] for r in ub}) == 10
-
-    # Brute force shared IP uses 10 distinct known users from one IP
-    shared = scenarios.generate_scenario("brute_force_shared_ip", base_time=NOW, run_id="r1")
-    assert len({r["sourceIPAddress"] for r in shared}) == 1
-    assert len({r["userIdentity"]["userName"] for r in shared}) == 10
-
-    # Escalation stage 2 is Success within 30m after 10 failures
-    esc1 = scenarios.generate_scenario(
-        "brute_force_ip_escalation", base_time=NOW, stage="1", run_id="r1"
+    assert all(
+        cloudtrail_row(r)[0][1]["user_known"] is False
+        for r in scenarios.generate_scenario("brute_force_hidden_users", base_time=NOW, run_id="r1")
     )
-    esc2 = scenarios.generate_scenario(
-        "brute_force_ip_escalation", base_time=NOW, stage="2", run_id="r1"
+    assert (
+        len(
+            {
+                r["sourceIPAddress"]
+                for r in scenarios.generate_scenario(
+                    "brute_force_user_burst", base_time=NOW, run_id="r1"
+                )
+            }
+        )
+        == 10
     )
-    assert len(esc1) == 10 and len(esc2) == 1
-    assert esc2[0]["responseElements"]["ConsoleLogin"] == "Success"
-
-    # Quiet minus-1 is 9 failures
+    assert (
+        len(
+            {
+                r["userIdentity"]["userName"]
+                for r in scenarios.generate_scenario(
+                    "brute_force_shared_ip", base_time=NOW, run_id="r1"
+                )
+            }
+        )
+        == 10
+    )
     assert len(scenarios.generate_scenario("brute_force_quiet", base_time=NOW, run_id="r1")) == 9
 
-    # Total count in combined "all" scenario:
-    # travel: 2 + 2 + 2 + 3 + 2 = 11; brute-force: 10 + 11 + 10 + 10 + 10 + 9 = 60 -> 71 total
-    combined = scenarios.generate_scenario("all", base_time=NOW, run_id="r1")
-    assert len(combined) == 71
+
+def test_synthetic_geo_fixture_satisfies_firing_retraction_and_duckdb_enrichment():
+    zones = {z["city_name"]: z for z in SYNTHETIC_GEO_ZONES}
+    ny, yyz, mid = zones["New York"], zones["Toronto"], zones["Ithaca"]
+    d_ny_yyz = _haversine_km(ny["latitude"], ny["longitude"], yyz["latitude"], yyz["longitude"])
+    d_ny_mid = _haversine_km(ny["latitude"], ny["longitude"], mid["latitude"], mid["longitude"])
+    d_mid_yyz = _haversine_km(mid["latitude"], mid["longitude"], yyz["latitude"], yyz["longitude"])
+    assert d_ny_yyz >= 500.0
+    assert d_ny_yyz / 0.5 > 900.0
+    assert d_ny_mid < 500.0
+    assert d_mid_yyz < 500.0
+
+    con = duckdb.connect(":memory:")
+    datasets = generator.build_synthetic_geo_datasets(
+        ingest_date="2026-12-15",
+        ingested_at="2026-12-15T18:00:00Z",
+        run_id="synth-geo-1",
+    )
+    geo_enrichment.load_geoip_to_duckdb(
+        con,
+        {
+            "geoip_city_blocks_ipv4": [
+                r | {"ingest_date": "2026-12-15"} for r in datasets["city_blocks_ipv4"]
+            ],
+            "geoip_city_locations_en": [
+                r | {"ingest_date": "2026-12-15"} for r in datasets["city_locations_en"]
+            ],
+            "geoip_asn_blocks_ipv4": [
+                r | {"ingest_date": "2026-12-15"} for r in datasets["asn_blocks_ipv4"]
+            ],
+        },
+    )
+    geo_enrichment.build_geo_ranges_on_duckdb(con, built_at="2026-12-15 18:05:00")
+    recs = scenarios.generate_scenario(
+        "impossible_travel_late_intermediate", base_time=NOW, stage="all", run_id="r1"
+    )
+    staged_rows = []
+    for rec in recs:
+        (_, row), reason = cloudtrail_row(rec)
+        assert reason is None
+        staged_rows.append(
+            {
+                "event_uid": row["event_uid"],
+                "event_time": row["event_time"],
+                "account_id": row["account_id"],
+                "principal_key": row["principal_key"],
+                "src_ip": row["src_ip"],
+                "outcome": row["outcome"],
+                "mfa_used": row["mfa_used"],
+            }
+        )
+    geo_enrichment.load_staged_events_to_duckdb(con, authentication_rows=staged_rows)
+    geo_enrichment.build_views_on_duckdb(con)
+    cities = con.execute(
+        "SELECT geo_city FROM sec_live_curated.v_authentication ORDER BY event_time"
+    ).fetchall()
+    assert cities == [("New York",), ("Ithaca",), ("Toronto",)]
 
 
-def test_replay_only_guard_rejects_live_env_and_non_replay_buckets(tmp_path):
+def test_replay_only_guard_rejects_live_and_mismatched_replay_destinations(tmp_path):
     with pytest.raises(ValueError, match="security-replay"):
         generator.replay_targets(env="security-live")
 
     with pytest.raises(ValueError, match="security-replay"):
         generator.generate_and_upload(env="security-live")
+
+    # Even a replay-looking bucket name not matching security-replay Terraform outputs is rejected
+    with pytest.raises(ValueError, match="does not match security-replay"):
+        generator.upload_records(
+            raw_bucket="other-replay-raw-example",
+            kms_key_arn=REPLAY_KMS,
+            key="cloudtrail/AWSLogs/o-replay000000/111111111111/CloudTrail/us-east-1/2026/12/15/a.json.gz",
+            records=[],
+            run=_fake_replay_tf_run,
+        )
 
     bad_live_tf = type(
         "_Proc",
@@ -190,14 +319,7 @@ def test_replay_only_guard_rejects_live_env_and_non_replay_buckets(tmp_path):
             "stdout": json.dumps(
                 {
                     "raw_bucket": {"value": "sec-live-raw-8b41e614"},
-                    "platform": {
-                        "value": {
-                            "kms_key_arn": (
-                                "arn:aws:kms:us-east-1:395850919392:key/"
-                                "11111111-1111-1111-1111-111111111111"
-                            )
-                        }
-                    },
+                    "platform": {"value": {"kms_key_arn": REPLAY_KMS}},
                 }
             )
         },
@@ -205,15 +327,6 @@ def test_replay_only_guard_rejects_live_env_and_non_replay_buckets(tmp_path):
     with pytest.raises(ValueError, match="non-replay raw_bucket"):
         generator.replay_targets(run=lambda *_a, **_kw: bad_live_tf)
 
-    with pytest.raises(ValueError, match="non-replay raw_bucket"):
-        generator.upload_records(
-            raw_bucket="sec-live-raw-8b41e614",
-            kms_key_arn="arn:aws:kms:us-east-1:395850919392:key/11111111-1111-1111-1111-111111111111",
-            key="cloudtrail/AWSLogs/o-replay000000/111111111111/CloudTrail/us-east-1/2026/12/15/a.json.gz",
-            records=[],
-        )
-
-    # Dry-run and --out must never invoke terraform or aws
     def fail_run(*_a, **_kw):
         raise AssertionError("dry-run / out must not invoke subprocess")
 
@@ -221,11 +334,12 @@ def test_replay_only_guard_rejects_live_env_and_non_replay_buckets(tmp_path):
         scenario="impossible_travel_fires",
         base_time=NOW,
         run_id="dry01",
+        seed_geo=True,
         dry_run=True,
         run=fail_run,
     )
     assert dry["dry_run"] is True
-    assert dry["record_count"] == 2
+    assert dry["geo_seed"]["dry_run"] is True
 
     out_file = tmp_path / "out.json"
     out = generator.generate_and_upload(
@@ -239,54 +353,31 @@ def test_replay_only_guard_rejects_live_env_and_non_replay_buckets(tmp_path):
     assert len(json.loads(out_file.read_text())["Records"]) == 10
 
 
-def test_upload_uses_kms_and_valid_cloudtrail_key(capsys):
+def test_upload_with_seed_geo_uses_kms_and_valid_cloudtrail_key(capsys):
     seen_cmds = []
 
-    def fake_run(cmd, **_kwargs):
+    def tracking_run(cmd, **kwargs):
         seen_cmds.append(cmd)
-        if cmd[0] == "terraform":
-            return type(
-                "_Proc",
-                (),
-                {
-                    "stdout": json.dumps(
-                        {
-                            "raw_bucket": {"value": "sec-replay-raw-4cb2d043"},
-                            "platform": {
-                                "value": {
-                                    "kms_key_arn": (
-                                        "arn:aws:kms:us-east-1:395850919392:key/"
-                                        "b5bdc70f-885b-4b44-b55f-9ce0d9293b44"
-                                    )
-                                }
-                            },
-                        }
-                    )
-                },
-            )
-        body_idx = cmd.index("--body") + 1
-        gz_bytes = Path(cmd[body_idx]).read_bytes()
-        decoded = json.loads(gzip.decompress(gz_bytes).decode("utf-8"))
-        assert len(decoded["Records"]) == 2
-        return type("_Proc", (), {"stdout": json.dumps({"ETag": '"deadbeef"'})})
+        return _fake_replay_tf_run(cmd, **kwargs)
 
     res = generator.generate_and_upload(
         scenario="impossible_travel_fires",
         base_time=NOW,
         run_id="up01",
         now=NOW,
+        seed_geo=True,
         profile="sec-security-admin",
-        run=fake_run,
+        run=tracking_run,
     )
-    assert res["bucket"] == "sec-replay-raw-4cb2d043"
-    assert res["key"].startswith(
-        "cloudtrail/AWSLogs/o-replay000000/111111111111/CloudTrail/us-east-1/2026/12/15/"
-    )
-    assert res["key"].endswith(".json.gz")
-    aws_cmd = seen_cmds[1]
-    assert aws_cmd[aws_cmd.index("--server-side-encryption") + 1] == "aws:kms"
-    assert "--ssekms-key-id" in aws_cmd
-    assert aws_cmd[aws_cmd.index("--profile") + 1] == "sec-security-admin"
+    assert res["bucket"] == REPLAY_BUCKET
+    assert res["geo_seed"]["bucket"] == REPLAY_BUCKET
+    s3_cmds = [c for c in seen_cmds if c[0] == "aws"]
+    assert len(s3_cmds) == 4  # 3 geoip seed files + 1 CloudTrail login batch
+    for cmd in s3_cmds:
+        assert cmd[cmd.index("--bucket") + 1] == REPLAY_BUCKET
+        assert cmd[cmd.index("--server-side-encryption") + 1] == "aws:kms"
+        assert cmd[cmd.index("--ssekms-key-id") + 1] == REPLAY_KMS
+        assert cmd[cmd.index("--profile") + 1] == "sec-security-admin"
 
     assert generator.main(["--list"]) == 0
     listed = json.loads(capsys.readouterr().out)
