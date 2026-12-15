@@ -864,8 +864,17 @@ Weekly MaxMind GeoLite2 City & ASN CSV downloads (`ingestion/geoip_refresh/`)
 read `{"account_id": ..., "license_key": ...}` from Secrets Manager
 (`<prefix>-<env>-maxmind-geolite2`, KMS-encrypted), archive the raw `.zip` files
 to `s3://<raw-bucket>/geoip/archives/<edition>/ingest_date=YYYY-MM-DD/`, and
-stream IPv4 CSV tables into gzipped UTF-8 NDJSON exposed in `<prefix>_<env>_landing`
+stream IPv4 CSV tables into gzipped UTF-8 NDJSON (`compresslevel=1`, with
+`city_blocks_ipv4` sharded across up to 8 parallel `-partXX.jsonl.gz` objects for
+Athena scan parallelism) exposed in `<prefix>_<env>_landing`
 with `ingest_date` partition projection (`date` `yyyy-MM-dd` `2026-12-01,NOW`):
+
+- Lambda sizing note: `docs/plan.md` initially sketched 512 MB; based on local
+  350k-row streaming benchmark scaling (~9.3 s at ~0.93 s per 350k rows for
+  integer CIDR parsing + gzip level 1, scaling linearly to ~3.5M GeoLite2 City
+  IPv4 rows plus CSV decoding and S3 upload), `sec-<env>-geoip-refresh` uses
+  `1769` MB (`1` full vCPU on arm64) and a `600` s timeout for comfortable
+  weekly headroom.
 
 - `geoip_city_blocks_ipv4` (`ingestion/geoip_refresh/city_blocks_schema.json`)
 - `geoip_city_locations_en` (`ingestion/geoip_refresh/city_locations_schema.json`)
@@ -879,9 +888,14 @@ Every landing row records `geo_version` (`city=<ver>;asn=<ver>`), `ingested_at`,
 ### `curated.geo_ranges`
 
 `transform/models/geo_ranges.sql` builds `<prefix>_<env>_curated.geo_ranges`
-(Iceberg Parquet/ZSTD partitioned by `range_kind` in `{'city', 'asn'}`) from the
+(Iceberg Parquet/ZSTD partitioned by `range_kind` in `{'city', 'asn'}` and
+clustered via `ORDER BY range_kind, ip_bucket_16, ip_start_int` for row-group
+pruning) from the
 latest complete `(ingest_date, refresh_run_id)` snapshot across all three landing
-tables. Each CIDR block is replicated across every `/16` bucket
+tables. `make geo-enrichment` validates all invariants on a staging Iceberg build
+and verifies both `city` and `asn` partitions are non-empty before atomic Glue
+promotion, keeping the immediately superseded snapshot's S3 prefix for one build
+cycle as a grace buffer for concurrent cycle queries. Each CIDR block is replicated across every `/16` bucket
 (`ip_bucket_16` from `start_bucket_16` through `end_bucket_16`) it spans so rule
 queries can perform `/16` equality-pruned range joins:
 

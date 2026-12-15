@@ -122,8 +122,8 @@ resource "aws_lambda_function" "geoip_refresh" {
   handler          = "handler.lambda_handler"
   runtime          = "python3.13"
   architectures    = ["arm64"]
-  memory_size      = 1024
-  timeout          = 300
+  memory_size      = 1769
+  timeout          = 600
   filename         = data.archive_file.geoip_refresh[0].output_path
   source_code_hash = data.archive_file.geoip_refresh[0].output_base64sha256
 

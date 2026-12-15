@@ -147,3 +147,4 @@ SELECT
   CAST(CURRENT_TIMESTAMP AS timestamp(6)) AS _built_at
   {% endif %}
 FROM combined
+ORDER BY range_kind, ip_bucket_16, ip_start_int

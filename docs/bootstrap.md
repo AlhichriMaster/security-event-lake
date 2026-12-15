@@ -251,3 +251,5 @@ aws secretsmanager put-secret-value \
 make geoip-refresh ENV=security-live PROFILE=sec-security-admin
 make geo-enrichment ENV=security-live PROFILE=sec-security-admin
 ```
+
+Note: `make geo-enrichment` executes its `geo_ranges` CTAS in `sec-<env>-writer`, so run it outside a 5-minute cycle window (or expect `Guard` to skip overlapping cycles until completion and cancel writer queries running past `orphan_age_seconds = 360`).

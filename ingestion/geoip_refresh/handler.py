@@ -34,6 +34,7 @@ LOG.setLevel(logging.INFO)
 VALID_ORIGINS = frozenset({"live", "capture", "synthetic", "import"})
 RUN_ID_INVALID_RE = re.compile(r"[^A-Za-z0-9_-]")
 VERSION_DIR_RE = re.compile(r"^GeoLite2-(?:City|ASN)-CSV_(\d{8})/")
+CITY_BLOCK_SHARDS = 8
 MAX_ZIP_BYTES = 512 * 1024 * 1024
 MAX_CSV_BYTES = 2 * 1024 * 1024 * 1024
 MAX_REDIRECTS = 5
@@ -133,18 +134,36 @@ def _clean_str(raw: Any) -> str | None:
 
 
 def _parse_ipv4_cidr(raw_network: Any) -> tuple[str, int, int, int, int] | None:
+    """Parse an IPv4 CIDR string into (canonical, start_int, end_int, start_b16, end_b16)."""
     text = _clean_str(raw_network)
-    if text is None:
+    if text is None or "/" not in text:
+        return None
+    ip_part, _, prefix_part = text.partition("/")
+    octets = ip_part.split(".")
+    if len(octets) != 4:
         return None
     try:
-        net = ipaddress.ip_network(text, strict=False)
+        o0, o1, o2, o3 = int(octets[0]), int(octets[1]), int(octets[2]), int(octets[3])
+        prefix = int(prefix_part)
     except ValueError:
         return None
-    if net.version != 4:
+    if not (
+        0 <= o0 <= 255
+        and 0 <= o1 <= 255
+        and 0 <= o2 <= 255
+        and 0 <= o3 <= 255
+        and 0 <= prefix <= 32
+    ):
         return None
-    start_int = int(net.network_address)
-    end_int = int(net.broadcast_address)
-    return str(net), start_int, end_int, start_int >> 16, end_int >> 16
+    ip_int = (o0 << 24) | (o1 << 16) | (o2 << 8) | o3
+    mask = ((1 << 32) - (1 << (32 - prefix))) & 0xFFFFFFFF
+    start_int = ip_int & mask
+    end_int = start_int | (~mask & 0xFFFFFFFF)
+    canon = (
+        f"{(start_int >> 24) & 255}.{(start_int >> 16) & 255}."
+        f"{(start_int >> 8) & 255}.{start_int & 255}/{prefix}"
+    )
+    return canon, start_int, end_int, start_int >> 16, end_int >> 16
 
 
 def _is_allowed_download_host(hostname: str | None) -> bool:
@@ -292,29 +311,42 @@ def _find_zip_member(zf: zipfile.ZipFile, filename: str) -> zipfile.ZipInfo:
 def _stream_csv_to_ndjson_gz(
     zip_path: Path,
     csv_filename: str,
-    out_path: Path,
+    out_paths: list[Path],
     transform_row: Callable[[dict[str, str]], dict[str, Any] | None],
-) -> tuple[int, int]:
-    """Stream-parse a CSV inside a zip directly into gzipped compact UTF-8 NDJSON."""
-    written = 0
+) -> tuple[list[int], int]:
+    """Stream-parse a CSV inside a zip directly into sharded gzipped compact UTF-8 NDJSON."""
+    shard_count = len(out_paths)
+    counts = [0] * shard_count
     skipped = 0
-    with (
-        zipfile.ZipFile(zip_path, "r") as zf,
-        zf.open(_find_zip_member(zf, csv_filename), "r") as raw_member,
-        io.TextIOWrapper(raw_member, encoding="utf-8-sig", newline="") as text_stream,
-        out_path.open("wb") as raw_out,
-        gzip.GzipFile(fileobj=raw_out, mode="wb", compresslevel=6, mtime=0) as gz_out,
-    ):
-        reader = csv.DictReader(text_stream)
-        for row in reader:
-            converted = transform_row(row)
-            if converted is None:
-                skipped += 1
-                continue
-            line = json.dumps(converted, separators=(",", ":"), ensure_ascii=False) + "\n"
-            gz_out.write(line.encode("utf-8"))
-            written += 1
-    return written, skipped
+    dumps = json.dumps
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        member = _find_zip_member(zf, csv_filename)
+        with (
+            zf.open(member, "r") as raw_member,
+            io.TextIOWrapper(raw_member, encoding="utf-8-sig", newline="") as text_stream,
+        ):
+            raw_files = [path.open("wb") for path in out_paths]
+            gz_files = [
+                gzip.GzipFile(fileobj=fh, mode="wb", compresslevel=1, mtime=0) for fh in raw_files
+            ]
+            try:
+                reader = csv.DictReader(text_stream)
+                for row in reader:
+                    converted = transform_row(row)
+                    if converted is None:
+                        skipped += 1
+                        continue
+                    idx = counts_total_mod = sum(counts) % shard_count if shard_count > 1 else 0
+                    del counts_total_mod
+                    line = dumps(converted, separators=(",", ":"), ensure_ascii=False) + "\n"
+                    gz_files[idx].write(line.encode("utf-8"))
+                    counts[idx] += 1
+            finally:
+                for gz_out in gz_files:
+                    gz_out.close()
+                for raw_out in raw_files:
+                    raw_out.close()
+    return counts, skipped
 
 
 def _upload_file_kms(
@@ -444,102 +476,112 @@ def process_refresh(
                 if parsed_net is None:
                     return None
                 network, ip_start_int, ip_end_int, start_b16, end_b16 = parsed_net
-                record: dict[str, Any] = dict.fromkeys(CITY_BLOCKS_COLUMNS, None)
-                record.update(
-                    geo_version=geo_version,
-                    ingested_at=ingested_at,
-                    refresh_run_id=effective_run_id,
-                    data_origin=data_origin,
-                    network=network,
-                    ip_start_int=ip_start_int,
-                    ip_end_int=ip_end_int,
-                    start_bucket_16=start_b16,
-                    end_bucket_16=end_b16,
-                    geoname_id=_parse_int(row.get("geoname_id")),
-                    registered_country_geoname_id=_parse_int(
+                return {
+                    "geo_version": geo_version,
+                    "ingested_at": ingested_at,
+                    "refresh_run_id": effective_run_id,
+                    "data_origin": data_origin,
+                    "network": network,
+                    "ip_start_int": ip_start_int,
+                    "ip_end_int": ip_end_int,
+                    "start_bucket_16": start_b16,
+                    "end_bucket_16": end_b16,
+                    "geoname_id": _parse_int(row.get("geoname_id")),
+                    "registered_country_geoname_id": _parse_int(
                         row.get("registered_country_geoname_id")
                     ),
-                    represented_country_geoname_id=_parse_int(
+                    "represented_country_geoname_id": _parse_int(
                         row.get("represented_country_geoname_id")
                     ),
-                    latitude=_parse_float(row.get("latitude")),
-                    longitude=_parse_float(row.get("longitude")),
-                    accuracy_radius=_parse_int(row.get("accuracy_radius")),
-                )
-                return record
+                    "latitude": _parse_float(row.get("latitude")),
+                    "longitude": _parse_float(row.get("longitude")),
+                    "accuracy_radius": _parse_int(row.get("accuracy_radius")),
+                }
 
             def build_city_location(row: dict[str, str]) -> dict[str, Any] | None:
                 geoname_id = _parse_int(row.get("geoname_id"))
                 if geoname_id is None:
                     return None
-                record: dict[str, Any] = dict.fromkeys(CITY_LOCATIONS_COLUMNS, None)
-                record.update(
-                    geo_version=geo_version,
-                    ingested_at=ingested_at,
-                    refresh_run_id=effective_run_id,
-                    data_origin=data_origin,
-                    geoname_id=geoname_id,
-                    locale_code=_clean_str(row.get("locale_code")),
-                    continent_code=_clean_str(row.get("continent_code")),
-                    continent_name=_clean_str(row.get("continent_name")),
-                    country_iso_code=_clean_str(row.get("country_iso_code")),
-                    country_name=_clean_str(row.get("country_name")),
-                    subdivision_1_iso_code=_clean_str(row.get("subdivision_1_iso_code")),
-                    subdivision_1_name=_clean_str(row.get("subdivision_1_name")),
-                    city_name=_clean_str(row.get("city_name")),
-                    time_zone=_clean_str(row.get("time_zone")),
-                )
-                return record
+                return {
+                    "geo_version": geo_version,
+                    "ingested_at": ingested_at,
+                    "refresh_run_id": effective_run_id,
+                    "data_origin": data_origin,
+                    "geoname_id": geoname_id,
+                    "locale_code": _clean_str(row.get("locale_code")),
+                    "continent_code": _clean_str(row.get("continent_code")),
+                    "continent_name": _clean_str(row.get("continent_name")),
+                    "country_iso_code": _clean_str(row.get("country_iso_code")),
+                    "country_name": _clean_str(row.get("country_name")),
+                    "subdivision_1_iso_code": _clean_str(row.get("subdivision_1_iso_code")),
+                    "subdivision_1_name": _clean_str(row.get("subdivision_1_name")),
+                    "city_name": _clean_str(row.get("city_name")),
+                    "time_zone": _clean_str(row.get("time_zone")),
+                }
 
             def build_asn_block(row: dict[str, str]) -> dict[str, Any] | None:
                 parsed_net = _parse_ipv4_cidr(row.get("network"))
                 if parsed_net is None:
                     return None
                 network, ip_start_int, ip_end_int, start_b16, end_b16 = parsed_net
-                record: dict[str, Any] = dict.fromkeys(ASN_BLOCKS_COLUMNS, None)
-                record.update(
-                    geo_version=geo_version,
-                    ingested_at=ingested_at,
-                    refresh_run_id=effective_run_id,
-                    data_origin=data_origin,
-                    network=network,
-                    ip_start_int=ip_start_int,
-                    ip_end_int=ip_end_int,
-                    start_bucket_16=start_b16,
-                    end_bucket_16=end_b16,
-                    autonomous_system_number=_parse_int(row.get("autonomous_system_number")),
-                    autonomous_system_organization=_clean_str(
+                return {
+                    "geo_version": geo_version,
+                    "ingested_at": ingested_at,
+                    "refresh_run_id": effective_run_id,
+                    "data_origin": data_origin,
+                    "network": network,
+                    "ip_start_int": ip_start_int,
+                    "ip_end_int": ip_end_int,
+                    "start_bucket_16": start_b16,
+                    "end_bucket_16": end_b16,
+                    "autonomous_system_number": _parse_int(row.get("autonomous_system_number")),
+                    "autonomous_system_organization": _clean_str(
                         row.get("autonomous_system_organization")
                     ),
-                )
-                return record
+                }
 
             stage = "transform_city_blocks"
-            city_blocks_gz = workdir / "city_blocks_ipv4.jsonl.gz"
-            city_blocks_written, city_blocks_skipped = _stream_csv_to_ndjson_gz(
-                city_zip, "GeoLite2-City-Blocks-IPv4.csv", city_blocks_gz, build_city_block
+            city_shard_paths = [
+                workdir / f"city_blocks_ipv4_part{idx:02d}.jsonl.gz"
+                for idx in range(CITY_BLOCK_SHARDS)
+            ]
+            city_shard_counts, city_blocks_skipped = _stream_csv_to_ndjson_gz(
+                city_zip, "GeoLite2-City-Blocks-IPv4.csv", city_shard_paths, build_city_block
             )
+            city_blocks_written = sum(city_shard_counts)
             if city_blocks_written == 0:
                 raise ValueError("GeoLite2-City-Blocks-IPv4.csv produced zero valid IPv4 rows")
-            city_blocks_key = (
-                f"geoip/city_blocks_ipv4/ingest_date={ingest_date}/{effective_run_id}.jsonl.gz"
-            )
-            _upload_file_kms(
-                s3,
-                city_blocks_gz,
-                raw_bucket,
-                city_blocks_key,
-                kms_key_arn,
-                content_type="application/x-ndjson",
-                content_encoding="gzip",
-            )
-            city_blocks_gz.unlink(missing_ok=True)
+            city_blocks_keys: list[str] = []
+            for idx, (shard_path, shard_rows) in enumerate(
+                zip(city_shard_paths, city_shard_counts, strict=True)
+            ):
+                if shard_rows > 0:
+                    shard_key = (
+                        f"geoip/city_blocks_ipv4/ingest_date={ingest_date}/"
+                        f"{effective_run_id}-part{idx:02d}.jsonl.gz"
+                    )
+                    _upload_file_kms(
+                        s3,
+                        shard_path,
+                        raw_bucket,
+                        shard_key,
+                        kms_key_arn,
+                        content_type="application/x-ndjson",
+                        content_encoding="gzip",
+                    )
+                    city_blocks_keys.append(shard_key)
+                shard_path.unlink(missing_ok=True)
+            city_blocks_key = city_blocks_keys[0]
 
             stage = "transform_city_locations"
             city_locations_gz = workdir / "city_locations_en.jsonl.gz"
-            city_locations_written, city_locations_skipped = _stream_csv_to_ndjson_gz(
-                city_zip, "GeoLite2-City-Locations-en.csv", city_locations_gz, build_city_location
+            loc_counts, city_locations_skipped = _stream_csv_to_ndjson_gz(
+                city_zip,
+                "GeoLite2-City-Locations-en.csv",
+                [city_locations_gz],
+                build_city_location,
             )
+            city_locations_written = loc_counts[0]
             if city_locations_written == 0:
                 raise ValueError("GeoLite2-City-Locations-en.csv produced zero valid rows")
             city_locations_key = (
@@ -559,9 +601,10 @@ def process_refresh(
 
             stage = "transform_asn_blocks"
             asn_blocks_gz = workdir / "asn_blocks_ipv4.jsonl.gz"
-            asn_blocks_written, asn_blocks_skipped = _stream_csv_to_ndjson_gz(
-                asn_zip, "GeoLite2-ASN-Blocks-IPv4.csv", asn_blocks_gz, build_asn_block
+            asn_counts, asn_blocks_skipped = _stream_csv_to_ndjson_gz(
+                asn_zip, "GeoLite2-ASN-Blocks-IPv4.csv", [asn_blocks_gz], build_asn_block
             )
+            asn_blocks_written = asn_counts[0]
             if asn_blocks_written == 0:
                 raise ValueError("GeoLite2-ASN-Blocks-IPv4.csv produced zero valid IPv4 rows")
             asn_blocks_key = (
@@ -622,6 +665,7 @@ def process_refresh(
             "city_archive": city_archive_key,
             "asn_archive": asn_archive_key,
             "city_blocks_ipv4": city_blocks_key,
+            "city_blocks_ipv4_parts": city_blocks_keys,
             "city_locations_en": city_locations_key,
             "asn_blocks_ipv4": asn_blocks_key,
         },

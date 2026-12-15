@@ -333,7 +333,7 @@ def test_views_enrich_new_ips_immediately_zero_fanout_and_skip_ipv6():
     assert new_api == expected
 
 
-def test_invariant_query_catches_overlapping_ranges_and_bad_bounds():
+def test_invariant_query_catches_overlaps_bad_bounds_missing_kinds_and_incomplete_replication():
     con = duckdb.connect(":memory:")
     geo_enrichment.load_geoip_to_duckdb(
         con,
@@ -346,19 +346,55 @@ def test_invariant_query_catches_overlapping_ranges_and_bad_bounds():
     geo_enrichment.build_geo_ranges_on_duckdb(con)
     assert geo_enrichment.check_geo_ranges_invariants_on_duckdb(con) == []
 
+    # Missing complete snapshot for pinned date must abort AND preserve canonical geo_ranges.
+    with pytest.raises(AssertionError, match="missing_city_ranges"):
+        geo_enrichment.build_geo_ranges_on_duckdb(con, ingest_date="2026-12-14")
+    assert con.execute("SELECT COUNT(*) FROM sec_live_curated.geo_ranges").fetchone()[0] == 2
+
     # Inject overlapping range in same (range_kind, ip_bucket_16)
+    con.execute("DROP TABLE IF EXISTS sec_live_curated.bad_ranges")
     con.execute(
-        "INSERT INTO sec_live_curated.geo_ranges "
+        "CREATE TABLE sec_live_curated.bad_ranges AS SELECT * FROM sec_live_curated.geo_ranges"
+    )
+    con.execute(
+        "INSERT INTO sec_live_curated.bad_ranges "
         "SELECT 'city', ip_bucket_16, ip_start_int + 10, ip_end_int, '198.51.100.128/25', "
         "geo_country, geo_city, geo_lat, geo_lon, asn, asn_org, geo_version, "
         "_source_ingest_date, _run_id, _built_at "
-        "FROM sec_live_curated.geo_ranges WHERE range_kind = 'city'"
+        "FROM sec_live_curated.bad_ranges WHERE range_kind = 'city'"
     )
-    violations = geo_enrichment.check_geo_ranges_invariants_on_duckdb(con)
+    violations = geo_enrichment.check_geo_ranges_invariants_on_duckdb(con, table_name="bad_ranges")
     assert any(row[-1] == "overlapping_range_in_bucket" for row in violations)
 
+    # Inject out-of-bucket / incomplete multi-/16 replication
+    con.execute("DELETE FROM sec_live_curated.bad_ranges")
+    con.execute(
+        "INSERT INTO sec_live_curated.bad_ranges VALUES "
+        "('city', 5, 16777216, 16777471, '1.0.0.0/24', 'AU', 'Sydney', 0.0, 0.0, "
+        "NULL, NULL, 'v1', '2026-12-16', 'r1', TIMESTAMP '2026-12-16 05:00:00'), "
+        "('asn', 50704, 3322937344, 3323068415, '198.16.0.0/15', NULL, NULL, NULL, NULL, "
+        "64512, 'Ex', 'v1', '2026-12-16', 'r1', TIMESTAMP '2026-12-16 05:00:00')"
+    )
+    bad_kinds = {
+        row[-1]
+        for row in geo_enrichment.check_geo_ranges_invariants_on_duckdb(
+            con, table_name="bad_ranges"
+        )
+    }
+    assert {"invalid_bounds_or_metadata", "incomplete_bucket_replication"} <= bad_kinds
 
-def test_build_on_athena_promotes_geo_ranges_updates_views_and_cleans_staging():
+    # Empty table must fail both missing_city_ranges and missing_asn_ranges
+    con.execute("DELETE FROM sec_live_curated.bad_ranges")
+    empty_kinds = {
+        row[-1]
+        for row in geo_enrichment.check_geo_ranges_invariants_on_duckdb(
+            con, table_name="bad_ranges"
+        )
+    }
+    assert {"missing_city_ranges", "missing_asn_ranges"} <= empty_kinds
+
+
+def test_build_on_athena_promotes_geo_ranges_updates_views_and_cleans_old_generations():
     queries: list[str] = []
     athena = MagicMock()
     glue = MagicMock()
@@ -382,14 +418,23 @@ def test_build_on_athena_promotes_geo_ranges_updates_views_and_cleans_staging():
             # Invariant check header only -> 0 violations
             return {"ResultSet": {"Rows": [{"Data": [{"VarCharValue": "violation"}]}]}}
         if QueryExecutionId == "q-3":
-            # Count + geo_version summary
+            # Count + city_count + asn_count + geo_version summary
             return {
                 "ResultSet": {
                     "Rows": [
-                        {"Data": [{"VarCharValue": "_col0"}, {"VarCharValue": "_col1"}]},
+                        {
+                            "Data": [
+                                {"VarCharValue": "_col0"},
+                                {"VarCharValue": "_col1"},
+                                {"VarCharValue": "_col2"},
+                                {"VarCharValue": "_col3"},
+                            ]
+                        },
                         {
                             "Data": [
                                 {"VarCharValue": "42"},
+                                {"VarCharValue": "30"},
+                                {"VarCharValue": "12"},
                                 {"VarCharValue": "city=20261215;asn=20261215"},
                             ]
                         },
@@ -409,7 +454,27 @@ def test_build_on_athena_promotes_geo_ranges_updates_views_and_cleans_staging():
                 "Parameters": {"table_type": "ICEBERG"},
             }
         },
-        _EntityNotFound(),
+        {
+            "Table": {
+                "StorageDescriptor": {
+                    "Location": "s3://plat/warehouse/sec_replay_curated/geo_ranges_data/prev-run"
+                },
+                "PartitionKeys": [],
+                "Parameters": {"table_type": "ICEBERG"},
+            }
+        },
+    ]
+    stale_key = "warehouse/sec_replay_curated/geo_ranges_data/stale-run/p.parquet"
+    s3.get_paginator.return_value.paginate.side_effect = [
+        [
+            {
+                "CommonPrefixes": [
+                    {"Prefix": "warehouse/sec_replay_curated/geo_ranges_data/prev-run/"},
+                    {"Prefix": "warehouse/sec_replay_curated/geo_ranges_data/stale-run/"},
+                ]
+            }
+        ],
+        [{"Contents": [{"Key": stale_key}]}],
     ]
 
     tf_outputs = {
@@ -433,8 +498,13 @@ def test_build_on_athena_promotes_geo_ranges_updates_views_and_cleans_staging():
     assert "partitioning=ARRAY['range_kind']" in queries[0]
     assert 'CREATE OR REPLACE VIEW "sec_replay_curated"."v_authentication"' in queries[3]
     assert 'CREATE OR REPLACE VIEW "sec_replay_curated"."v_api_activity"' in queries[4]
-    glue.create_table.assert_called_once()
+    glue.update_table.assert_called_once()
     glue.delete_table.assert_called_once()
+    # One-generation grace buffer preserves prev-run and deletes only stale-run
+    s3.delete_objects.assert_called_once_with(
+        Bucket="plat",
+        Delete={"Objects": [{"Key": stale_key}]},
+    )
 
 
 def test_build_on_athena_aborts_on_invariant_failure_and_cleans_staging():

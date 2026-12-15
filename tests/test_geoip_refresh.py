@@ -148,13 +148,15 @@ def test_process_refresh_archives_zips_and_lands_ndjson_with_kms(caplog):
     assert city_archive_obj["ServerSideEncryption"] == "aws:kms"
     assert city_archive_obj["Body"].read() == city_zip_bytes
 
-    # Verify landed city blocks NDJSON contents and integer /16 bounds.
-    blocks_obj = aws["s3"].get_object(Bucket=RAW_BUCKET, Key=result["keys"]["city_blocks_ipv4"])
-    assert blocks_obj["ServerSideEncryption"] == "aws:kms"
-    block_rows = [
-        json.loads(line)
-        for line in gzip.decompress(blocks_obj["Body"].read()).decode("utf-8").splitlines()
-    ]
+    # Verify landed city blocks NDJSON contents (potentially sharded across parts) and bounds.
+    block_rows = []
+    for part_key in result["keys"]["city_blocks_ipv4_parts"]:
+        blocks_obj = aws["s3"].get_object(Bucket=RAW_BUCKET, Key=part_key)
+        assert blocks_obj["ServerSideEncryption"] == "aws:kms"
+        block_rows.extend(
+            json.loads(line)
+            for line in gzip.decompress(blocks_obj["Body"].read()).decode("utf-8").splitlines()
+        )
     assert len(block_rows) == 2
     assert block_rows[0]["network"] == "198.16.0.0/14"
     assert block_rows[0]["start_bucket_16"] == 198 * 256 + 16

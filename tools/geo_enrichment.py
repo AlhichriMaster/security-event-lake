@@ -295,18 +295,26 @@ def build_geo_ranges_on_duckdb(
         built_at=built_at,
         run_id=run_id,
     )
+    staging_table = f"{target_table}__stage"
     duck_select = transpile_to_duckdb(select_sql)
     connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{curated_schema}"')
     connection.execute(
-        f'CREATE OR REPLACE TABLE "{curated_schema}"."{target_table}" AS {duck_select}'
+        f'CREATE OR REPLACE TABLE "{curated_schema}"."{staging_table}" AS {duck_select}'
     )
 
-    if verify_invariants:
-        violations = check_geo_ranges_invariants_on_duckdb(
-            connection, curated_schema=curated_schema, table_name=target_table
+    try:
+        if verify_invariants:
+            violations = check_geo_ranges_invariants_on_duckdb(
+                connection, curated_schema=curated_schema, table_name=staging_table
+            )
+            if violations:
+                raise AssertionError(f"geo_ranges invariants failed: {violations}")
+        connection.execute(
+            f'CREATE OR REPLACE TABLE "{curated_schema}"."{target_table}" AS '
+            f'SELECT * FROM "{curated_schema}"."{staging_table}"'
         )
-        if violations:
-            raise AssertionError(f"geo_ranges invariants failed: {violations}")
+    finally:
+        connection.execute(f'DROP TABLE IF EXISTS "{curated_schema}"."{staging_table}"')
 
     cursor = connection.execute(f'SELECT * FROM "{curated_schema}"."{target_table}"')
     cols = [desc[0] for desc in cursor.description]
@@ -418,6 +426,30 @@ def build_on_athena(
                 f"geo_ranges invariant check returned {len(rows) - 1} violation row(s)"
             )
 
+        summary_qid = _run_athena(
+            athena,
+            query=(
+                f"SELECT count(*), "
+                f"COALESCE(SUM(CASE WHEN range_kind = 'city' THEN 1 ELSE 0 END), 0), "
+                f"COALESCE(SUM(CASE WHEN range_kind = 'asn' THEN 1 ELSE 0 END), 0), "
+                f"min(geo_version) FROM {ident(curated_db)}.{ident(staging_table)}"
+            ),
+            database=curated_db,
+            workgroup=workgroup,
+        )
+        summary_data = athena.get_query_results(QueryExecutionId=summary_qid)["ResultSet"]["Rows"][
+            1
+        ]["Data"]
+        count_val = int(summary_data[0]["VarCharValue"])
+        city_count = int(summary_data[1]["VarCharValue"])
+        asn_count = int(summary_data[2]["VarCharValue"])
+        geo_version = summary_data[3].get("VarCharValue") if len(summary_data) > 3 else None
+        if count_val == 0 or city_count == 0 or asn_count == 0:
+            raise RuntimeError(
+                "Refusing to promote empty geo_ranges snapshot "
+                f"(total={count_val}, city={city_count}, asn={asn_count})"
+            )
+
         staging_meta = glue.get_table(DatabaseName=curated_db, Name=staging_table)["Table"]
         try:
             existing_meta = glue.get_table(DatabaseName=curated_db, Name=target_table)["Table"]
@@ -436,29 +468,30 @@ def build_on_athena(
             glue.update_table(DatabaseName=curated_db, TableInput=table_input)
         promoted = True
 
-        summary_qid = _run_athena(
-            athena,
-            query=(
-                f"SELECT count(*), min(geo_version) FROM {ident(curated_db)}.{ident(target_table)}"
-            ),
-            database=curated_db,
-            workgroup=workgroup,
-        )
-        summary_data = athena.get_query_results(QueryExecutionId=summary_qid)["ResultSet"]["Rows"][
-            1
-        ]["Data"]
-        count_val = int(summary_data[0]["VarCharValue"])
-        geo_version = summary_data[1].get("VarCharValue") if len(summary_data) > 1 else None
-
+        # Keep the immediately superseded snapshot prefix (old_location) as a one-generation
+        # grace buffer for concurrent cycle/view queries; reclaim only older generations.
         data_root = f"s3://{platform_bucket}/warehouse/{curated_db}/{target_table}_data/"
-        if old_location and old_location != staging_location and old_location.startswith(data_root):
-            old_prefix = old_location.removeprefix(f"s3://{platform_bucket}/").rstrip("/") + "/"
-            with contextlib.suppress(ClientError):
-                paginator = s3.get_paginator("list_objects_v2")
-                for page in paginator.paginate(Bucket=platform_bucket, Prefix=old_prefix):
-                    keys = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
-                    if keys:
-                        s3.delete_objects(Bucket=platform_bucket, Delete={"Objects": keys})
+        base_data_prefix = f"warehouse/{curated_db}/{target_table}_data/"
+        keep_prefixes = {staging_prefix}
+        if old_location and old_location.startswith(data_root):
+            keep_prefixes.add(
+                old_location.removeprefix(f"s3://{platform_bucket}/").rstrip("/") + "/"
+            )
+        with contextlib.suppress(ClientError):
+            paginator = s3.get_paginator("list_objects_v2")
+            for page in paginator.paginate(
+                Bucket=platform_bucket, Prefix=base_data_prefix, Delimiter="/"
+            ):
+                for common in page.get("CommonPrefixes", []):
+                    candidate_prefix = common["Prefix"]
+                    if candidate_prefix in keep_prefixes:
+                        continue
+                    for obj_page in paginator.paginate(
+                        Bucket=platform_bucket, Prefix=candidate_prefix
+                    ):
+                        keys = [{"Key": obj["Key"]} for obj in obj_page.get("Contents", [])]
+                        if keys:
+                            s3.delete_objects(Bucket=platform_bucket, Delete={"Objects": keys})
     finally:
         with contextlib.suppress(ClientError):
             glue.delete_table(DatabaseName=curated_db, Name=staging_table)
