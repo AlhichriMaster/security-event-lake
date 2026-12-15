@@ -138,6 +138,12 @@ def test_secret_lambda_schedule_and_environment_wiring(tmp_path):
     assert json.loads(module_default.stdout) is False
     assert re.search(r'variable "enable_geoip_refresh"\s*{[^}]*default\s*=\s*true', LIVE_HCL, re.S)
 
+    # CLI synchronous invoke read timeout must exceed Lambda timeout with AWS retries disabled
+    cli_src = (ROOT / "tools/geoip_refresh.py").read_text()
+    read_timeout = int(re.search(r'"--cli-read-timeout",\s*"(\d+)"', cli_src)[1])
+    assert read_timeout > 600
+    assert "AWS_MAX_ATTEMPTS" in cli_src
+
     bad_expr = console(
         tmp_path,
         LAKE,

@@ -232,7 +232,7 @@ def test_views_enrich_new_ips_immediately_zero_fanout_and_skip_ipv6():
             ],
         },
     )
-    geo_enrichment.build_geo_ranges_on_duckdb(con)
+    geo_enrichment.build_geo_ranges_on_duckdb(con, built_at="2026-12-16 05:00:00")
 
     geo_enrichment.load_staged_events_to_duckdb(
         con,
@@ -343,7 +343,7 @@ def test_invariant_query_catches_overlaps_bad_bounds_missing_kinds_and_incomplet
             "geoip_asn_blocks_ipv4": [_asn_block("198.51.100.0/24", asn=64512, asn_org="Ex")],
         },
     )
-    geo_enrichment.build_geo_ranges_on_duckdb(con)
+    geo_enrichment.build_geo_ranges_on_duckdb(con, built_at="2026-12-16 05:00:00")
     assert geo_enrichment.check_geo_ranges_invariants_on_duckdb(con) == []
 
     # Missing complete snapshot for pinned date must abort AND preserve canonical geo_ranges.
@@ -460,21 +460,18 @@ def test_build_on_athena_promotes_geo_ranges_updates_views_and_cleans_old_genera
                     "Location": "s3://plat/warehouse/sec_replay_curated/geo_ranges_data/prev-run"
                 },
                 "PartitionKeys": [],
-                "Parameters": {"table_type": "ICEBERG"},
+                "Parameters": {
+                    "table_type": "ICEBERG",
+                    "sec_lake:previous_location": (
+                        "s3://plat/warehouse/sec_replay_curated/geo_ranges_data/stale-run"
+                    ),
+                },
             }
         },
     ]
     stale_key = "warehouse/sec_replay_curated/geo_ranges_data/stale-run/p.parquet"
-    s3.get_paginator.return_value.paginate.side_effect = [
-        [
-            {
-                "CommonPrefixes": [
-                    {"Prefix": "warehouse/sec_replay_curated/geo_ranges_data/prev-run/"},
-                    {"Prefix": "warehouse/sec_replay_curated/geo_ranges_data/stale-run/"},
-                ]
-            }
-        ],
-        [{"Contents": [{"Key": stale_key}]}],
+    s3.get_paginator.return_value.paginate.return_value = [
+        {"Contents": [{"Key": stale_key}]},
     ]
 
     tf_outputs = {
@@ -498,13 +495,66 @@ def test_build_on_athena_promotes_geo_ranges_updates_views_and_cleans_old_genera
     assert "partitioning=ARRAY['range_kind']" in queries[0]
     assert 'CREATE OR REPLACE VIEW "sec_replay_curated"."v_authentication"' in queries[3]
     assert 'CREATE OR REPLACE VIEW "sec_replay_curated"."v_api_activity"' in queries[4]
-    glue.update_table.assert_called_once()
+    promoted_params = glue.update_table.call_args.kwargs["TableInput"]["Parameters"]
+    assert (
+        promoted_params["sec_lake:previous_location"]
+        == "s3://plat/warehouse/sec_replay_curated/geo_ranges_data/prev-run"
+    )
     glue.delete_table.assert_called_once()
-    # One-generation grace buffer preserves prev-run and deletes only stale-run
+    # Reclaims only the exact two-generation-old prefix (never touches prev-run)
+    s3.get_paginator.return_value.paginate.assert_called_once_with(
+        Bucket="plat",
+        Prefix="warehouse/sec_replay_curated/geo_ranges_data/stale-run/",
+    )
     s3.delete_objects.assert_called_once_with(
         Bucket="plat",
         Delete={"Objects": [{"Key": stale_key}]},
     )
+
+
+def test_geo_ranges_window_excludes_stale_partitions_over_35_days():
+    con = duckdb.connect(":memory:")
+    geo_enrichment.load_geoip_to_duckdb(
+        con,
+        {
+            "geoip_city_blocks_ipv4": [
+                _city_block(
+                    "198.51.100.0/24",
+                    geoname_id=5128581,
+                    ingest_date="2026-10-01",
+                    ingested_at="2026-10-01T04:00:00Z",
+                    refresh_run_id="too-old",
+                )
+            ],
+            "geoip_city_locations_en": [
+                _location(
+                    5128581,
+                    country_iso_code="US",
+                    city_name="NY",
+                    ingest_date="2026-10-01",
+                    ingested_at="2026-10-01T04:00:00Z",
+                    refresh_run_id="too-old",
+                )
+            ],
+            "geoip_asn_blocks_ipv4": [
+                _asn_block(
+                    "198.51.100.0/24",
+                    asn=64512,
+                    asn_org="Ex",
+                    ingest_date="2026-10-01",
+                    ingested_at="2026-10-01T04:00:00Z",
+                    refresh_run_id="too-old",
+                )
+            ],
+        },
+    )
+    with pytest.raises(AssertionError, match="missing_city_ranges"):
+        geo_enrichment.build_geo_ranges_on_duckdb(con, built_at="2026-12-16 05:00:00")
+    # Pinning ingest_date explicitly allows querying historical snapshot dates directly.
+    rows = geo_enrichment.build_geo_ranges_on_duckdb(
+        con, ingest_date="2026-10-01", built_at="2026-12-16 05:00:00"
+    )
+    assert len(rows) == 2
 
 
 def test_build_on_athena_aborts_on_invariant_failure_and_cleans_staging():

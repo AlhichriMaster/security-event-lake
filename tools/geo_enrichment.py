@@ -52,6 +52,12 @@ IF_BUILT_AT_RE = re.compile(
     r"\{%-?\s*else\s*-?%\}(.*?)\{%-?\s*endif\s*-?%\}",
     re.DOTALL,
 )
+IF_INGEST_OR_WINDOW_RE = re.compile(
+    r"\{%-?\s*if\s+var\('ingest_date',\s*none\)\s+is\s+not\s+none\s*-?%\}(.*?)"
+    r"\{%-?\s*elif\s+var\('built_at',\s*none\)\s+is\s+not\s+none\s*-?%\}(.*?)"
+    r"\{%-?\s*else\s*-?%\}(.*?)\{%-?\s*endif\s*-?%\}",
+    re.DOTALL,
+)
 
 GEOIP_SCHEMA_FILES = {
     "geoip_city_blocks_ipv4": GEOIP_DIR / "city_blocks_schema.json",
@@ -88,9 +94,16 @@ def render_geo_ranges_sql(
     sql = sql.replace("'{{ invocation_id }}'", literal(run_id))
 
     def replace_ingest(match: re.Match[str]) -> str:
-        return match.group(1) if ingest_date is not None else ""
+        if ingest_date is not None:
+            return match.group(1)
+        if built_at is not None:
+            return match.group(2)
+        return match.group(3)
 
-    sql = IF_INGEST_DATE_RE.sub(replace_ingest, sql)
+    sql = IF_INGEST_OR_WINDOW_RE.sub(replace_ingest, sql)
+    sql = IF_INGEST_DATE_RE.sub(
+        lambda match: match.group(1) if ingest_date is not None else "", sql
+    )
     if ingest_date is not None:
         sql = sql.replace('{{ var("ingest_date") }}', ingest_date).replace(
             "{{ var('ingest_date') }}", ingest_date
@@ -457,41 +470,48 @@ def build_on_athena(
             existing_meta = None
 
         table_input = _build_glue_table_input(target_table, staging_meta, existing_meta)
+        data_root = f"s3://{platform_bucket}/warehouse/{curated_db}/{target_table}_data/"
         old_location = (
             existing_meta.get("StorageDescriptor", {}).get("Location", "")
             if existing_meta is not None
             else ""
         )
+        superseded_location = (
+            existing_meta.get("Parameters", {}).get("sec_lake:previous_location", "")
+            if existing_meta is not None
+            else ""
+        )
+        if old_location and old_location.startswith(data_root) and old_location != staging_location:
+            table_input["Parameters"]["sec_lake:previous_location"] = old_location
+        else:
+            table_input["Parameters"].pop("sec_lake:previous_location", None)
+
         if existing_meta is None:
             glue.create_table(DatabaseName=curated_db, TableInput=table_input)
         else:
             glue.update_table(DatabaseName=curated_db, TableInput=table_input)
         promoted = True
 
-        # Keep the immediately superseded snapshot prefix (old_location) as a one-generation
-        # grace buffer for concurrent cycle/view queries; reclaim only older generations.
-        data_root = f"s3://{platform_bucket}/warehouse/{curated_db}/{target_table}_data/"
-        base_data_prefix = f"warehouse/{curated_db}/{target_table}_data/"
-        keep_prefixes = {staging_prefix}
-        if old_location and old_location.startswith(data_root):
-            keep_prefixes.add(
-                old_location.removeprefix(f"s3://{platform_bucket}/").rstrip("/") + "/"
+        # Keep the immediately superseded snapshot (old_location) as a one-generation grace buffer
+        # and reclaim only the specific two-generations-old prefix tracked on the previous table
+        # so concurrent builds can never delete each other's staging prefixes.
+        if (
+            superseded_location
+            and superseded_location != staging_location
+            and superseded_location != old_location
+            and superseded_location.startswith(data_root)
+        ):
+            superseded_prefix = (
+                superseded_location.removeprefix(f"s3://{platform_bucket}/").rstrip("/") + "/"
             )
-        with contextlib.suppress(ClientError):
-            paginator = s3.get_paginator("list_objects_v2")
-            for page in paginator.paginate(
-                Bucket=platform_bucket, Prefix=base_data_prefix, Delimiter="/"
-            ):
-                for common in page.get("CommonPrefixes", []):
-                    candidate_prefix = common["Prefix"]
-                    if candidate_prefix in keep_prefixes:
-                        continue
-                    for obj_page in paginator.paginate(
-                        Bucket=platform_bucket, Prefix=candidate_prefix
-                    ):
-                        keys = [{"Key": obj["Key"]} for obj in obj_page.get("Contents", [])]
-                        if keys:
-                            s3.delete_objects(Bucket=platform_bucket, Delete={"Objects": keys})
+            with contextlib.suppress(ClientError):
+                paginator = s3.get_paginator("list_objects_v2")
+                for obj_page in paginator.paginate(
+                    Bucket=platform_bucket, Prefix=superseded_prefix
+                ):
+                    keys = [{"Key": obj["Key"]} for obj in obj_page.get("Contents", [])]
+                    if keys:
+                        s3.delete_objects(Bucket=platform_bucket, Delete={"Objects": keys})
     finally:
         with contextlib.suppress(ClientError):
             glue.delete_table(DatabaseName=curated_db, Name=staging_table)

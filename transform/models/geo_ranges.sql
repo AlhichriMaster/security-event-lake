@@ -16,6 +16,10 @@ WITH city_block_runs AS (
   FROM {{ source('landing', 'geoip_city_blocks_ipv4') }}
   {% if var('ingest_date', none) is not none %}
   WHERE ingest_date = '{{ var("ingest_date") }}'
+  {% elif var('built_at', none) is not none %}
+  WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
+  {% else %}
+  WHERE ingest_date >= date_format(CURRENT_DATE - INTERVAL '35' DAY, '%Y-%m-%d')
   {% endif %}
   GROUP BY ingest_date, refresh_run_id
 ),
@@ -27,6 +31,10 @@ city_location_runs AS (
   FROM {{ source('landing', 'geoip_city_locations_en') }}
   {% if var('ingest_date', none) is not none %}
   WHERE ingest_date = '{{ var("ingest_date") }}'
+  {% elif var('built_at', none) is not none %}
+  WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
+  {% else %}
+  WHERE ingest_date >= date_format(CURRENT_DATE - INTERVAL '35' DAY, '%Y-%m-%d')
   {% endif %}
   GROUP BY ingest_date, refresh_run_id
 ),
@@ -38,6 +46,10 @@ asn_block_runs AS (
   FROM {{ source('landing', 'geoip_asn_blocks_ipv4') }}
   {% if var('ingest_date', none) is not none %}
   WHERE ingest_date = '{{ var("ingest_date") }}'
+  {% elif var('built_at', none) is not none %}
+  WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
+  {% else %}
+  WHERE ingest_date >= date_format(CURRENT_DATE - INTERVAL '35' DAY, '%Y-%m-%d')
   {% endif %}
   GROUP BY ingest_date, refresh_run_id
 ),

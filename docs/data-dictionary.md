@@ -890,12 +890,14 @@ Every landing row records `geo_version` (`city=<ver>;asn=<ver>`), `ingested_at`,
 `transform/models/geo_ranges.sql` builds `<prefix>_<env>_curated.geo_ranges`
 (Iceberg Parquet/ZSTD partitioned by `range_kind` in `{'city', 'asn'}` and
 clustered via `ORDER BY range_kind, ip_bucket_16, ip_start_int` for row-group
-pruning) from the
-latest complete `(ingest_date, refresh_run_id)` snapshot across all three landing
-tables. `make geo-enrichment` validates all invariants on a staging Iceberg build
-and verifies both `city` and `asn` partitions are non-empty before atomic Glue
-promotion, keeping the immediately superseded snapshot's S3 prefix for one build
-cycle as a grace buffer for concurrent cycle queries. Each CIDR block is replicated across every `/16` bucket
+pruning) from the latest complete `(ingest_date, refresh_run_id)` snapshot within
+the trailing 35-day `ingest_date` window (or a pinned `INGEST_DATE`) across all
+three landing tables. `make geo-enrichment` validates all invariants on a staging
+Iceberg build and verifies both `city` and `asn` partitions are non-empty before
+atomic Glue promotion, tracking `sec_lake:previous_location` on the promoted
+table metadata so the immediately prior snapshot stays intact for concurrent
+cycle queries and only the superseded two-generation-old prefix is deleted. Each
+CIDR block is replicated across every `/16` bucket
 (`ip_bucket_16` from `start_bucket_16` through `end_bucket_16`) it spans so rule
 queries can perform `/16` equality-pruned range joins:
 

@@ -60,18 +60,20 @@ def invoke(
             "--payload",
             "{}",
             "--cli-read-timeout",
-            "320",
+            "630",
             "--output",
             "json",
         ]
         if profile:
             cmd.extend(["--profile", profile])
         cmd.append(str(output))
+        env_vars = {**os.environ, "AWS_MAX_ATTEMPTS": "1"}
         result = run(  # type: ignore[operator] # noqa: S603 -- fixed executable and structured arguments
             cmd,
             check=True,
             capture_output=True,
             text=True,
+            env=env_vars,
         )
         print(output.read_text())
         return 1 if json.loads(result.stdout).get("FunctionError") else 0

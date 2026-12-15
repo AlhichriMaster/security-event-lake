@@ -284,9 +284,11 @@ def test_tools_geoip_refresh_cli_validation(tmp_path):
     out = tmp_path / "tf.out"
     del out
 
-    def fake_run(cmd, **_kwargs):
+    def fake_run(cmd, **kwargs):
         if cmd[0] == "terraform":
             return SimpleNamespace(stdout="sec-live-geoip-refresh\n")
+        assert kwargs["env"]["AWS_MAX_ATTEMPTS"] == "1"
+        assert cmd[cmd.index("--cli-read-timeout") + 1] == "630"
         target = Path(cmd[-1])
         target.write_text('{"geo_version":"city=20261215;asn=20261215"}')
         return SimpleNamespace(stdout='{"StatusCode":200}')
