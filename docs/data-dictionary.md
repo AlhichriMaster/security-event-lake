@@ -959,7 +959,7 @@ Uploads write `synthetic-<scenario>-<run_id>.json.gz` (or `-stage{1,2}.json.gz`
 for numbered stages) under `CloudTrail/us-east-1/` strictly to `security-replay`,
 never `security-live`, require both `BASE_TIME` and `RUN_ID` for numbered stages
 (`STAGE=1|2`), namespace seeded GeoIP `refresh_run_id` values as
-`synthetic-<run_id>` (isolated by `data_origin` in `geo_ranges`), support
+`synthgeo-<sha256[:24]>` (33 chars, isolated by `data_origin` in `geo_ranges`), support
 explicit `--ip-slot 0..19` disjoint IP-pool allocation across concurrent runs
 (plus config- and timestamp-bound deterministic `eventID`s), and normalise
 cleanly into `landing.authentication` -> `staged.authentication` with zero

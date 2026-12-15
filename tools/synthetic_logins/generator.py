@@ -342,7 +342,11 @@ def seed_replay_geography(
         raise ValueError(f"Invalid AWS region: {region!r}")
 
     raw_run_id = run_id or uuid.uuid4().hex[:12]
-    geo_run_id = raw_run_id if raw_run_id.startswith("synthetic-") else f"synthetic-{raw_run_id}"
+    if not RUN_ID_RE.fullmatch(raw_run_id):
+        raise ValueError(f"Invalid run_id: {raw_run_id!r}")
+    # Fixed-length injective namespace (33 chars <= 64) so max-length or prefixed run_ids
+    # stay within geo_enrichment's 64-char limit and never collide with archived refresh IDs.
+    geo_run_id = f"synthgeo-{hashlib.sha256(raw_run_id.encode('utf-8')).hexdigest()[:24]}"
     utc_now = (now or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
     ingest_date = utc_now.strftime("%Y-%m-%d")
     ingested_at = utc_now.strftime("%Y-%m-%dT%H:%M:%SZ")

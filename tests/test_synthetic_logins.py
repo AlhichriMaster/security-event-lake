@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import io
 import json
 import math
@@ -386,6 +387,28 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     assert len(all_user_burst_ips) == 200
     assert len(set(all_user_burst_ips)) == 200
 
+    # R2 (Round 6): 16-hex _run_tag keeps IAM user/role names <= 64 chars and separates run_ids
+    # whose 6-hex SHA-256 prefixes match ('p5497' and 'p8055' both start with '6d069b').
+    assert len(scenarios._run_tag("r1")) == 16
+    assert hashlib.sha256(b"p5497").hexdigest()[:6] == hashlib.sha256(b"p8055").hexdigest()[:6]
+    recs_p1 = scenarios.generate_scenario("all", base_time=NOW, run_id="p5497")
+    recs_p2 = scenarios.generate_scenario("all", base_time=NOW, run_id="p8055")
+    for rec in recs_p1 + recs_p2:
+        row = cloudtrail_row(rec)[0][1]
+        if row["user_known"]:
+            assert len(row["user_name"]) <= 64
+    p1_named = {
+        cloudtrail_row(r)[0][1]["principal_key"]
+        for r in recs_p1
+        if cloudtrail_row(r)[0][1]["user_known"]
+    }
+    p2_named = {
+        cloudtrail_row(r)[0][1]["principal_key"]
+        for r in recs_p2
+        if cloudtrail_row(r)[0][1]["user_known"]
+    }
+    assert not (p1_named & p2_named)
+
     with pytest.raises(ValueError, match="explicit --base-time"):
         scenarios.generate_scenario("all", stage="1", run_id="r1")
     with pytest.raises(ValueError, match="explicit --run-id"):
@@ -438,10 +461,23 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
     assert quiet[0]["sourceIPAddress"].startswith("198.51.100.")
     assert quiet[1]["sourceIPAddress"].startswith("203.0.113.")
 
-    # Namespace synthetic GeoIP seeds so caller run_id='archive-run' cannot collide with archive.
+    # Namespace synthetic GeoIP seeds into fixed-length synthgeo-<sha256[:24]> (<=64 chars) so
+    # max-length 64-char run_ids, foo vs synthetic-foo, and archive-run never collide or fail.
     dry_same_id = generator.seed_replay_geography(run_id="archive-run", now=NOW, dry_run=True)
-    assert dry_same_id["refresh_run_id"] == "synthetic-archive-run"
-    assert dry_same_id["keys"]["city_blocks_ipv4"].endswith("/synthetic-archive-run.jsonl.gz")
+    assert dry_same_id["refresh_run_id"].startswith("synthgeo-")
+    assert geo_enrichment.REFRESH_RUN_ID_RE.fullmatch(dry_same_id["refresh_run_id"])
+    assert dry_same_id["keys"]["city_blocks_ipv4"].endswith(
+        f"/{dry_same_id['refresh_run_id']}.jsonl.gz"
+    )
+
+    dry_maxlen = generator.seed_replay_geography(run_id="a" * 64, now=NOW, dry_run=True)
+    assert len(dry_maxlen["refresh_run_id"]) <= 64
+    assert geo_enrichment.REFRESH_RUN_ID_RE.fullmatch(dry_maxlen["refresh_run_id"])
+
+    dry_foo = generator.seed_replay_geography(run_id="foo", now=NOW, dry_run=True)
+    dry_prefixed = generator.seed_replay_geography(run_id="synthetic-foo", now=NOW, dry_run=True)
+    assert dry_foo["refresh_run_id"] != dry_prefixed["refresh_run_id"]
+    assert dry_foo["keys"] != dry_prefixed["keys"]
 
     con = duckdb.connect(":memory:")
     datasets = generator.build_synthetic_geo_datasets(
@@ -553,28 +589,54 @@ def test_synthetic_geo_fixture_satisfies_firing_quiet_retraction_and_archive_res
     )
     assert {r["geo_version"] for r in restored} == {"city=archive;asn=archive"}
 
-    # Even if synthetic rows shared refresh_run_id='archive-run' on the same date,
-    # geo_ranges.sql isolates snapshots by data_origin so archive rows never mix.
-    colliding_synth = generator.build_synthetic_geo_datasets(
-        ingest_date="2026-12-15",
-        ingested_at="2026-12-15T04:00:00Z",
-        run_id="archive-run",
-    )
-    geo_enrichment.load_geoip_to_duckdb(
-        con,
-        {
-            "geoip_city_blocks_ipv4": [archived_city, *colliding_synth["city_blocks_ipv4"]],
-            "geoip_city_locations_en": [archived_loc, *colliding_synth["city_locations_en"]],
-            "geoip_asn_blocks_ipv4": [archived_asn, *colliding_synth["asn_blocks_ipv4"]],
-        },
-    )
-    isolated = geo_enrichment.build_geo_ranges_on_duckdb(
-        con,
-        ingest_date="2026-12-15",
-        refresh_run_id="archive-run",
-        built_at="2026-12-15 18:15:00",
-    )
-    assert {r["geo_version"] for r in isolated} == {"city=archive;asn=archive"}
+    # Even if synthetic rows shared refresh_run_id='archive-run' on the same date at either an
+    # equal OR newer ingested_at timestamp, geo_ranges.sql isolates snapshots by data_origin and
+    # prefers the archive on pinned refresh_run_id restores while keeping ingest_date populated.
+    for synth_ts in ("2026-12-15T04:00:00Z", "2026-12-15T23:59:59Z"):
+        con_iso = duckdb.connect(":memory:")
+        colliding_synth = generator.build_synthetic_geo_datasets(
+            ingest_date="2026-12-15",
+            ingested_at=synth_ts,
+            run_id="archive-run",
+        )
+        geo_enrichment.load_geoip_to_duckdb(
+            con_iso,
+            {
+                "geoip_city_blocks_ipv4": [
+                    archived_city,
+                    *[
+                        r | {"ingest_date": "2026-12-15"}
+                        for r in colliding_synth["city_blocks_ipv4"]
+                    ],
+                ],
+                "geoip_city_locations_en": [
+                    archived_loc,
+                    *[
+                        r | {"ingest_date": "2026-12-15"}
+                        for r in colliding_synth["city_locations_en"]
+                    ],
+                ],
+                "geoip_asn_blocks_ipv4": [
+                    archived_asn,
+                    *[
+                        r | {"ingest_date": "2026-12-15"}
+                        for r in colliding_synth["asn_blocks_ipv4"]
+                    ],
+                ],
+            },
+        )
+        isolated = geo_enrichment.build_geo_ranges_on_duckdb(
+            con_iso,
+            ingest_date="2026-12-15",
+            refresh_run_id="archive-run",
+            built_at="2026-12-15 18:15:00",
+        )
+        assert {r["geo_version"] for r in isolated} == {"city=archive;asn=archive"}
+        if synth_ts > "2026-12-15T04:00:00Z":
+            latest = geo_enrichment.build_geo_ranges_on_duckdb(
+                con_iso, built_at="2026-12-15 18:15:00"
+            )
+            assert {r["geo_version"] for r in latest} == {"city=synthetic-28;asn=synthetic-28"}
 
 
 def test_replay_only_guard_rejects_live_and_mismatched_replay_destinations(tmp_path):

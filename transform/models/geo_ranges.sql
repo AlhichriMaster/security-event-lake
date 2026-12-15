@@ -69,16 +69,20 @@ recent_chosen_run AS (
   {% if var('ingest_date', none) is not none and var('refresh_run_id', none) is not none %}
   WHERE ingest_date = '{{ var("ingest_date") }}'
     AND refresh_run_id = '{{ var("refresh_run_id") }}'
+  ORDER BY ingest_date DESC, (CASE WHEN data_origin = 'synthetic' THEN 1 ELSE 0 END) ASC, ingested_at DESC, refresh_run_id DESC
   {% elif var('ingest_date', none) is not none %}
   WHERE ingest_date = '{{ var("ingest_date") }}'
+  ORDER BY ingest_date DESC, ingested_at DESC, (CASE WHEN data_origin = 'synthetic' THEN 1 ELSE 0 END) ASC, refresh_run_id DESC
   {% elif var('refresh_run_id', none) is not none %}
   WHERE refresh_run_id = '{{ var("refresh_run_id") }}'
+  ORDER BY ingest_date DESC, (CASE WHEN data_origin = 'synthetic' THEN 1 ELSE 0 END) ASC, ingested_at DESC, refresh_run_id DESC
   {% elif var('built_at', none) is not none %}
   WHERE ingest_date >= date_format(CAST(TIMESTAMP '{{ var("built_at") }}' AS DATE) - INTERVAL '35' DAY, '%Y-%m-%d')
+  ORDER BY ingest_date DESC, ingested_at DESC, (CASE WHEN data_origin = 'synthetic' THEN 1 ELSE 0 END) ASC, refresh_run_id DESC
   {% else %}
   WHERE ingest_date >= date_format(CURRENT_DATE - INTERVAL '35' DAY, '%Y-%m-%d')
-  {% endif %}
   ORDER BY ingest_date DESC, ingested_at DESC, (CASE WHEN data_origin = 'synthetic' THEN 1 ELSE 0 END) ASC, refresh_run_id DESC
+  {% endif %}
   LIMIT 1
 ),
 fallback_chosen_run AS (

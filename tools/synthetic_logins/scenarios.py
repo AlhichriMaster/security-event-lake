@@ -163,7 +163,7 @@ def build_console_login(
 
 
 def _run_tag(run_id: str) -> str:
-    return hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:6]
+    return hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:16]
 
 
 def _resolve_ip_slot(run_id: str, ip_slot: int | None = None) -> int:
