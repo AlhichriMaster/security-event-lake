@@ -17,7 +17,7 @@ help:
 	@echo "make capture NAME=… START=… END=… [TECHNIQUE=… EXPECTED=… FORCE=1]  capture Stratus CloudTrail events"
 	@echo "make replay CAPTURE=… [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
-	@echo "make measure ENV=<security-live|security-replay> [HOURS=24]  measure Athena bytes, SFN transitions, and durations"
+	@echo "make measure ENV=<security-live|security-replay> [HOURS=24] [PROFILE=...] [MARKDOWN=1]  measure Athena bytes, SFN transitions, and durations"
 	@echo "make check                  everything CI runs: fmt, validate, tflint, ruff, pytest"
 	@echo "environments: $(TF_ENVS)"
 
@@ -117,9 +117,8 @@ replay: export EXPECTED := $(EXPECTED)
 replay:
 	@uv run --no-sync python -m tools.replay
 
-.PHONY: measure
 measure: export ENV := $(ENV)
 measure: export HOURS := $(if $(HOURS),$(HOURS),24)
 measure: export PROFILE := $(PROFILE)
 measure:
-	@uv run --no-sync python -m tools.measure $(ARGS)
+	@uv run --no-sync python -m tools.measure $(if $(MARKDOWN),--markdown,) $(ARGS)

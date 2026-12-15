@@ -135,23 +135,33 @@ def load_targets(env, run=subprocess.run):
     }
 
 
-def run_log_sql(run_log_table, since):
+def run_log_sql(run_log_table, since, until=None):
     db, name = run_log_table.split(".", 1)
     tbl = table(db, name)
-    cutoff = timestamp(utc(since))
+    bounds = f"started_at >= {timestamp(utc(since))}"
+    if until is not None:
+        bounds += f" AND started_at < {timestamp(utc(until))}"
     return (
         "SELECT step, status, duration_ms, bytes_scanned, rows_in, rows_out "  # noqa: S608
-        f"FROM {tbl} WHERE started_at >= {cutoff} ORDER BY started_at ASC"
+        f"FROM {tbl} WHERE {bounds} ORDER BY started_at ASC"
     )
 
 
-def query_athena_rows(athena, workgroup, statement, *, sleep=time.sleep, timeout_seconds=120):
+def query_athena_rows(
+    athena,
+    workgroup,
+    statement,
+    *,
+    sleep=time.sleep,
+    clock=time.monotonic,
+    timeout_seconds=120,
+):
     qid = athena.start_query_execution(
         QueryString=statement,
         WorkGroup=workgroup,
         ResultReuseConfiguration={"ResultReuseByAgeConfiguration": {"Enabled": False}},
     )["QueryExecutionId"]
-    deadline = time.monotonic() + timeout_seconds
+    deadline = clock() + timeout_seconds
     while True:
         execution = athena.get_query_execution(QueryExecutionId=qid)["QueryExecution"]
         state = execution["Status"]["State"]
@@ -159,7 +169,7 @@ def query_athena_rows(athena, workgroup, statement, *, sleep=time.sleep, timeout
             break
         if state in {"FAILED", "CANCELLED"}:
             raise RuntimeError(f"Athena query {qid} {state.lower()}")
-        if time.monotonic() >= deadline:
+        if clock() >= deadline:
             raise TimeoutError(f"Athena query {qid} timed out")
         sleep(0.5)
 
@@ -197,12 +207,15 @@ def summarize_run_log(rows):
     steps = {}
     for step in sorted(by_step):
         entries = by_step[step]
-        succeeded = sum(1 for item in entries if item["status"] == "succeeded")
-        failed = len(entries) - succeeded
+        by_status = defaultdict(int)
+        for item in entries:
+            by_status[item["status"] or "unknown"] += 1
         steps[step] = {
             "runs": len(entries),
-            "succeeded": succeeded,
-            "failed": failed,
+            "succeeded": by_status.get("succeeded", 0),
+            "skipped": by_status.get("skipped", 0),
+            "failed": by_status.get("failed", 0),
+            "by_status": dict(sorted(by_status.items())),
             "duration_ms": summarize_numbers([item["duration_ms"] for item in entries]),
             "bytes_scanned": summarize_numbers([item["bytes_scanned"] for item in entries]),
             "rows_in_total": sum(item["rows_in"] for item in entries),
@@ -221,8 +234,26 @@ def _billed_bytes(statement_type, state, scanned_bytes):
     return 0
 
 
-def measure_workgroup(athena, workgroup, since, hours):
+def _batch_get_executions(athena, qids):
+    executions = {}
+    pending = list(qids)
+    for _ in range(3):
+        resp = athena.batch_get_query_execution(QueryExecutionIds=pending)
+        for row in resp.get("QueryExecutions", []):
+            executions[row["QueryExecutionId"]] = row
+        pending = [
+            item["QueryExecutionId"]
+            for item in resp.get("UnprocessedQueryExecutionIds", [])
+            if item.get("QueryExecutionId")
+        ]
+        if not pending:
+            return executions
+    raise RuntimeError(f"Athena could not inspect query executions: {pending}")
+
+
+def measure_workgroup(athena, workgroup, since, hours, *, until=None):
     cutoff = utc(since)
+    cutoff_end = utc(until) if until is not None else None
     by_state = defaultdict(int)
     raw_bytes_total = 0
     billed_bytes_total = 0
@@ -235,15 +266,14 @@ def measure_workgroup(athena, workgroup, since, hours):
         ids = page.get("QueryExecutionIds", [])
         if not ids:
             continue
-        executions = {
-            row["QueryExecutionId"]: row
-            for row in athena.batch_get_query_execution(QueryExecutionIds=ids).get(
-                "QueryExecutions", []
-            )
-        }
+        executions = _batch_get_executions(athena, ids)
         for qid in ids:
+            if qid not in executions:
+                raise RuntimeError(f"Athena omitted query execution {qid}")
             row = executions[qid]
             submitted = utc(row["Status"]["SubmissionDateTime"])
+            if cutoff_end is not None and submitted >= cutoff_end:
+                continue
             if submitted < cutoff:
                 done = True
                 break
@@ -306,8 +336,16 @@ def _classify_execution(status, events):
     return kind, transitions
 
 
-def measure_step_functions(sfn, state_machine_arn, since, hours, *, max_history_samples=50):
+def _sfn_cost(transitions, *, apply_free_tier=True):
+    billable = max(0.0, transitions - SFN_FREE_TRANSITIONS) if apply_free_tier else transitions
+    return round((billable / 1000.0) * SFN_PRICE_PER_1K_USD, 4)
+
+
+def measure_step_functions(
+    sfn, state_machine_arn, since, hours, *, max_history_samples=50, until=None
+):
     cutoff = utc(since)
+    cutoff_end = utc(until) if until is not None else None
     by_status = defaultdict(int)
     executions = []
     done = False
@@ -317,6 +355,8 @@ def measure_step_functions(sfn, state_machine_arn, since, hours, *, max_history_
     ):
         for item in page.get("executions", []):
             started = utc(item["startDate"])
+            if cutoff_end is not None and started >= cutoff_end:
+                continue
             if started < cutoff:
                 done = True
                 break
@@ -343,39 +383,44 @@ def measure_step_functions(sfn, state_machine_arn, since, hours, *, max_history_
     observed_cycles_per_day = round(len(executions) * (24.0 / hours), 2)
     avg_transitions = sum(all_transitions) / sampled_count if sampled_count else 0.0
 
-    projected_monthly_transitions_observed = round(
-        avg_transitions * observed_cycles_per_day * DAYS_PER_MONTH
-    )
-    projected_monthly_cost_observed_usd = round(
-        max(0.0, projected_monthly_transitions_observed - SFN_FREE_TRANSITIONS)
-        / 1000.0
-        * SFN_PRICE_PER_1K_USD,
-        4,
-    )
-    projected_monthly_transitions_steady = round(
-        avg_transitions * CYCLES_PER_DAY_STEADY * DAYS_PER_MONTH
-    )
-    projected_monthly_cost_steady_usd = round(
-        max(0.0, projected_monthly_transitions_steady - SFN_FREE_TRANSITIONS)
-        / 1000.0
-        * SFN_PRICE_PER_1K_USD,
-        4,
-    )
+    active_vals = transitions_by_kind.get("active", [])
+    skipped_vals = transitions_by_kind.get("skipped", [])
+    completed_count = len(active_vals) + len(skipped_vals)
+    if completed_count:
+        active_share = len(active_vals) / completed_count
+        active_mean = sum(active_vals) / len(active_vals) if active_vals else 0.0
+        skipped_mean = sum(skipped_vals) / len(skipped_vals) if skipped_vals else 0.0
+        steady_avg_transitions = active_share * active_mean + (1.0 - active_share) * skipped_mean
+    else:
+        active_share = None
+        steady_avg_transitions = avg_transitions
+
+    proj_obs = round(avg_transitions * observed_cycles_per_day * DAYS_PER_MONTH)
+    proj_steady = round(steady_avg_transitions * CYCLES_PER_DAY_STEADY * DAYS_PER_MONTH)
 
     return {
         "state_machine_arn": state_machine_arn,
         "executions_total": len(executions),
         "by_status": dict(sorted(by_status.items())),
         "sampled_executions": sampled_count,
+        "active_share": round(active_share, 4) if active_share is not None else None,
         "observed_cycles_per_day": observed_cycles_per_day,
         "transitions_all": summarize_numbers(all_transitions),
         "transitions_by_kind": {
             kind: summarize_numbers(vals) for kind, vals in sorted(transitions_by_kind.items())
         },
-        "projected_monthly_transitions_observed": projected_monthly_transitions_observed,
-        "projected_monthly_cost_observed_usd": projected_monthly_cost_observed_usd,
-        "projected_monthly_transitions_steady_288_per_day": projected_monthly_transitions_steady,
-        "projected_monthly_cost_steady_288_per_day_usd": projected_monthly_cost_steady_usd,
+        "projected_monthly_transitions_observed": proj_obs,
+        "projected_monthly_cost_observed_usd": _sfn_cost(proj_obs, apply_free_tier=True),
+        "projected_monthly_cost_observed_no_free_tier_usd": _sfn_cost(
+            proj_obs, apply_free_tier=False
+        ),
+        "projected_monthly_transitions_steady_288_per_day": proj_steady,
+        "projected_monthly_cost_steady_288_per_day_usd": _sfn_cost(
+            proj_steady, apply_free_tier=True
+        ),
+        "projected_monthly_cost_steady_288_per_day_no_free_tier_usd": _sfn_cost(
+            proj_steady, apply_free_tier=False
+        ),
     }
 
 
@@ -394,11 +439,16 @@ def collect_measurements(
 ):
     end = utc(now())
     since = end - timedelta(hours=hours)
-    rows = query_athena_rows(athena, reader_workgroup, run_log_sql(run_log_table, since))
+    rows = query_athena_rows(athena, reader_workgroup, run_log_sql(run_log_table, since, until=end))
     run_log = summarize_run_log(rows)
-    athena_wg = measure_workgroup(athena, writer_workgroup, since, hours)
+    athena_wg = measure_workgroup(athena, writer_workgroup, since, hours, until=end)
     sfn_stats = measure_step_functions(
-        sfn, state_machine_arn, since, hours, max_history_samples=max_history_samples
+        sfn,
+        state_machine_arn,
+        since,
+        hours,
+        max_history_samples=max_history_samples,
+        until=end,
     )
 
     steps = run_log["steps"]
@@ -419,6 +469,10 @@ def collect_measurements(
     }
 
 
+def _fmt_opt(value):
+    return "-" if value is None else str(value)
+
+
 def format_markdown(report):
     win = report["window"]
     wg = report["athena_writer"]
@@ -431,7 +485,7 @@ def format_markdown(report):
         f"{win['since']} -> {win['until']})",
         "",
         "### `run_log` Step Durations & Bytes Scanned",
-        "| Step | Runs (ok/fail) | p50 duration (ms) | p95 duration (ms) "
+        "| Step | Runs (ok/skip/fail) | p50 duration (ms) | p95 duration (ms) "
         "| Max duration (ms) | Mean bytes scanned |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
@@ -439,8 +493,10 @@ def format_markdown(report):
         dur = stats["duration_ms"]
         byt = stats["bytes_scanned"]
         lines.append(
-            f"| `{step}` | {stats['runs']} ({stats['succeeded']}/{stats['failed']}) | "
-            f"{dur['p50']} | {dur['p95']} | {dur['max']} | {byt['mean']} |"
+            f"| `{step}` | {stats['runs']} "
+            f"({stats['succeeded']}/{stats['skipped']}/{stats['failed']}) | "
+            f"{_fmt_opt(dur['p50'])} | {_fmt_opt(dur['p95'])} | "
+            f"{_fmt_opt(dur['max'])} | {_fmt_opt(byt['mean'])} |"
         )
     if not report["run_log"]["steps"]:
         lines.append("| _(none)_ | 0 | - | - | - | - |")
@@ -460,11 +516,11 @@ def format_markdown(report):
             "| Step Functions transitions | "
             f"~{est['sfn_transitions_active']} active / "
             f"{est['sfn_transitions_skipped']} skipped | "
-            f"mean {sfn['transitions_all']['mean']} across "
+            f"mean {_fmt_opt(sfn['transitions_all']['mean'])} across "
             f"{sfn['sampled_executions']} sampled runs | "
-            f"${sfn['projected_monthly_cost_observed_usd']:.2f}/mo observed "
-            f"(${sfn['projected_monthly_cost_steady_288_per_day_usd']:.2f}/mo at 288/day; "
-            f"${sfn_est_lo:.0f}-{sfn_est_hi:.0f} est) |",
+            f"${sfn['projected_monthly_cost_steady_288_per_day_usd']:.2f}/mo steady w/ 4k free "
+            f"(${sfn['projected_monthly_cost_steady_288_per_day_no_free_tier_usd']:.2f}/mo "
+            f"without free tier; ${sfn_est_lo:.0f}-{sfn_est_hi:.0f} est) |",
         ]
     )
     return "\n".join(lines)

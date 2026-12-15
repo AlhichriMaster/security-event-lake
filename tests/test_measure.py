@@ -178,14 +178,25 @@ def test_run_log_sql_and_summarize_run_log():
             ["cycle", "succeeded", "1000", "2000000", "50", "5"],
             ["cycle", "succeeded", "3000", "6000000", "100", "10"],
             ["cycle", "failed", "5000", "1000000", "0", "0"],
+            ["guard", "skipped", "120", "0", "0", "0"],
             ["cycle_detection_skipped", "succeeded", "200", "0", "0", "0"],
         ]
     )
-    assert summary["total_rows"] == 4
+    assert summary["total_rows"] == 5
     cycle_stats = summary["steps"]["cycle"]
     assert cycle_stats["runs"] == 3
     assert cycle_stats["succeeded"] == 2
+    assert cycle_stats["skipped"] == 0
     assert cycle_stats["failed"] == 1
+    assert summary["steps"]["guard"]["skipped"] == 1
+    assert summary["steps"]["guard"]["failed"] == 0
+    assert summary["steps"]["guard"]["by_status"] == {"skipped": 1}
+
+    bounded_sql = measure.run_log_sql("sec_live_ops.run_log", since, until=NOW)
+    assert (
+        "AND started_at < CAST(TIMESTAMP '2026-12-14 20:00:00.000000' AS timestamp(6))"
+        in bounded_sql
+    )
     assert cycle_stats["duration_ms"] == {
         "count": 3,
         "total": 9000,
@@ -232,6 +243,27 @@ def test_measure_workgroup_pagination_cutoff_and_billing():
             "Status": {"State": "SUCCEEDED", "SubmissionDateTime": NOW - timedelta(hours=4)},
             "Statistics": {"DataScannedInBytes": 0},
         },
+        # CANCELLED with >0 scanned bytes -> billed at 10 MiB minimum
+        "q_cancel_billed": {
+            "QueryExecutionId": "q_cancel_billed",
+            "StatementType": "DML",
+            "Status": {"State": "CANCELLED", "SubmissionDateTime": NOW - timedelta(minutes=30)},
+            "Statistics": {"DataScannedInBytes": 500_000},
+        },
+        # CANCELLED with 0 scanned bytes -> $0 billed
+        "q_cancel_zero": {
+            "QueryExecutionId": "q_cancel_zero",
+            "StatementType": "DML",
+            "Status": {"State": "CANCELLED", "SubmissionDateTime": NOW - timedelta(minutes=45)},
+            "Statistics": {"DataScannedInBytes": 0},
+        },
+        # At or after until -> skipped cleanly
+        "q_after_until": {
+            "QueryExecutionId": "q_after_until",
+            "StatementType": "DML",
+            "Status": {"State": "SUCCEEDED", "SubmissionDateTime": NOW + timedelta(minutes=1)},
+            "Statistics": {"DataScannedInBytes": 99_999_999},
+        },
         # Older than cutoff -> stops scan before q6
         "q5": {
             "QueryExecutionId": "q5",
@@ -249,23 +281,100 @@ def test_measure_workgroup_pagination_cutoff_and_billing():
     athena = FakeAthena(
         query_rows=[],
         wg_pages=[
-            {"QueryExecutionIds": ["q1", "q2"]},
+            {
+                "QueryExecutionIds": [
+                    "q_after_until",
+                    "q_cancel_billed",
+                    "q_cancel_zero",
+                    "q1",
+                    "q2",
+                ]
+            },
             {"QueryExecutionIds": ["q3", "q4", "q5", "q6"]},
         ],
         wg_details=details,
     )
-    res = measure.measure_workgroup(athena, "sec-live-writer", since, 12.0)
-    assert res["executions_total"] == 4
-    assert res["billed_queries"] == 2
-    assert res["by_state"] == {"FAILED": 1, "SUCCEEDED": 3}
-    assert res["raw_bytes_total"] == 1_500_000 + 20 * 1024 * 1024 + 5_000_000
-    expected_billed = 30 * 1024 * 1024
+    res = measure.measure_workgroup(athena, "sec-live-writer", since, 12.0, until=NOW)
+    assert res["executions_total"] == 6
+    assert res["billed_queries"] == 3
+    assert res["by_state"] == {"CANCELLED": 2, "FAILED": 1, "SUCCEEDED": 3}
+    assert res["raw_bytes_total"] == 1_500_000 + 20 * 1024 * 1024 + 5_000_000 + 500_000
+    expected_billed = 40 * 1024 * 1024
     assert res["billed_bytes_total"] == expected_billed
-    assert res["statements_per_day"] == 8.0
+    assert res["statements_per_day"] == 12.0
     assert res["projected_monthly_billed_bytes"] == expected_billed * 60
     assert res["projected_monthly_cost_usd"] == pytest.approx(
         ((expected_billed * 60) / (1024**4)) * 5.0, abs=1e-4
     )
+
+
+def test_workgroup_unprocessed_ids_and_athena_errors():
+    class FlakyBatchAthena(FakeAthena):
+        def __init__(self, *, retry_succeeds):
+            super().__init__(
+                query_rows=[],
+                wg_pages=[{"QueryExecutionIds": ["q1"]}],
+                wg_details={
+                    "q1": {
+                        "QueryExecutionId": "q1",
+                        "StatementType": "DML",
+                        "Status": {
+                            "State": "SUCCEEDED",
+                            "SubmissionDateTime": NOW - timedelta(minutes=1),
+                        },
+                        "Statistics": {"DataScannedInBytes": 100},
+                    }
+                },
+            )
+            self.calls = 0
+            self.retry_succeeds = retry_succeeds
+
+        def batch_get_query_execution(self, *, QueryExecutionIds):  # noqa: N803
+            self.calls += 1
+            if self.retry_succeeds and self.calls > 1:
+                return {"QueryExecutions": [self.wg_details[qid] for qid in QueryExecutionIds]}
+            return {
+                "QueryExecutions": [],
+                "UnprocessedQueryExecutionIds": [
+                    {"QueryExecutionId": qid} for qid in QueryExecutionIds
+                ],
+            }
+
+    ok = measure.measure_workgroup(
+        FlakyBatchAthena(retry_succeeds=True), "wg", NOW - timedelta(hours=1), 1.0
+    )
+    assert ok["executions_total"] == 1
+
+    with pytest.raises(RuntimeError, match="could not inspect"):
+        measure.measure_workgroup(
+            FlakyBatchAthena(retry_succeeds=False), "wg", NOW - timedelta(hours=1), 1.0
+        )
+
+    class ErrorAthena:
+        def __init__(self, state):
+            self._state = state
+
+        def start_query_execution(self, **kwargs):
+            return {"QueryExecutionId": "q-err"}
+
+        def get_query_execution(self, **kwargs):
+            return {
+                "QueryExecution": {"QueryExecutionId": "q-err", "Status": {"State": self._state}}
+            }
+
+    with pytest.raises(RuntimeError, match="failed"):
+        measure.query_athena_rows(ErrorAthena("FAILED"), "wg", "SELECT 1", sleep=lambda _: None)
+
+    ticks = iter([0.0, 1.0, 200.0])
+    with pytest.raises(TimeoutError, match="timed out"):
+        measure.query_athena_rows(
+            ErrorAthena("RUNNING"),
+            "wg",
+            "SELECT 1",
+            sleep=lambda _: None,
+            clock=lambda: next(ticks),
+            timeout_seconds=10,
+        )
 
 
 def test_measure_step_functions_classification_sampling_and_cost():
@@ -346,6 +455,33 @@ def test_measure_step_functions_classification_sampling_and_cost():
     assert full_stats["transitions_by_kind"]["skipped"]["mean"] == 9.0
     assert full_stats["transitions_by_kind"]["busy"]["count"] == 1
     assert full_stats["transitions_by_kind"]["busy"]["mean"] == 3.0
+    # active (2 * 11) + skipped (1 * 9) => active_share=2/3, steady mean=31/3, ignoring busy=3.
+    assert full_stats["active_share"] == pytest.approx(2 / 3, abs=1e-4)
+    expected_steady = round((31.0 / 3.0) * 288 * 30)
+    assert full_stats["projected_monthly_transitions_steady_288_per_day"] == expected_steady
+    assert full_stats["projected_monthly_cost_steady_288_per_day_no_free_tier_usd"] == round(
+        (expected_steady / 1000.0) * 0.025, 4
+    )
+    assert full_stats["projected_monthly_cost_steady_288_per_day_usd"] == round(
+        ((expected_steady - 4000) / 1000.0) * 0.025, 4
+    )
+
+
+def test_format_markdown_empty_report():
+    empty = measure.collect_measurements(
+        env="security-live",
+        hours=24.0,
+        run_log_table="sec_live_ops.run_log",
+        reader_workgroup="sec-live-reader",
+        writer_workgroup="sec-live-writer",
+        state_machine_arn=TF_OUTPUTS["cycle_state_machine_arn"]["value"],
+        athena=FakeAthena(query_rows=[], wg_pages=[], wg_details={}),
+        sfn=FakeSFN(exec_pages=[], histories={}),
+        now=lambda: NOW,
+    )
+    md = measure.format_markdown(empty)
+    assert "| _(none)_ |" in md
+    assert "None" not in md
 
 
 def test_main_outputs_json_and_markdown(capsys):
