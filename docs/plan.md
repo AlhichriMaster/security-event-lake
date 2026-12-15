@@ -77,8 +77,8 @@ Ordered applies:
 | Order | Root module | Creates |
 | --- | --- | --- |
 | 1 | `envs/management` | SCPs, delegated administrators (CloudTrail, GuardDuty) set to `security`, GitHub OIDC plan role |
-| 2 | `envs/security-live` | `platform` module plus `sec_lake` module with `env=live` |
-| 3 | `envs/sandbox` | GuardDuty membership, the `stratus-runner` role, a scheduled "normal activity" Lambda |
+| 2 | `envs/security-live` | `platform` module plus `sec_lake` module with `env=live` (and sandbox GuardDuty membership) |
+| 3 | `envs/sandbox` | the `stratus-runner` role, a scheduled "normal activity" Lambda (GuardDuty membership is managed from `security-live`) |
 | 4 | `envs/security-replay` | `sec_lake` module with `env=replay` (no trail; fed by capture copies) |
 
 Destroying and re-applying `security-replay` is the bootstrap test. It never interrupts live measurement.
@@ -88,7 +88,7 @@ Destroying and re-applying `security-replay` is the bootstrap test. It never int
 - **Organization trail:** management events (read and write), all regions, log file validation, SSE-KMS. No data events, no Insights.
 - **GuardDuty:** a detector in each enabled region, with `security` as delegated admin. Per-region export to `s3://sec-<suffix>-raw/guardduty/` with KMS. New findings export in about 5 minutes; updates every 15 minutes.
 - **Terraform state:** S3 backend with native locking (`use_lockfile = true`).
-- **KMS:** one customer-managed key, shared by the trail, the GuardDuty export and the lake buckets **[verify] GuardDuty export key policy allows this**.
+- **KMS:** one customer-managed key, shared by the trail, the GuardDuty export and the lake buckets (`infra/envs/security-live/policies/guardduty-kms.json.tftpl` grants `guardduty.amazonaws.com` `kms:GenerateDataKey` scoped by `aws:SourceAccount` and `aws:SourceArn`).
 
 ## 5. Repository and conventions
 

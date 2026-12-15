@@ -197,19 +197,20 @@ variable "guardduty" {
   default = null
 
   validation {
-    condition     = var.guardduty == null || can(regex("^[0-9]{12}$", var.guardduty.sandbox_account_id))
+    condition     = var.guardduty == null ? true : can(regex("^[0-9]{12}$", var.guardduty.sandbox_account_id))
     error_message = "guardduty.sandbox_account_id must be a 12-digit AWS account ID."
   }
 
   validation {
-    condition     = var.guardduty == null || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.guardduty.sandbox_account_email))
+    condition     = var.guardduty == null ? true : can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.guardduty.sandbox_account_email))
     error_message = "guardduty.sandbox_account_email must be a valid email address."
   }
 
   validation {
     condition = (
-      var.guardduty == null ||
-      contains(["FIFTEEN_MINUTES", "ONE_HOUR", "SIX_HOURS"], var.guardduty.finding_publishing_frequency)
+      var.guardduty == null
+      ? true
+      : contains(["FIFTEEN_MINUTES", "ONE_HOUR", "SIX_HOURS"], var.guardduty.finding_publishing_frequency)
     )
     error_message = "guardduty.finding_publishing_frequency must be FIFTEEN_MINUTES, ONE_HOUR, or SIX_HOURS."
   }
