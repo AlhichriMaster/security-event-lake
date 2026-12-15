@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -148,22 +149,26 @@ class FakeStates:
 
 
 class _AthenaResultsPaginator:
-    def __init__(self, client):
+    def __init__(self, client, page_size=2):
         self._client = client
+        self._page_size = page_size
 
-    def paginate(self, *, QueryExecutionId):  # noqa: N803
+    def paginate(self, *, QueryExecutionId, PaginationConfig=None):  # noqa: N803
         entry = self._client.queries[QueryExecutionId]
-        yield {
-            "ResultSet": {
-                "ResultSetMetadata": {
-                    "ColumnInfo": [{"Name": name} for name in entry["columns"]],
-                },
-                "Rows": [
-                    {"Data": [{"VarCharValue": name} for name in entry["columns"]]},
-                    *[{"Data": [_format_cell(val) for val in row]} for row in entry["rows"]],
-                ],
+        if entry["updated"] is not None:
+            yield {
+                "UpdateCount": entry["updated"],
+                "ResultSet": {"ResultSetMetadata": {"ColumnInfo": []}, "Rows": []},
             }
-        }
+            return
+        meta = {"ColumnInfo": [{"Name": name} for name in entry["columns"]]}
+        header = {"Data": [{"VarCharValue": name} for name in entry["columns"]]}
+        data = [{"Data": [_format_cell(val) for val in row]} for row in entry["rows"]]
+        page_size = (PaginationConfig or {}).get("PageSize", self._page_size)
+        first_slice = data[:page_size]
+        yield {"ResultSet": {"ResultSetMetadata": meta, "Rows": [header, *first_slice]}}
+        for idx in range(page_size, len(data), page_size):
+            yield {"ResultSet": {"ResultSetMetadata": meta, "Rows": data[idx : idx + page_size]}}
 
 
 class _ListQueryExecutionsPaginator:
@@ -386,30 +391,6 @@ class DuckDBAthenaClient:
         raise ValueError(f"Unsupported Athena paginator: {operation}")
 
 
-class DuckDBAthenaRunner:
-    """Wrapper matching pipeline.merge.Athena over DuckDBAthenaClient."""
-
-    def __init__(self, client):
-        self.client = client
-        self.workgroup = WORKGROUP
-        self.bytes_scanned = 0
-
-    def execute(self, statement, *, table, check, audit=False, fetch_results=True):
-        qid = self.client.start_query_execution(QueryString=statement, WorkGroup=self.workgroup)[
-            "QueryExecutionId"
-        ]
-        entry = self.client.queries[qid]
-        if not fetch_results:
-            return merge.QueryResult([], entry["updated"])
-        if entry["updated"] is not None:
-            return merge.QueryResult([], entry["updated"])
-        rows = [
-            [cell.get("VarCharValue") for cell in (_format_cell(v) for v in r)]
-            for r in entry["rows"]
-        ]
-        return merge.QueryResult(rows, None)
-
-
 class CrashWorld:
     """Self-contained moto + DuckDB environment for crash-and-recovery testing."""
 
@@ -491,7 +472,9 @@ class CrashWorld:
 
         self.states = FakeStates()
         self.athena_client = DuckDBAthenaClient(self.s3, "sec-test-platform", self.now)
-        self.athena = DuckDBAthenaRunner(self.athena_client)
+        self.athena = merge.Athena(
+            self.athena_client, WORKGROUP, lambda: 300_000, sleep=lambda _: None
+        )
 
         self.cycle_cfg = cycle.Config(
             state_machine_arn=STATE_MACHINE_ARN,
@@ -708,12 +691,13 @@ class CrashWorld:
             raise
 
     def run_until_settled(self, *, max_cycles=5, step_seconds=300):
-        """Advance and run cycles until no pending flags remain."""
+        """Advance and run cycles until no pending flags remain and the final cycle succeeded."""
         for _ in range(max_cycles):
             self.advance(step_seconds)
-            self.run_cycle()
+            res = self.run_cycle()
             if not self.pending_flags():
-                return
+                assert res["status"] == "succeeded", f"expected succeeded cycle, got {res}"
+                return res
         raise AssertionError(f"State did not settle within {max_cycles} cycles")
 
     def pending_flags(self):
@@ -759,9 +743,12 @@ class CrashWorld:
         alerts_map = {}
         members = set()
         registries = set()
+        raw_state = {}
         for item in items:
             pk, sk = item["PK"], item["SK"]
-            if pk.startswith("OCC#") and not pk.endswith("#ID"):
+            if pk == "STATE" and sk == "STATE":
+                raw_state = item
+            elif pk.startswith("OCC#") and not pk.endswith("#ID"):
                 assert "assign_pending" not in item
                 assert "project_pending" not in item
                 occurrences[(pk, sk)] = {
@@ -804,6 +791,39 @@ class CrashWorld:
             exclude={"created_at", "updated_at", "notified_at", "revision"},
             order_by="alert_id",
         )
+        required_markers = (
+            "last_started_at",
+            "last_success_at",
+            "last_success_staged_at",
+            "last_full_eval_at",
+            "merged_through",
+            "projected_through",
+        )
+        parsed = {k: merge.parse_time(raw_state[k]) for k in required_markers if k in raw_state}
+        state_norm = {
+            "claim_released": "active_execution" not in raw_state,
+            "markers_present": all(k in raw_state for k in required_markers),
+            "success_covers_started": (
+                "last_success_at" in parsed
+                and "last_started_at" in parsed
+                and parsed["last_success_at"] >= parsed["last_started_at"]
+            ),
+            "merged_covers_started": (
+                "merged_through" in parsed
+                and "last_started_at" in parsed
+                and parsed["merged_through"] >= parsed["last_started_at"]
+            ),
+            "projected_covers_full_eval": (
+                "projected_through" in parsed
+                and "last_full_eval_at" in parsed
+                and parsed["projected_through"] >= parsed["last_full_eval_at"]
+            ),
+            "projected_at_slot": (
+                "projected_through" in parsed
+                and "last_started_at" in parsed
+                and parsed["projected_through"] >= parsed["last_started_at"]
+            ),
+        }
         return {
             "occurrences": occurrences,
             "alerts": alerts_map,
@@ -811,6 +831,7 @@ class CrashWorld:
             "registries": registries,
             "curated_detections": curated_detections,
             "curated_alerts": curated_alerts,
+            "state": state_norm,
         }
 
     def _curated_rows(self, kind, *, exclude, order_by):
@@ -832,8 +853,22 @@ class CrashWorld:
         return rows
 
 
-def assert_converged(baseline_snap, baseline_notes, recovered_snap, recovered_notes):
-    """Assert identical occurrences, alerts, aggregates, projections, and >=1x notifications."""
+def _notification_signature(note):
+    return json.dumps(note, sort_keys=True)
+
+
+def assert_converged(
+    baseline_snap,
+    baseline_notes,
+    recovered_snap,
+    recovered_notes,
+    *,
+    allowed_duplicates=0,
+):
+    """Assert identical state, occurrences, alerts, aggregates, projections, and bounded alerts."""
+    assert all(baseline_snap["state"].values()), (
+        f"baseline STATE unhealthy: {baseline_snap['state']}"
+    )
     for key in (
         "occurrences",
         "alerts",
@@ -841,12 +876,22 @@ def assert_converged(baseline_snap, baseline_notes, recovered_snap, recovered_no
         "registries",
         "curated_detections",
         "curated_alerts",
+        "state",
     ):
         assert recovered_snap[key] == baseline_snap[key], f"mismatch in {key}"
-    expected_keys = {(n["alert_id"], n["severity"]) for n in baseline_notes}
-    actual_keys = [(n["alert_id"], n["severity"]) for n in recovered_notes]
-    assert set(actual_keys) == expected_keys
-    assert len(actual_keys) >= len(expected_keys)
+
+    expected_counts = Counter(_notification_signature(n) for n in baseline_notes)
+    actual_counts = Counter(_notification_signature(n) for n in recovered_notes)
+    assert set(actual_counts) == set(expected_counts), (
+        f"notification payload mismatch: expected={sorted(expected_counts)} "
+        f"actual={sorted(actual_counts)}"
+    )
+    for sig, exp_n in expected_counts.items():
+        assert actual_counts[sig] >= exp_n, f"missing notification for {sig}"
+    extra = sum(actual_counts[sig] - exp_n for sig, exp_n in expected_counts.items())
+    assert extra <= allowed_duplicates, (
+        f"too many duplicate notifications: extra={extra} allowed={allowed_duplicates}"
+    )
 
 
 def fault_after_sns_publish(world):

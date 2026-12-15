@@ -233,8 +233,8 @@ def test_crash_inside_notify_after_publish_duplicates_at_most_never_misses():
         world.run_until_settled()
         rec_snap, rec_notes = world.snapshot(), world.drain_notifications()
 
-    assert_converged(base_snap, base_notes, rec_snap, rec_notes)
-    # One duplicate is allowed because crash occurred after SNS accepted the message.
+    assert_converged(base_snap, base_notes, rec_snap, rec_notes, allowed_duplicates=1)
+    # Exactly one extra copy of the single in-flight alert is produced here.
     assert len(rec_notes) == 2
 
 
@@ -281,16 +281,47 @@ def test_guard_fences_orphaned_athena_query_after_crash():
 def test_assert_converged_detects_missing_notification_and_aggregate_drift():
     snap, notes = run_single_cycle_baseline()
 
+    # Missing notification.
     with pytest.raises(AssertionError):
         assert_converged(snap, notes, snap, notes[:-1])
 
+    # Unexpected duplicate notification when allowed_duplicates=0.
+    with pytest.raises(AssertionError):
+        assert_converged(snap, notes, snap, [*notes, notes[0]])
+
+    # Stale or mutated notification payload.
+    bad_note = copy.deepcopy(notes)
+    bad_note[0]["event_count"] = 999
+    with pytest.raises(AssertionError):
+        assert_converged(snap, notes, snap, bad_note)
+
+    # Missing alert in DynamoDB.
+    missing_alert_snap = copy.deepcopy(snap)
+    missing_alert_snap["alerts"].pop(next(iter(missing_alert_snap["alerts"])))
+    with pytest.raises(AssertionError):
+        assert_converged(snap, notes, missing_alert_snap, notes)
+
+    # Missing curated alert row in DuckDB.
+    missing_curated_alert_snap = copy.deepcopy(snap)
+    missing_curated_alert_snap["curated_alerts"].pop()
+    with pytest.raises(AssertionError):
+        assert_converged(snap, notes, missing_curated_alert_snap, notes)
+
+    # Alert aggregate mismatch in DynamoDB.
     bad_alert_snap = copy.deepcopy(snap)
     first_pk = next(iter(bad_alert_snap["alerts"]))
     bad_alert_snap["alerts"][first_pk]["event_count"] = 999
     with pytest.raises(AssertionError):
         assert_converged(snap, notes, bad_alert_snap, notes)
 
+    # Missing occurrence.
     missing_occ_snap = copy.deepcopy(snap)
     missing_occ_snap["occurrences"].pop(next(iter(missing_occ_snap["occurrences"])))
     with pytest.raises(AssertionError):
         assert_converged(snap, notes, missing_occ_snap, notes)
+
+    # Unreleased claim in STATE.
+    unreleased_claim_snap = copy.deepcopy(snap)
+    unreleased_claim_snap["state"]["claim_released"] = False
+    with pytest.raises(AssertionError):
+        assert_converged(snap, notes, unreleased_claim_snap, notes)
