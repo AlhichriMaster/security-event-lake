@@ -3,7 +3,7 @@
   "cycles": [
     {
       "slot": "2026-12-11T12:00:00Z",
-      "staged_at": "2026-12-11T11:59:30Z",
+      "staged_at": "2026-12-11T12:00:30Z",
       "records": [
         {
           "eventVersion": "1.11",

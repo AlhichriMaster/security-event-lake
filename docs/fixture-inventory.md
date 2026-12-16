@@ -103,7 +103,7 @@ Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not p
 | Case | Coverage and event-time / staging recipe |
 | --- | --- |
 | `fires` | Synthetic `brute_force_burst_fires`: modelled on the event shapes of [S17](#s17), [S18](#s18) and [S55](#s55) (since those Splunk captures are uncommitted); exercises IP and known-user crossings plus follow-up success escalation across cycles. |
-| `quiet` | Synthetic `brute_force_burst_quiet`: modelled on [S15](#s15) and related near-miss controls (below threshold in both groupings, plus allow-listed IP/principal bursts). |
+| `quiet` | Synthetic `brute_force_burst_quiet`: modelled on [S15](#s15) and related near-miss controls (below threshold in both groupings; allow-list filtering is verified in `tests/test_rules.py`). |
 | `threshold_minus_1` | Synthetic `brute_force_burst_threshold_minus_1`: independent 9-failure IP (including hidden users) and 9-failure known-user bursts stay quiet. |
 | `threshold_exact` | Synthetic `brute_force_burst_threshold_exact`: exactly 10 failures within 5 minutes emit one crossing each for IP and known-user groupings. |
 | `threshold_plus_1` | Synthetic `brute_force_burst_threshold_plus_1`: an 11-failure IP and known-user burst produces only one crossing per grouping. |
@@ -112,7 +112,7 @@ Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not p
 | `late_arrival` | Synthetic `brute_force_burst_late_arrival`: stage 9 failures at `t..t+8s`, then stage the 10th crossing failure in the next cycle. |
 | `retraction` | Synthetic `brute_force_burst_retraction`: stage 10 failures at `t+1s..t+10s`, then insert an earlier failure at `t` in the next cycle to move the crossing to `t+9s` and retract the old anchor. |
 | `hidden_users` | Covered by `brute_force_burst_threshold_exact` (hidden users contribute to IP windows only) and `brute_force_burst_quiet`. |
-| `shared_ip` | Covered by `brute_force_burst_threshold_exact` and `brute_force_burst_fires` (distinct users failing against a single IP cross the IP grouping). |
+| `shared_ip` | Covered by `brute_force_burst_fires` (10 distinct users failing against `192.0.2.20` cross the IP grouping only). |
 | `success_arriving_in_a_later_cycle` | Covered by `brute_force_burst_fires` cycle 2 and `tests/test_rules.py`: a follow-up success elevates `medium` to `critical` with a single escalation notification. |
 
 ## Unusual API call

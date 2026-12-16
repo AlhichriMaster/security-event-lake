@@ -291,6 +291,17 @@ def test_brute_force_burst_allow_lists_peers_horizon_and_escalates_once():
     assert len(published) == 3
     assert all(m["severity"] == "medium" for m in published)
     initial_ids = {tuple(sorted(m["dedup_values"].items())): m["alert_id"] for m in published}
+    occ_c1 = {
+        item["dedup_values"]["group_value"]: item
+        for (pk, _sk), item in state.items.items()
+        if pk == "OCC#brute_force_burst"
+    }
+    assert occ_c1["192.0.2.10"]["condition_event_time"] == "2026-12-10T22:30:09.000000Z"
+    assert occ_c1["192.0.2.10"]["condition_staged_at"] == "2026-12-10T22:32:30.000000Z"
+    assert occ_c1["192.0.2.20"]["condition_event_time"] == "2026-12-10T22:31:09.000000Z"
+    assert occ_c1["192.0.2.20"]["condition_staged_at"] == "2026-12-10T22:32:30.000000Z"
+    assert occ_c1["example-dist-user"]["condition_event_time"] == "2026-12-10T22:32:09.000000Z"
+    assert occ_c1["example-dist-user"]["condition_staged_at"] == "2026-12-10T22:32:30.000000Z"
 
     staged.stage(fires["cycles"][1]["records"], fires["cycles"][1]["staged_at"])
     c2 = step_cycle(fires["cycles"][1]["slot"])
@@ -300,6 +311,17 @@ def test_brute_force_burst_allow_lists_peers_horizon_and_escalates_once():
     assert all(m["severity"] == "critical" for m in escalated)
     for m in escalated:
         assert m["alert_id"] == initial_ids[tuple(sorted(m["dedup_values"].items()))]
+    occ_c2 = {
+        item["dedup_values"]["group_value"]: item
+        for (pk, _sk), item in state.items.items()
+        if pk == "OCC#brute_force_burst"
+    }
+    assert occ_c2["192.0.2.10"]["condition_event_time"] == "2026-12-10T22:31:09.000000Z"
+    assert occ_c2["192.0.2.10"]["condition_staged_at"] == "2026-12-10T23:02:00.000000Z"
+    assert occ_c2["example-dist-user"]["condition_event_time"] == "2026-12-10T22:34:09.000000Z"
+    assert occ_c2["example-dist-user"]["condition_staged_at"] == "2026-12-10T23:02:00.000000Z"
+    assert occ_c2["192.0.2.20"]["condition_event_time"] == "2026-12-10T22:31:09.000000Z"
+    assert occ_c2["192.0.2.20"]["condition_staged_at"] == "2026-12-10T22:32:30.000000Z"
 
     # Cycle 3: a second follow-up success on the already-critical IP burst must emit 0 new notices.
     extra_ok = copy.deepcopy(fires["cycles"][1]["records"][0]) | {
