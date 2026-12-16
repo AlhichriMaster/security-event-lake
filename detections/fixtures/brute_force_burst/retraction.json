@@ -1,0 +1,364 @@
+{
+  "description": "Synthetic brute_force_burst_retraction: Cycle 1 stages failures t+1..t+10 (crossing at t+10); Cycle 2 inserts an earlier failure at t, shifting the crossing to t+9 and retracting the t+10 anchor.",
+  "cycles": [
+    {
+      "slot": "2026-12-10T22:35:00Z",
+      "staged_at": "2026-12-10T22:32:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:01Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "ccb8087d-81eb-58e3-a83b-4dba46f8aacc",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:02Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "732dd86d-3c32-5edf-bc65-5c23ba3bc139",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:03Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "f40ee3c8-e31b-57c2-8b97-10f840d7637e",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:04Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "5ccc263a-1b7c-55d4-8839-b197a00e2bf9",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:05Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "87f7b645-1401-5540-a68b-abbacc174b17",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:06Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "f06a1b17-2ca5-5c3f-9018-c59023c77ecb",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:07Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "596110f3-e792-508e-b851-dded39830149",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:08Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "09dbf1ff-cfbd-5bd4-9db1-82d1cf672061",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:09Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "1e88b4f7-f5d3-51cf-96f0-9805e4fea6fd",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:10Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "859a0b0b-44b9-56e0-b443-4c79d8aaa65a",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        }
+      ]
+    },
+    {
+      "slot": "2026-12-10T22:40:00Z",
+      "staged_at": "2026-12-10T22:37:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "accountId": "111111111111",
+            "userName": "HIDDEN_DUE_TO_SECURITY_REASONS"
+          },
+          "eventTime": "2026-12-10T22:30:00Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.90",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Failure"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "47c5a3b4-7b96-5afc-b59a-fd76908c3d67",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111",
+          "errorMessage": "Failed authentication"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "ip:859a0b0b-44b9-56e0-b443-4c79d8aaa65a",
+        "anchor_time": "2026-12-10T22:30:10.000000Z",
+        "severity": "medium",
+        "event_count": 10,
+        "dedup": {
+          "account_id": "111111111111",
+          "group_type": "ip",
+          "group_value": "192.0.2.90"
+        }
+      }
+    ],
+    [
+      {
+        "occurrence_key": "ip:1e88b4f7-f5d3-51cf-96f0-9805e4fea6fd",
+        "anchor_time": "2026-12-10T22:30:09.000000Z",
+        "severity": "medium",
+        "event_count": 10,
+        "dedup": {
+          "account_id": "111111111111",
+          "group_type": "ip",
+          "group_value": "192.0.2.90"
+        }
+      }
+    ]
+  ]
+}

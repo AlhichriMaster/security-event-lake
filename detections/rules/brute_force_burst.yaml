@@ -1,0 +1,21 @@
+# Brute-force burst (docs/plan.md 7.4): 10+ failed ConsoleLogins within 5 minutes
+# grouped independently by source IP (including hidden users) and by known user
+# (excluding user_known = false). Escalates to critical on a follow-up success
+# within 30 minutes of the threshold-crossing failure.
+id: brute_force_burst
+version: 1
+severity: medium
+attack: [T1110]
+sql: sql/brute_force_burst.sql
+lookback: 10m                 # 2 * window_minutes so previous failure's 5m window is complete at anchor_start
+lookahead: 30m                # success_followup_minutes after anchor_end
+suppression: 1h
+dedup_fields: [account_id, group_type, group_value]
+requires_baseline: false
+params:
+  min_failures: 10
+  window_minutes: 5
+  success_followup_minutes: 30
+allow_list:
+  src_ip: []
+  principal_key: []

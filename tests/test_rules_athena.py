@@ -212,16 +212,18 @@ def test_every_fixture_case_passes_through_the_athena_path():
     failures, out = run(athena, s3)
     assert failures == 0, out
     lines = out.splitlines()
-    for rule_id in ("logging_tampering", "root_account_use"):
+    for rule_id in ("brute_force_burst", "logging_tampering", "root_account_use"):
         for case in fixtures.CASES:
             assert any(line.startswith(f"{rule_id}/{case}: ") for line in lines), (
                 f"{rule_id}/{case}"
             )
+    assert "brute_force_burst/fires: ok (3, 3)" in lines
+    assert "brute_force_burst/retraction: ok (1, 1)" in lines
     assert "logging_tampering/retraction: n/a" in lines
     assert "logging_tampering/fires: ok (2, 3, 7)" in lines
     assert "root_account_use/retraction: n/a" in lines
     assert "root_account_use/fires: ok (2, 6)" in lines
-    assert lines[-1] == "2 rule(s), 0 failure(s)"
+    assert lines[-1] == "3 rule(s), 0 failure(s)"
     # Everything is removed, and only files under the run's own prefix.
     assert athena.schemas().isdisjoint({DATABASE})
     assert s3.deleted == [f"warehouse/{DATABASE}/api_activity/data/x.parquet"]
@@ -253,9 +255,10 @@ def test_cases_do_not_see_each_others_rows():
     assert failures == 0
     deletes = [sql for sql in athena.statements if sql.startswith("DELETE FROM")]
     # One reset per touched table for every applicable case across all loaded rules:
+    # brute_force_burst touches authentication across 8 cases (8);
     # logging_tampering touches api_activity across 7 cases (7); root_account_use touches
     # api_activity across 7 cases and authentication across 5 cases (12).
-    assert len(deletes) == 19
+    assert len(deletes) == 27
     assert set(deletes) == {
         f'DELETE FROM "{DATABASE}"."api_activity"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."authentication"',  # noqa: S608 -- fixed test name
@@ -337,7 +340,7 @@ def test_a_cleanup_failure_is_a_failure():
     assert failures == len(fixtures.STAGED) + 1
     assert "cleanup: drop api_activity failed (AthenaError)" in out
     assert "cleanup: drop database failed" in out
-    assert out.splitlines()[-1] == "2 rule(s), 4 failure(s)"
+    assert out.splitlines()[-1] == "3 rule(s), 4 failure(s)"
 
 
 def test_a_hung_query_is_stopped():

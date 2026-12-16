@@ -6,13 +6,16 @@ on real Athena through tools/rules_athena.py ("Rules (truth)").
 
 import copy
 import json
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import duckdb
 import pytest
 import sqlglot
+from test_alerts import ARN as ALERT_ARN
+from test_alerts import FakeTable
 
-from pipeline import detect
+from pipeline import alerts, detect
 from tools import rule_fixtures as fixtures
 
 DUCKDB_TYPES = {
@@ -64,7 +67,7 @@ CASES = [
 
 
 def test_there_are_real_rules():
-    assert {"logging_tampering", "root_account_use"} <= set(RULES)
+    assert {"brute_force_burst", "logging_tampering", "root_account_use"} <= set(RULES)
 
 
 @pytest.mark.parametrize("rule_id", sorted(RULES))
@@ -150,6 +153,163 @@ def test_root_account_use_empty_allow_list_and_horizon_contract():
     boundary = fixtures.load_case(fixtures.case_paths("root_account_use")["window_boundary"])
     with pytest.raises(detect.DetectionError, match="outside the horizon"):
         fixtures.run_case(unbounded, boundary, duckdb_engine)
+
+
+def test_brute_force_burst_allow_lists_peers_horizon_and_escalates_once():
+    # 1. allow_list.src_ip and allow_list.principal_key filter out matching records cleanly.
+    case = fixtures.load_case(fixtures.case_paths("brute_force_burst")["threshold_exact"])
+    suppressed = copy.deepcopy(RULES["brute_force_burst"])
+    suppressed["allow_list"] = {
+        "src_ip": ["192.0.2.50"],
+        "principal_key": ["arn:aws:iam::111111111111:user/example-exact"],
+    }
+    assert fixtures.run_case(suppressed, case, duckdb_engine)[0][1] == []
+
+    # 2. Removing the horizon anchor filter fails Reconcile's anchor bound check.
+    unbounded = RULES["brute_force_burst"] | {
+        "sql_text": RULES["brute_force_burst"]["sql_text"].replace(
+            "AND event_time BETWEEN $anchor_start AND $anchor_end", ""
+        )
+    }
+    boundary = fixtures.load_case(fixtures.case_paths("brute_force_burst")["window_boundary"])
+    with pytest.raises(detect.DetectionError, match="outside the horizon"):
+        fixtures.run_case(unbounded, boundary, duckdb_engine)
+
+    # 3. Two 10-peer timestamp bursts >5m apart both cross once; intra-window tail does not.
+    base_records = copy.deepcopy(
+        fixtures.load_case(fixtures.case_paths("brute_force_burst")["threshold_exact"])["cycles"][
+            0
+        ]["records"]
+    )[:10]
+    peers_case = {
+        "description": "two separated peer bursts",
+        "cycles": [
+            {
+                "slot": "2026-12-10T22:45:00Z",
+                "staged_at": "2026-12-10T22:42:00Z",
+                "records": [
+                    r
+                    | {
+                        "eventTime": "2026-12-10T22:30:00Z",
+                        "eventID": f"00000000-0000-4000-8000-0000000010{i:02d}",
+                    }
+                    for i, r in enumerate(base_records)
+                ]
+                + [
+                    r
+                    | {
+                        "eventTime": "2026-12-10T22:36:00Z",
+                        "eventID": f"00000000-0000-4000-8000-0000000011{i:02d}",
+                    }
+                    for i, r in enumerate(base_records)
+                ],
+            }
+        ],
+        "expect": [[]],
+    }
+    staged_peers = fixtures.Staged()
+    staged_peers.stage(peers_case["cycles"][0]["records"], "2026-12-10T22:42:00Z")
+    hdr, raw_rows = duckdb_engine(RULES["brute_force_burst"], "2026-12-10T22:45:00Z", staged_peers)
+    assert (
+        len(fixtures.produced(RULES["brute_force_burst"], "2026-12-10T22:45:00Z", hdr, raw_rows))
+        == 2
+    )
+
+    # 4. End-to-end "late success escalates once": DuckDB -> Reconcile -> AssignAlerts -> Notify.
+    class _CycleTable(FakeTable):
+        def query_table(self, **kwargs):
+            if kwargs["KeyConditionExpression"] == "PK = :pk AND SK BETWEEN :start AND :end":
+                values = kwargs["ExpressionAttributeValues"]
+                keys = sorted(
+                    key
+                    for key in self.items
+                    if key[0] == values[":pk"] and values[":start"] <= key[1] <= values[":end"]
+                )
+                return {"Items": [copy.deepcopy(self.items[key]) for key in keys]}
+            return super().query_table(**kwargs)
+
+        def check(self, kind, body):
+            if (
+                kind == "Put"
+                and body.get("ConditionExpression")
+                == "attribute_not_exists(PK) OR anchor_time = :anchor"
+            ):
+                item = body["Item"]
+                old = self.items.get((item["PK"], item["SK"]))
+                ok = (
+                    old is None
+                    or old["anchor_time"] == body["ExpressionAttributeValues"][":anchor"]
+                )
+                return (item["PK"], item["SK"]), ok, item
+            return super().check(kind, body)
+
+    fires = fixtures.load_case(fixtures.case_paths("brute_force_burst")["fires"])
+    rule = RULES["brute_force_burst"]
+    state = _CycleTable(owner=ALERT_ARN, page_size=50)
+    published = []
+
+    def fake_publish(**kwargs):
+        published.append(json.loads(kwargs["Message"]) | {"Subject": kwargs["Subject"]})
+
+    fake_sns = SimpleNamespace(publish=fake_publish)
+    fake_cw = SimpleNamespace(put_metric_data=lambda **_kw: None)
+    staged = fixtures.Staged()
+    now_clk = [datetime(2026, 12, 10, 22, 35, 10, tzinfo=UTC)]
+
+    def tick():
+        now_clk[0] += timedelta(seconds=1)
+        return now_clk[0]
+
+    def step_cycle(slot):
+        ev = {"slot": slot, "execution_arn": ALERT_ARN}
+        h, rows = duckdb_engine(rule, slot, staged)
+        rec = detect.reconcile_rule(
+            rule,
+            h,
+            rows,
+            slot=slot,
+            execution_arn=ALERT_ARN,
+            config=fixtures.CONFIG,
+            state=state,
+            now=tick,
+        )
+        alerts.assign_alerts(ev, rules={rule["id"]: rule}, state=state, now=tick)
+        alerts.notify(
+            ev,
+            state=state,
+            sns=fake_sns,
+            topic_arn="arn:aws:sns:us-east-1:111111111111:t",
+            cloudwatch=fake_cw,
+            namespace="ns",
+            now=tick,
+        )
+        return rec
+
+    staged.stage(fires["cycles"][0]["records"], fires["cycles"][0]["staged_at"])
+    c1 = step_cycle(fires["cycles"][0]["slot"])
+    assert c1 == {"created": 3, "updated": 0, "retracted": 0, "unchanged": 0}
+    assert len(published) == 3
+    assert all(m["severity"] == "medium" for m in published)
+    initial_ids = {tuple(sorted(m["dedup_values"].items())): m["alert_id"] for m in published}
+
+    staged.stage(fires["cycles"][1]["records"], fires["cycles"][1]["staged_at"])
+    c2 = step_cycle(fires["cycles"][1]["slot"])
+    assert c2 == {"created": 0, "updated": 2, "retracted": 0, "unchanged": 1}
+    assert len(published) == 5  # +2 escalation notices only (not +3; +30m01s success stayed medium)
+    escalated = published[3:]
+    assert all(m["severity"] == "critical" for m in escalated)
+    for m in escalated:
+        assert m["alert_id"] == initial_ids[tuple(sorted(m["dedup_values"].items()))]
+
+    # Cycle 3: a second follow-up success on the already-critical IP burst must emit 0 new notices.
+    extra_ok = copy.deepcopy(fires["cycles"][1]["records"][0]) | {
+        "eventID": "00000000-0000-4000-8000-000000001999",
+        "eventTime": "2026-12-10T22:32:00Z",
+    }
+    staged.stage([extra_ok], "2026-12-10T23:07:00Z")
+    c3 = step_cycle("2026-12-10T23:10:00Z")
+    assert c3 == {"created": 0, "updated": 0, "retracted": 0, "unchanged": 3}
+    assert len(published) == 5
 
 
 def test_the_contract_check_applies_to_duckdb_results():
