@@ -36,6 +36,32 @@
     },
     {
       "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:GetPartitions",
+        "glue:BatchGetPartition"
+      ],
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:glue:us-east-1:111111111111:catalog",
+        "arn:aws:glue:us-east-1:111111111111:database/sec_live_curated",
+        "arn:aws:glue:us-east-1:111111111111:table/sec_live_curated/v_authentication",
+        "arn:aws:glue:us-east-1:111111111111:table/sec_live_curated/v_api_activity",
+        "arn:aws:glue:us-east-1:111111111111:table/sec_live_curated/geo_ranges"
+      ],
+      "Sid": "CuratedCatalog"
+    },
+    {
+      "Action": "s3:GetObject",
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:s3:::platform-offline/warehouse/sec_live_curated/geo_ranges/*",
+        "arn:aws:s3:::platform-offline/warehouse/sec_live_curated/geo_ranges_data/*"
+      ],
+      "Sid": "CuratedGeoObjects"
+    },
+    {
+      "Action": [
         "s3:GetObject",
         "s3:PutObject",
         "s3:AbortMultipartUpload",
@@ -51,6 +77,8 @@
         "StringLike": {
           "s3:prefix": [
             "warehouse/sec_live_staged/*",
+            "warehouse/sec_live_curated/geo_ranges/*",
+            "warehouse/sec_live_curated/geo_ranges_data/*",
             "athena-results/writer/*"
           ]
         }

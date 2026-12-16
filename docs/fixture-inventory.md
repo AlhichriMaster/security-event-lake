@@ -66,7 +66,7 @@ scenario totals are authored scenario specifications.
 
 Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not prove distance, speed or ASN exclusions; all cases therefore use synthetic geography. [Plan 7.4](plan.md#74-rules) requires consecutive logins within 24 hours, distance ≥ 500 km and speed > 900 km/h; the analyser checks the same 24-hour pairing limit but cannot verify distance or speed. Unless stated otherwise, pairs use the same principal, successful logins and non-allow-listed ASNs. At a full-day gap, feasible terrestrial distances cannot exceed the speed cutoff, so the boundary is observable only through the pairs view in the DuckDB layer.
 
-**Week-3 rule requirement:** the impossible-travel rule SQL must expose a named consecutive-pairs view or CTE that fixtures can query, after applying the 24-hour pairing limit and before applying the distance and speed predicates. This interface is not yet defined; `pairs_include_exact_24h_exclude_24h_plus_1s` tests that view or CTE.
+**Week-3 rule contract:** `detections/sql/impossible_travel.sql` exposes the `consecutive_pairs` CTE after applying the 24-hour (`max_gap_hours`) pairing limit and before applying the geo-presence, ASN allow-list, distance, and speed predicates; `test_pairs_include_exact_24h_exclude_24h_plus_1s` in `tests/test_rules.py` queries that CTE against `impossible_travel_window_boundary`, asserting one eligible pair for `user-24h-exact` and none for `user-24h-plus-1s`.
 
 **Cases**
 

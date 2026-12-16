@@ -12,6 +12,7 @@ from test_raw_landing import render_binding, setting
 from test_sec_lake_policies import LAKE, LAKE_HCL, LIVE_HCL, ROOT, console, resources
 
 DETECT_BINDINGS = BINDINGS | {
+    "local.curated_database": "sec_live_curated",
     "aws_cloudwatch_log_group.detect[0].arn": (
         f"arn:aws:logs:us-east-1:{ACCOUNT}:log-group:/aws/lambda/sec-live-detect"
     ),
@@ -67,6 +68,7 @@ def test_lambda_settings_gating_and_environment():
         "source_code_hash": "data.archive_file.detect[0].output_base64sha256",
         "WORKGROUP": "var.writer_workgroup",
         "STAGED_DB": "aws_glue_catalog_database.staged[0].name",
+        "CURATED_DB": "aws_glue_catalog_database.curated[0].name",
         "STATE_TABLE": "aws_dynamodb_table.state[0].name",
         "OPS_TOPIC_ARN": "aws_sns_topic.ops.arn",
         "DETECTION_HORIZON_HOURS": "tostring(var.detection_horizon_hours)",

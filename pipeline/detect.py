@@ -20,6 +20,7 @@ LOG.setLevel(logging.INFO)
 
 RULES_PATH = Path(__file__).resolve().parents[1] / "detections/rules.json"
 STAGED_TABLES = ("api_activity", "authentication", "detection_finding")
+CURATED_VIEWS = ("v_authentication", "v_api_activity")
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
 EVIDENCE_CAP = 50
 DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -67,6 +68,7 @@ class Config:
     staged_db: str
     ops_topic_arn: str
     horizon_hours: int = 24
+    curated_db: str | None = None
 
 
 # ---------------------------------------------------------------- rules
@@ -85,6 +87,7 @@ def evaluation_digest(rules, config):
         "rules": rules,
         "horizon_hours": config.horizon_hours,
         "staged_db": config.staged_db,
+        "curated_db": config.curated_db or config.staged_db,
     }
     text = json.dumps(evaluated, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
@@ -182,6 +185,7 @@ def render(rule, slot, config):
         "rule_id": literal(rule["id"]),
         "rule_version": literal(rule["version"]),
         **{name: table(config.staged_db, name) for name in STAGED_TABLES},
+        **{name: table(config.curated_db or config.staged_db, name) for name in CURATED_VIEWS},
         **{f"param_{name}": sql_value(value) for name, value in rule.get("params", {}).items()},
         **{
             f"allow_{name}": string_array(values)
@@ -562,6 +566,7 @@ def lambda_handler(event, context):
         staged_db=os.environ["STAGED_DB"],
         ops_topic_arn=os.environ["OPS_TOPIC_ARN"],
         horizon_hours=int(os.environ["DETECTION_HORIZON_HOURS"]),
+        curated_db=os.environ["CURATED_DB"],
     )
     rules = load_rules()
     athena = boto3.client("athena", config=sdk)

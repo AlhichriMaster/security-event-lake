@@ -14,6 +14,7 @@ import pytest
 import sqlglot
 from test_rules import DUCKDB_TYPES
 
+from pipeline import detect
 from tools import rule_fixtures as fixtures
 from tools import rules_athena
 
@@ -24,6 +25,16 @@ CREATE = re.compile(
     r"^CREATE TABLE `(ci_[a-z0-9_]+)`\.`([a-z_]+)` \((.*)\) PARTITIONED BY \(day\(`event_time`\)\) "
     r"LOCATION 's3://([^/]+)/warehouse/(ci_[a-z0-9_]+)/([a-z_]+)/' "
     r"TBLPROPERTIES \('table_type'='ICEBERG'\)$",
+    re.S,
+)
+CREATE_GEO = re.compile(
+    r"^CREATE TABLE `(ci_[a-z0-9_]+)`\.`geo_ranges` \((.*)\) PARTITIONED BY \(range_kind\) "
+    r"LOCATION 's3://([^/]+)/warehouse/(ci_[a-z0-9_]+)/geo_ranges/' "
+    r"TBLPROPERTIES \('table_type'='ICEBERG'\)$",
+    re.S,
+)
+CREATE_VIEW = re.compile(
+    r'^CREATE OR REPLACE VIEW "(ci_[a-z0-9_]+)"\."([a-z_]+)" AS\n(.*)$',
     re.S,
 )
 
@@ -108,6 +119,25 @@ class FakeAthena:
                 f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}' for c in fixtures.STAGED[name]
             )
             self.db.execute(f'CREATE TABLE "{database}"."{name}" ({definition})')
+            return None
+        if match := CREATE_GEO.fullmatch(sql):
+            database, columns, bucket, location_db = match.groups()
+            assert (bucket, location_db) == (BUCKET, database)
+            expected = ", ".join(f"`{c['name']}` {c['type']}" for c in fixtures.GEO_RANGES_COLUMNS)
+            assert columns == expected
+            definition = ", ".join(
+                f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}' for c in fixtures.GEO_RANGES_COLUMNS
+            )
+            self.db.execute(f'CREATE TABLE "{database}"."geo_ranges" ({definition})')
+            return None
+        if match := CREATE_VIEW.fullmatch(sql):
+            database, view_name, body = match.groups()
+            assert view_name in detect.CURATED_VIEWS
+            view_sql = sqlglot.transpile(body, read="trino", write="duckdb")[0]
+            self.db.execute(f'CREATE OR REPLACE VIEW "{database}"."{view_name}" AS {view_sql}')
+            return None
+        if match := re.fullmatch(r"DROP VIEW IF EXISTS `(ci_[a-z0-9_]+)`\.`([a-z_]+)`", sql):
+            self.db.execute(f'DROP VIEW IF EXISTS "{match[1]}"."{match[2]}"')
             return None
         if match := re.fullmatch(r"DROP TABLE IF EXISTS `(ci_[a-z0-9_]+)`\.`([a-z_]+)`", sql):
             self.db.execute(f'DROP TABLE IF EXISTS "{match[1]}"."{match[2]}"')
@@ -212,18 +242,25 @@ def test_every_fixture_case_passes_through_the_athena_path():
     failures, out = run(athena, s3)
     assert failures == 0, out
     lines = out.splitlines()
-    for rule_id in ("brute_force_burst", "logging_tampering", "root_account_use"):
+    for rule_id in (
+        "brute_force_burst",
+        "impossible_travel",
+        "logging_tampering",
+        "root_account_use",
+    ):
         for case in fixtures.CASES:
             assert any(line.startswith(f"{rule_id}/{case}: ") for line in lines), (
                 f"{rule_id}/{case}"
             )
     assert "brute_force_burst/fires: ok (3, 3)" in lines
     assert "brute_force_burst/retraction: ok (1, 1)" in lines
+    assert "impossible_travel/fires: ok (1)" in lines
+    assert "impossible_travel/retraction: ok (1, 0)" in lines
     assert "logging_tampering/retraction: n/a" in lines
     assert "logging_tampering/fires: ok (2, 3, 7)" in lines
     assert "root_account_use/retraction: n/a" in lines
     assert "root_account_use/fires: ok (2, 6)" in lines
-    assert lines[-1] == "3 rule(s), 0 failure(s)"
+    assert lines[-1] == "4 rule(s), 0 failure(s)"
     # Everything is removed, and only files under the run's own prefix.
     assert athena.schemas().isdisjoint({DATABASE})
     assert s3.deleted == [f"warehouse/{DATABASE}/api_activity/data/x.parquet"]
@@ -256,12 +293,14 @@ def test_cases_do_not_see_each_others_rows():
     deletes = [sql for sql in athena.statements if sql.startswith("DELETE FROM")]
     # One reset per touched table for every applicable case across all loaded rules:
     # brute_force_burst touches authentication across 8 cases (8);
+    # impossible_travel touches authentication + geo_ranges across 8 cases (16);
     # logging_tampering touches api_activity across 7 cases (7); root_account_use touches
     # api_activity across 7 cases and authentication across 5 cases (12).
-    assert len(deletes) == 27
+    assert len(deletes) == 43
     assert set(deletes) == {
         f'DELETE FROM "{DATABASE}"."api_activity"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."authentication"',  # noqa: S608 -- fixed test name
+        f'DELETE FROM "{DATABASE}"."geo_ranges"',  # noqa: S608 -- fixed test name
     }
 
 
@@ -336,11 +375,11 @@ def test_a_failed_create_drops_what_was_created_and_raises():
 def test_a_cleanup_failure_is_a_failure():
     athena = FakeAthena(fail=lambda sql: sql.startswith("DROP TABLE"))
     failures, out = run(athena)
-    # Each table, then the database, which still holds them.
-    assert failures == len(fixtures.STAGED) + 1
+    # Each table (staged + geo_ranges), then the database, which still holds them.
+    assert failures == len(fixtures.STAGED) + 2
     assert "cleanup: drop api_activity failed (AthenaError)" in out
     assert "cleanup: drop database failed" in out
-    assert out.splitlines()[-1] == "3 rule(s), 4 failure(s)"
+    assert out.splitlines()[-1] == "4 rule(s), 5 failure(s)"
 
 
 def test_a_hung_query_is_stopped():
@@ -593,7 +632,7 @@ def test_an_unconfirmed_submission_leaves_everything_in_place():
     assert DATABASE in athena.schemas()
 
 
-@pytest.mark.parametrize("stuck", ["DROP TABLE", "DROP DATABASE"])
+@pytest.mark.parametrize("stuck", ["DROP VIEW", "DROP TABLE", "DROP DATABASE"])
 def test_a_drop_that_will_not_finish_stops_the_cleanup(monkeypatch, stuck):
     class Stuck(FakeAthena):
         def accept(self, **kwargs):
