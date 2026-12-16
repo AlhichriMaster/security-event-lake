@@ -50,7 +50,7 @@ scenario totals are authored scenario specifications.
 | Brute-force burst | [S17](#s17), [S18](#s18), [S55](#s55) | [S15](#s15) | 6 | partly covered |
 | Unusual API call | None | [S3](#s3), [S12](#s12), [S13](#s13), [S14](#s14), [S15](#s15), [S19](#s19), [S35](#s35), [S57](#s57) | 8 | synthetic only |
 | Logging tampering | [S43](#s43), [S44](#s44), [S46](#s46), [S47](#s47), [S58](#s58), [S59](#s59) | None | 4 | partly covered |
-| Root account use | [S1](#s1), [S20](#s20), [S21](#s21), [S38](#s38), [S54](#s54), [S55](#s55), [S56](#s56) (allow-list applies) | None | 5 | partly covered |
+| Root account use | [S1](#s1), [S20](#s20), [S21](#s21), [S38](#s38), [S54](#s54), [S55](#s55), [S56](#s56) (allow-list applies) | None | 6 | partly covered |
 | Discovery burst | [S30](#s30), [S36](#s36), [S51](#s51), [S53](#s53) | [S39](#s39), [S50](#s50), [S58](#s58) | 6 | partly covered |
 | Key used from new place | None | [S3](#s3), [S53](#s53), [S57](#s57) | 9 | synthetic only |
 | GuardDuty correlation | None | [S3](#s3), [S26](#s26), [S47](#s47), [S58](#s58) | 10 | synthetic only |
@@ -193,7 +193,7 @@ Use these real root events, including failed ConsoleLogin attempts. The report p
 
 | Case | Coverage and event-time / staging recipe |
 | --- | --- |
-| `fires` | All sources above provide root events; select non-allow-listed operations in the fixture configuration. |
+| `fires` | Synthetic `root_account_use_fires`: modelled on the event shapes of S1, S20, S21, S38, S54, and S55 (including failed root `ConsoleLogin`), since those Splunk captures are un-committed. |
 | `quiet` | Synthetic `root_account_use_quiet`: at t emit an IAM-user call and a separate allow-listed root call; neither qualifies. |
 | `threshold_minus_1` | Synthetic `root_account_use_quiet`: the same t controls contain zero qualifying root events. |
 | `threshold_exact` | Synthetic `root_account_use_threshold_exact`: emit one non-allow-listed root API call at t; expect one occurrence. |
@@ -340,6 +340,7 @@ inside the recomputation horizon and baseline models fresh before assertions.
 
 ### Root account use
 
+- `root_account_use_fires`
 - `root_account_use_quiet`
 - `root_account_use_threshold_exact`
 - `root_account_use_threshold_plus_1`

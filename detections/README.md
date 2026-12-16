@@ -10,11 +10,12 @@ One rule is two files:
   columns of the [result contract](../docs/data-dictionary.md#detection-occurrences-18).
 
 ```yaml
-id: root_account_use
+# Example rule layout (hypothetical):
+id: example_rule
 version: 1                  # bump when the logic changes
 severity: high              # low | medium | high | critical; SQL may raise per row
 attack: [T1078.004]
-sql: sql/root_account_use.sql
+sql: sql/example_rule.sql
 lookback: 5m                # context before the earliest anchor (s, m, h or d)
 lookahead: 0m               # context after the latest anchor
 suppression: 1h             # alert grouping window (#19)

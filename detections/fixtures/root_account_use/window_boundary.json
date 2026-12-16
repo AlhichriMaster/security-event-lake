@@ -1,9 +1,9 @@
 {
-  "description": "Synthetic root_account_use_window_boundary: events at exact anchor_start (api_activity) and anchor_end (authentication) are emitted; events one second outside either bound in either table are not.",
+  "description": "Synthetic root_account_use_window_boundary: non-midnight slot puts anchor_start and 1s-before events in the same day partition so only the horizon filter excludes lower-bound out-of-window events.",
   "cycles": [
     {
-      "slot": "2026-12-11T00:00:00Z",
-      "staged_at": "2026-12-10T23:59:30Z",
+      "slot": "2026-12-11T12:00:00Z",
+      "staged_at": "2026-12-11T11:59:30Z",
       "records": [
         {
           "eventVersion": "1.11",
@@ -13,7 +13,7 @@
             "arn": "arn:aws:iam::111111111111:root",
             "accountId": "111111111111"
           },
-          "eventTime": "2026-12-09T23:59:59Z",
+          "eventTime": "2026-12-10T11:59:59Z",
           "eventSource": "iam.amazonaws.com",
           "eventName": "DeleteAccountPasswordPolicy",
           "awsRegion": "us-east-1",
@@ -35,7 +35,7 @@
             "arn": "arn:aws:iam::111111111111:root",
             "accountId": "111111111111"
           },
-          "eventTime": "2026-12-09T23:59:59Z",
+          "eventTime": "2026-12-10T11:59:59Z",
           "eventSource": "signin.amazonaws.com",
           "eventName": "ConsoleLogin",
           "awsRegion": "us-east-1",
@@ -64,7 +64,7 @@
             "arn": "arn:aws:iam::111111111111:root",
             "accountId": "111111111111"
           },
-          "eventTime": "2026-12-10T00:00:00Z",
+          "eventTime": "2026-12-10T12:00:00Z",
           "eventSource": "iam.amazonaws.com",
           "eventName": "DeleteAccountPasswordPolicy",
           "awsRegion": "us-east-1",
@@ -86,7 +86,7 @@
             "arn": "arn:aws:iam::111111111111:root",
             "accountId": "111111111111"
           },
-          "eventTime": "2026-12-11T00:00:00Z",
+          "eventTime": "2026-12-11T12:00:00Z",
           "eventSource": "signin.amazonaws.com",
           "eventName": "ConsoleLogin",
           "awsRegion": "us-east-1",
@@ -115,7 +115,7 @@
             "arn": "arn:aws:iam::111111111111:root",
             "accountId": "111111111111"
           },
-          "eventTime": "2026-12-11T00:00:01Z",
+          "eventTime": "2026-12-11T12:00:01Z",
           "eventSource": "iam.amazonaws.com",
           "eventName": "DeleteAccountPasswordPolicy",
           "awsRegion": "us-east-1",
@@ -137,7 +137,7 @@
             "arn": "arn:aws:iam::111111111111:root",
             "accountId": "111111111111"
           },
-          "eventTime": "2026-12-11T00:00:01Z",
+          "eventTime": "2026-12-11T12:00:01Z",
           "eventSource": "signin.amazonaws.com",
           "eventName": "ConsoleLogin",
           "awsRegion": "us-east-1",
@@ -165,7 +165,7 @@
     [
       {
         "occurrence_key": "00000000-0000-4000-8000-000000000152",
-        "anchor_time": "2026-12-10T00:00:00.000000Z",
+        "anchor_time": "2026-12-10T12:00:00.000000Z",
         "severity": "high",
         "event_count": 1,
         "dedup": {
@@ -175,7 +175,7 @@
       },
       {
         "occurrence_key": "00000000-0000-4000-8000-000000000153",
-        "anchor_time": "2026-12-11T00:00:00.000000Z",
+        "anchor_time": "2026-12-11T12:00:00.000000Z",
         "severity": "high",
         "event_count": 1,
         "dedup": {

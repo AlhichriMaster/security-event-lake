@@ -1,5 +1,5 @@
 {
-  "description": "Synthetic root_account_use_fires: Cycle 1 fires on both successful and failed root ConsoleLogin events (authentication table); Cycle 2 adds four non-allow-listed root API calls (including non-STS GetCallerIdentity to verify <eventSource>:<eventName> scoping) alongside allow-listed sts:GetCallerIdentity and IAMUser controls.",
+  "description": "Synthetic root_account_use_fires (modelled on un-committed Splunk S1/S20/S21/S38/S54/S55 event shapes): Cycle 1 fires on both successful and failed root ConsoleLogin events (authentication table); Cycle 2 adds four non-allow-listed root API calls (including non-STS GetCallerIdentity to verify <eventSource>:<eventName> scoping) alongside allow-listed sts:GetCallerIdentity and IAMUser controls.",
   "cycles": [
     {
       "slot": "2026-12-10T22:35:00Z",

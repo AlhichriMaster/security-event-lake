@@ -611,9 +611,10 @@ fails the step; the next cycle repeats it.
 | Rule | Occurrence | Severity | Dedup |
 | --- | --- | --- | --- |
 | `logging_tampering` v1 | One per matching CloudTrail event: `occurrence_key` = the event's `event_uid`, `anchor_time` = its `event_time`, evidence `[event_uid]`, `event_count` 1, `geo_version` NULL | `critical`: successful `StopLogging`, `DeleteTrail`, `DeleteDetector`; `high`: otherwise | `account_id`, `principal_key`; suppression 1 h |
+| `root_account_use` v1 | One per non-allow-listed root CloudTrail event (`principal_key LIKE 'root:%'` across `api_activity` and `authentication`): `occurrence_key` = `event_uid`, `anchor_time` = `event_time`, evidence `[event_uid]`, `event_count` 1, `geo_version` NULL | `high` | `account_id`, `principal_key`; suppression 1 h |
 
-The matched operations and the critical subset are the rule's `params.events` and
-`params.critical` (`event_source:event_name`); see
+The matched operations, critical subset, and `allow_list.operations` exclusions
+(`event_source:event_name`) are configured per rule; see
 [detections/README.md](../detections/README.md#rules).
 
 ## Alerts and notifications (#19)
