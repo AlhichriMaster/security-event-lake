@@ -12,6 +12,11 @@
       "Resource": ["${glue_arn}:catalog", "${glue_arn}:database/ci_*", "${glue_arn}:table/ci_*/*", "${glue_arn}:userDefinedFunction/ci_*/*"]
     },
     {
+      "Sid": "CiListDatabases", "Effect": "Allow",
+      "Action": "glue:GetDatabases",
+      "Resource": "${glue_arn}:catalog"
+    },
+    {
       "Sid": "CiObjects", "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
       "Resource": ["arn:aws:s3:::${platform_bucket}/warehouse/ci_*", "arn:aws:s3:::${platform_bucket}/athena-results/ci/*"]

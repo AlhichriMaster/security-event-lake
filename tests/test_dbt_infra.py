@@ -71,7 +71,24 @@ def test_dbt_policy_enforces_adr4_single_writer_and_least_privilege(tmp_path):
         "arn:aws:s3:::platform-offline/warehouse/sec_live_curated/alerts_batch/*",
     ]
 
+    assert statements["ListCatalogDatabases"] == {
+        "Sid": "ListCatalogDatabases",
+        "Effect": "Allow",
+        "Action": "glue:GetDatabases",
+        "Resource": f"arn:aws:glue:us-east-1:{ACCOUNT}:catalog",
+    }
+    assert statements["CuratedCatalogList"] == {
+        "Sid": "CuratedCatalogList",
+        "Effect": "Allow",
+        "Action": "glue:GetTables",
+        "Resource": [
+            f"arn:aws:glue:us-east-1:{ACCOUNT}:catalog",
+            f"arn:aws:glue:us-east-1:{ACCOUNT}:database/sec_live_curated",
+            f"arn:aws:glue:us-east-1:{ACCOUNT}:table/sec_live_curated/*",
+        ],
+    }
     curated_res = statements["CuratedCatalog"]["Resource"]
+    assert "glue:GetTables" not in statements["CuratedCatalog"]["Action"]
     assert not any(
         res.endswith(("/detections", "/alerts", "/detections_batch", "/alerts_batch"))
         for res in curated_res

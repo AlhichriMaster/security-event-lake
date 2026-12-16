@@ -14,6 +14,12 @@
       "Resource": "${workgroup_arn}"
     },
     {
+      "Sid": "ListCatalogDatabases",
+      "Effect": "Allow",
+      "Action": "glue:GetDatabases",
+      "Resource": "${glue_arn}:catalog"
+    },
+    {
       "Sid": "ReadLandingCatalog",
       "Effect": "Allow",
       "Action": [
@@ -73,11 +79,20 @@
       "Resource": "arn:aws:s3:::${platform_bucket}/warehouse/${staged_database}/*"
     },
     {
+      "Sid": "CuratedCatalogList",
+      "Effect": "Allow",
+      "Action": "glue:GetTables",
+      "Resource": [
+        "${glue_arn}:catalog",
+        "${glue_arn}:database/${curated_database}",
+        "${glue_arn}:table/${curated_database}/*"
+      ]
+    },
+    {
       "Sid": "CuratedCatalog",
       "Effect": "Allow",
       "Action": [
         "glue:GetDatabase",
-        "glue:GetTables",
         "glue:CreateTable",
         "glue:GetTable",
         "glue:UpdateTable",

@@ -38,6 +38,12 @@
       "Sid": "CiCatalog"
     },
     {
+      "Action": "glue:GetDatabases",
+      "Effect": "Allow",
+      "Resource": "arn:aws:glue:us-east-1:111111111111:catalog",
+      "Sid": "CiListDatabases"
+    },
+    {
       "Action": [
         "s3:GetObject",
         "s3:PutObject",
