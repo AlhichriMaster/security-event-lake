@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import boto3
@@ -162,10 +162,17 @@ def test_end_to_end_moto_lambda_to_duckdb_dim_principal(monkeypatch):
             "TARGET_ACCOUNTS_JSON", json.dumps([{"account_id": acct, "role_arn": None}])
         )
 
+        # Anchor snapshot timestamps relative to real UTC time so moto's wall-clock
+        # iam.create_user CreateDate stays strictly before S1 on any calendar day.
+        s1 = (datetime.now(UTC) + timedelta(days=1)).replace(
+            hour=0, minute=15, second=0, microsecond=0
+        )
+        s2 = s1 + timedelta(days=1)
+
         res1 = handler.lambda_handler(
             {},
             _Ctx("run-1"),
-            now_fn=lambda: datetime(2026, 12, 16, 0, 15, 0, tzinfo=UTC),
+            now_fn=lambda: s1,
         )
         gz1 = s3.get_object(Bucket=bucket, Key=res1["key"])["Body"].read()
 
@@ -173,7 +180,7 @@ def test_end_to_end_moto_lambda_to_duckdb_dim_principal(monkeypatch):
         res2 = handler.lambda_handler(
             {},
             _Ctx("run-2"),
-            now_fn=lambda: datetime(2026, 12, 17, 0, 15, 0, tzinfo=UTC),
+            now_fn=lambda: s2,
         )
         gz2 = s3.get_object(Bucket=bucket, Key=res2["key"])["Body"].read()
 
@@ -182,7 +189,9 @@ def test_end_to_end_moto_lambda_to_duckdb_dim_principal(monkeypatch):
             con,
             [(res1["ingest_date"], gz1), (res2["ingest_date"], gz2)],
         )
-        rows = dim_principal.build_on_duckdb(con, built_at="2026-12-17 01:00:00", run_id="e2e")
+        rows = dim_principal.build_on_duckdb(
+            con, built_at=(s2 + timedelta(minutes=45)).strftime("%Y-%m-%d %H:%M:%S"), run_id="e2e"
+        )
         assert dim_principal.check_invariants_on_duckdb(con) == []
 
         alice_key = f"arn:aws:iam::{acct}:user/alice"
@@ -193,13 +202,13 @@ def test_end_to_end_moto_lambda_to_duckdb_dim_principal(monkeypatch):
         assert len(alice_rows) == 3  # unknown pre-S1, S1, S2
         assert alice_rows[0]["principal_state_known"] is False
         assert alice_rows[0]["valid_from"] == datetime(1970, 1, 1, 0, 0, 0)
-        assert alice_rows[0]["valid_to"] == datetime(2026, 12, 16, 0, 15, 0)
+        assert alice_rows[0]["valid_to"] == s1.replace(tzinfo=None)
         assert alice_rows[1]["policies"] == []
-        assert alice_rows[1]["valid_to"] == datetime(2026, 12, 17, 0, 15, 0)
+        assert alice_rows[1]["valid_to"] == s2.replace(tzinfo=None)
         assert alice_rows[2]["policies"] == [pol]
         assert alice_rows[2]["is_current"] is True
-        assert alice_rows[2]["_source_start_date"] == "2026-12-16"
-        assert alice_rows[2]["_source_end_date"] == "2026-12-17"
+        assert alice_rows[2]["_source_start_date"] == s1.strftime("%Y-%m-%d")
+        assert alice_rows[2]["_source_end_date"] == s2.strftime("%Y-%m-%d")
 
 
 def test_scd2_lifecycle_collapse_deletion_recreation_and_multi_account():
