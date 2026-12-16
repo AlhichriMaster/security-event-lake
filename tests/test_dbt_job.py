@@ -349,3 +349,25 @@ def test_dbt_ci_workflow_scopes_oidc_to_job_and_repo_prs():
     assert "id-token: write" in wf
     assert "github.event.pull_request.head.repo.full_name == github.repository" in wf
     assert "role/sec-ci-rules-security" in wf
+
+
+def test_lambda_mp_lock_fallback_when_semlock_missing(monkeypatch):
+    import multiprocessing.context as mp_context
+    import threading
+
+    class BrokenCtx:
+        def Lock(self):  # noqa: N802
+            raise FileNotFoundError(2, "No such file or directory")
+
+    orig_lock = mp_context.BaseContext.Lock
+    orig_rlock = mp_context.BaseContext.RLock
+    try:
+        monkeypatch.setattr(dbt_handler.multiprocessing, "get_context", lambda *_args: BrokenCtx())
+        dbt_handler._ensure_lambda_mp_locks()
+        assert callable(mp_context.BaseContext.Lock)
+        assert callable(mp_context.BaseContext.RLock)
+        assert isinstance(mp_context.BaseContext().Lock(), type(threading.Lock()))
+        assert isinstance(mp_context.BaseContext().RLock(), type(threading.RLock()))
+    finally:
+        mp_context.BaseContext.Lock = orig_lock
+        mp_context.BaseContext.RLock = orig_rlock

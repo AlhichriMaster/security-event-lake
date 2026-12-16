@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import multiprocessing
+import multiprocessing.context as mp_context
 import os
 import re
 import shutil
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -141,7 +144,19 @@ def _summarize_run_results(target_path: Path) -> dict[str, Any]:
     }
 
 
+def _ensure_lambda_mp_locks() -> None:
+    """Fall back to thread locks when /dev/shm POSIX semaphores are unavailable (AWS Lambda)."""
+    try:
+        probe = multiprocessing.get_context("spawn").Lock()
+    except OSError:
+        mp_context.BaseContext.Lock = lambda self: threading.Lock()  # type: ignore[method-assign]
+        mp_context.BaseContext.RLock = lambda self: threading.RLock()  # type: ignore[method-assign]
+    else:
+        del probe
+
+
 def _default_dbt_invoke(args: list[str]) -> tuple[bool, Any]:
+    _ensure_lambda_mp_locks()
     from dbt.cli.main import dbtRunner  # noqa: PLC0415
 
     res = dbtRunner().invoke(args)
