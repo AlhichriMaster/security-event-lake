@@ -199,7 +199,9 @@ def inserted_sql(staged, name, cycle):
     )
 
 
-def run_log_sql(config, run_id, cycle, finished, window, status, counts, error, *, step="merge"):
+def run_log_sql(
+    config, run_id, cycle, finished, window, status, counts, error, *, step="merge", job="cycle"
+):
     db, name = config.run_log_table.split(".")
     columns = (
         "run_id, job, step, status, started_at, finished_at, window_start, window_end, "
@@ -207,7 +209,7 @@ def run_log_sql(config, run_id, cycle, finished, window, status, counts, error, 
     )
     values = [
         literal(run_id),
-        "'cycle'",
+        literal(job),
         literal(step),
         literal(status),
         timestamp(cycle),

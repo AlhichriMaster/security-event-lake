@@ -22,14 +22,18 @@
         "glue:GetTable",
         "glue:UpdateTable",
         "glue:DeleteTable",
+        "glue:GetTableVersions",
+        "glue:DeleteTableVersion",
         "glue:GetPartitions",
-        "glue:BatchGetPartition"
+        "glue:BatchGetPartition",
+        "glue:BatchDeletePartition"
       ],
       "Effect": "Allow",
       "Resource": [
         "arn:aws:glue:us-east-1:111111111111:catalog",
         "arn:aws:glue:us-east-1:111111111111:database/ci_*",
-        "arn:aws:glue:us-east-1:111111111111:table/ci_*/*"
+        "arn:aws:glue:us-east-1:111111111111:table/ci_*/*",
+        "arn:aws:glue:us-east-1:111111111111:userDefinedFunction/ci_*/*"
       ],
       "Sid": "CiCatalog"
     },

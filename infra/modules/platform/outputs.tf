@@ -37,3 +37,8 @@ output "ci_workgroup" {
   description = "Athena workgroup for the CI rule truth harness."
   value       = aws_athena_workgroup.this["ci"].name
 }
+
+output "dbt_workgroup" {
+  description = "Dedicated Athena workgroup for daily and local dbt runs."
+  value       = aws_athena_workgroup.this["dbt"].name
+}

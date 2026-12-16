@@ -298,6 +298,7 @@ def test_rules_role_policy_is_frozen_and_scoped_to_ci(tmp_path):
         f"{glue}:catalog",
         f"{glue}:database/ci_*",
         f"{glue}:table/ci_*/*",
+        f"{glue}:userDefinedFunction/ci_*/*",
     ]
     bucket = "arn:aws:s3:::sec-live-platform-example"
     assert statements["CiObjects"]["Resource"] == [

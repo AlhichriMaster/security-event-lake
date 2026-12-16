@@ -7,6 +7,7 @@ locals {
     writer = var.writer_scan_limit_bytes
     reader = var.reader_scan_limit_bytes
     ci     = var.ci_scan_limit_bytes
+    dbt    = var.dbt_scan_limit_bytes
   }
 }
 

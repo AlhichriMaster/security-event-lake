@@ -165,3 +165,23 @@ output "geoip_secret_arn" {
   description = "Secrets Manager secret ARN holding MaxMind GeoLite2 credentials, or null when disabled."
   value       = module.sec_lake.geoip_secret_arn
 }
+
+output "dbt_ecr_repository_url" {
+  description = "ECR repository URL for the daily dbt Lambda container image."
+  value       = module.sec_lake.dbt_ecr_repository_url
+}
+
+output "dbt_function_name" {
+  description = "Daily dbt container Lambda function name."
+  value       = module.sec_lake.dbt_function_name
+}
+
+output "dbt_start_function_name" {
+  description = "Daily dbt Step Functions starter Lambda function name."
+  value       = module.sec_lake.dbt_start_function_name
+}
+
+output "dbt_state_machine_arn" {
+  description = "Daily dbt Step Functions state machine ARN."
+  value       = module.sec_lake.dbt_state_machine_arn
+}

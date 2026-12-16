@@ -901,9 +901,11 @@ stalled weekly refresh never replaces `geo_ranges` with an empty table.
 verifies both `city` and `asn` partitions are non-empty before atomic Glue
 promotion, tracking `sec_lake:previous_location` on the promoted table metadata
 so the immediately prior snapshot stays intact for concurrent cycle queries and
-only the superseded two-generation-old prefix is deleted. Until scheduled dbt
-orchestration is added in a follow-up ticket, run `make geo-enrichment` manually
-after weekly refreshes. Each CIDR block is replicated across every `/16` bucket
+only the superseded two-generation-old prefix is deleted. Daily scheduled dbt
+orchestration (`sec-<env>-daily-dbt` running at 05:00 UTC via `sec-<env>-dbt`
+workgroup, mirrored by `orchestration/airflow/dags/daily_dbt.py`) rebuilds
+`dim_principal`, `geo_ranges`, and the enrichment views, recording completion in
+`ops.run_log` (`job = 'daily_dbt'`). Each CIDR block is replicated across every `/16` bucket
 (`ip_bucket_16` from `start_bucket_16` through `end_bucket_16`) it spans so rule
 queries can perform `/16` equality-pruned range joins:
 

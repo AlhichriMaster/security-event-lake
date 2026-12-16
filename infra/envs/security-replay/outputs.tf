@@ -131,3 +131,23 @@ output "geoip_secret_arn" {
   description = "Secrets Manager secret ARN holding MaxMind GeoLite2 credentials (null in replay where disabled)."
   value       = module.sec_lake.geoip_secret_arn
 }
+
+output "dbt_ecr_repository_url" {
+  description = "ECR repository URL for the replay dbt Lambda container image."
+  value       = module.sec_lake.dbt_ecr_repository_url
+}
+
+output "dbt_function_name" {
+  description = "Replay dbt container Lambda function name."
+  value       = module.sec_lake.dbt_function_name
+}
+
+output "dbt_start_function_name" {
+  description = "Replay dbt Step Functions starter Lambda function name."
+  value       = module.sec_lake.dbt_start_function_name
+}
+
+output "dbt_state_machine_arn" {
+  description = "Replay dbt Step Functions state machine ARN."
+  value       = module.sec_lake.dbt_state_machine_arn
+}

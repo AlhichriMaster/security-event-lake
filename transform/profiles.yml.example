@@ -3,28 +3,34 @@ security_event_lake:
   outputs:
     live:
       type: athena
-      s3_staging_dir: "s3://<platform-bucket>/athena-results/writer/"
+      s3_staging_dir: "s3://<platform-bucket>/athena-results/dbt/"
       s3_data_dir: "s3://<platform-bucket>/warehouse/"
+      s3_tmp_table_dir: "s3://<platform-bucket>/athena-results/dbt/tmp/"
+      s3_data_naming: schema_table_unique
       region_name: us-east-1
       schema: sec_live_curated
       database: awsdatacatalog
-      work_group: sec-live-writer
+      work_group: sec-live-dbt
       aws_profile_name: sec-security-admin
       threads: 2
     replay:
       type: athena
-      s3_staging_dir: "s3://<replay-platform-bucket>/athena-results/writer/"
+      s3_staging_dir: "s3://<replay-platform-bucket>/athena-results/dbt/"
       s3_data_dir: "s3://<replay-platform-bucket>/warehouse/"
+      s3_tmp_table_dir: "s3://<replay-platform-bucket>/athena-results/dbt/tmp/"
+      s3_data_naming: schema_table_unique
       region_name: us-east-1
       schema: sec_replay_curated
       database: awsdatacatalog
-      work_group: sec-replay-writer
+      work_group: sec-replay-dbt
       aws_profile_name: sec-security-admin
       threads: 2
     ci:
       type: athena
       s3_staging_dir: "s3://<platform-bucket>/athena-results/ci/"
       s3_data_dir: "s3://<platform-bucket>/warehouse/"
+      s3_tmp_table_dir: "s3://<platform-bucket>/athena-results/ci/tmp/"
+      s3_data_naming: schema_table_unique
       region_name: us-east-1
       schema: "{{ env_var('CI_DB') }}"
       database: awsdatacatalog
