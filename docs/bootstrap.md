@@ -292,7 +292,7 @@ make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=2 BASE_
 make cycle ENV=security-replay
 ```
 
-Note on current verification scope: `detections/rules/` currently holds only `logging_tampering.yaml`, so on `security-replay` today this flow verifies CloudTrail ingestion, zero-reject normaliser receipts, `sec_replay_staged.authentication` merges, and `sec_replay_curated.v_authentication` geo enrichment (`New York` -> `Ithaca` -> `Toronto`); once the authentication rules land under `detections/rules/`, the same two-stage workflow (using a recent UTC `BASE_TIME` inside `pipeline/detect.py`'s rolling `horizon_hours`, defaulting to `24` hours) exercises impossible-travel firing, retraction, and brute-force alerts.
+Note on current verification scope: the impossible-travel and brute-force rules have not yet landed under `detections/rules/`, so on `security-replay` today this flow verifies CloudTrail ingestion, zero-reject normaliser receipts, `sec_replay_staged.authentication` merges, and `sec_replay_curated.v_authentication` geo enrichment (`New York` -> `Ithaca` -> `Toronto`); once the authentication rules land under `detections/rules/`, the same two-stage workflow (using a recent UTC `BASE_TIME` inside `pipeline/detect.py`'s rolling `horizon_hours`, defaulting to `24` hours) exercises impossible-travel firing, retraction, and brute-force alerts.
 
 Note: `SEED_GEO=1` writes a synthetic GeoLite2 snapshot under today's `ingest_date` partition, which becomes the active `geo_ranges` source on replay until restored. To restore `sec_replay_curated.geo_ranges` back to an archived GeoLite2 snapshot (even when both sit on the same `ingest_date`), pass both `INGEST_DATE=` and `REFRESH_RUN_ID=`:
 

@@ -212,11 +212,16 @@ def test_every_fixture_case_passes_through_the_athena_path():
     failures, out = run(athena, s3)
     assert failures == 0, out
     lines = out.splitlines()
-    for case in fixtures.CASES:
-        assert any(line.startswith(f"logging_tampering/{case}: ") for line in lines), case
+    for rule_id in ("logging_tampering", "root_account_use"):
+        for case in fixtures.CASES:
+            assert any(line.startswith(f"{rule_id}/{case}: ") for line in lines), (
+                f"{rule_id}/{case}"
+            )
     assert "logging_tampering/retraction: n/a" in lines
     assert "logging_tampering/fires: ok (2, 3, 7)" in lines
-    assert lines[-1] == "1 rule(s), 0 failure(s)"
+    assert "root_account_use/retraction: n/a" in lines
+    assert "root_account_use/fires: ok (2, 6)" in lines
+    assert lines[-1] == "2 rule(s), 0 failure(s)"
     # Everything is removed, and only files under the run's own prefix.
     assert athena.schemas().isdisjoint({DATABASE})
     assert s3.deleted == [f"warehouse/{DATABASE}/api_activity/data/x.parquet"]
@@ -247,10 +252,14 @@ def test_cases_do_not_see_each_others_rows():
     failures, _ = run(athena)
     assert failures == 0
     deletes = [sql for sql in athena.statements if sql.startswith("DELETE FROM")]
-    # One reset per case that staged rows (all but retraction).
-    assert len(deletes) == len(fixtures.CASES) - 1
-    reset = f'DELETE FROM "{DATABASE}"."api_activity"'  # noqa: S608 -- fixed test name
-    assert all(sql == reset for sql in deletes)
+    # One reset per touched table for every applicable case across all loaded rules:
+    # logging_tampering touches api_activity across 7 cases (7); root_account_use touches
+    # api_activity across 7 cases and authentication across 5 cases (12).
+    assert len(deletes) == 19
+    assert set(deletes) == {
+        f'DELETE FROM "{DATABASE}"."api_activity"',  # noqa: S608 -- fixed test name
+        f'DELETE FROM "{DATABASE}"."authentication"',  # noqa: S608 -- fixed test name
+    }
 
 
 def test_a_wrong_expectation_fails_with_counts_only(monkeypatch):
@@ -273,7 +282,8 @@ def test_a_wrong_expectation_fails_with_counts_only(monkeypatch):
         return case
 
     monkeypatch.setattr(fixtures, "load_case", wrong)
-    failures, out = run(FakeAthena())
+    logging_only = {"logging_tampering": fixtures.load_rules()["logging_tampering"]}
+    failures, out = run(FakeAthena(), rules=logging_only)
     assert failures == 2
     assert "logging_tampering/threshold_exact: FAILED cycle 1: produced 1, expected 0" in out
     assert "logging_tampering/quiet: FAILED cycle 1: produced 0, expected 1" in out
@@ -291,7 +301,8 @@ def test_same_counts_but_different_contents_fail(monkeypatch):
         return case
 
     monkeypatch.setattr(fixtures, "load_case", wrong)
-    failures, out = run(FakeAthena())
+    logging_only = {"logging_tampering": fixtures.load_rules()["logging_tampering"]}
+    failures, out = run(FakeAthena(), rules=logging_only)
     assert failures == 1
     assert "threshold_exact: FAILED cycle 1: produced 1, expected 1 (contents differ)" in out
 
@@ -299,7 +310,8 @@ def test_same_counts_but_different_contents_fail(monkeypatch):
 def test_a_failed_rule_query_still_cleans_up():
     athena = FakeAthena(fail=lambda sql: sql.startswith("-- Logging tampering"))
     s3 = FakeS3([f"warehouse/{DATABASE}/api_activity/metadata/m.json"])
-    failures, out = run(athena, s3)
+    logging_only = {"logging_tampering": fixtures.load_rules()["logging_tampering"]}
+    failures, out = run(athena, s3, rules=logging_only)
     assert failures == 7  # every applicable case
     assert "FAILED (rule logging_tampering: failed (category 2, type 1006))" in out
     assert athena.statements[-1] == f"DROP DATABASE IF EXISTS `{DATABASE}`"
@@ -325,7 +337,7 @@ def test_a_cleanup_failure_is_a_failure():
     assert failures == len(fixtures.STAGED) + 1
     assert "cleanup: drop api_activity failed (AthenaError)" in out
     assert "cleanup: drop database failed" in out
-    assert out.splitlines()[-1] == "1 rule(s), 4 failure(s)"
+    assert out.splitlines()[-1] == "2 rule(s), 4 failure(s)"
 
 
 def test_a_hung_query_is_stopped():
@@ -503,7 +515,8 @@ def test_dedup_must_map_the_rules_fields(monkeypatch):
         return case
 
     monkeypatch.setattr(fixtures, "load_case", as_list)
-    failures, out = run(FakeAthena())
+    logging_only = {"logging_tampering": fixtures.load_rules()["logging_tampering"]}
+    failures, out = run(FakeAthena(), rules=logging_only)
     assert "threshold_exact: FAILED (FixtureError)" in out
     assert failures == 5  # every case with an expected occurrence
 

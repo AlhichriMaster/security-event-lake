@@ -64,7 +64,7 @@ CASES = [
 
 
 def test_there_are_real_rules():
-    assert "logging_tampering" in RULES
+    assert {"logging_tampering", "root_account_use"} <= set(RULES)
 
 
 @pytest.mark.parametrize("rule_id", sorted(RULES))
@@ -130,6 +130,26 @@ def test_a_wrong_expectation_fails():
     case["expect"][0][0]["severity"] = "critical"
     ((_, produced, expected),) = fixtures.run_case(rule, case, duckdb_engine)
     assert produced != expected
+
+
+def test_root_account_use_empty_allow_list_and_horizon_contract():
+    # Empty allow_list.operations must render CAST(ARRAY[] AS array(varchar)) cleanly.
+    rule = copy.deepcopy(RULES["root_account_use"])
+    rule["allow_list"] = {"operations": []}
+    case = fixtures.load_case(fixtures.case_paths("root_account_use")["late_arrival"])
+    results = fixtures.run_case(rule, case, duckdb_engine)
+    assert len(results[0][1]) == 1
+    assert len(results[1][1]) == 2
+
+    # Removing the horizon filter must fail Reconcile's anchor bound check, as in detect.py.
+    unbounded = RULES["root_account_use"] | {
+        "sql_text": RULES["root_account_use"]["sql_text"].replace(
+            "AND event_time BETWEEN $anchor_start AND $anchor_end", ""
+        )
+    }
+    boundary = fixtures.load_case(fixtures.case_paths("root_account_use")["window_boundary"])
+    with pytest.raises(detect.DetectionError, match="outside the horizon"):
+        fixtures.run_case(unbounded, boundary, duckdb_engine)
 
 
 def test_the_contract_check_applies_to_duckdb_results():

@@ -1,0 +1,18 @@
+# Root account use (docs/plan.md 7.4): any CloudTrail API call or ConsoleLogin
+# by an AWS account root principal (principal_key starting with "root:"),
+# excluding allow-listed "<eventSource>:<eventName>" operations.
+id: root_account_use
+version: 1
+severity: high
+attack: [T1078.004]
+sql: sql/root_account_use.sql
+lookback: 0m
+lookahead: 0m
+suppression: 1h
+dedup_fields: [account_id, principal_key]
+requires_baseline: false
+allow_list:
+  # "<eventSource>:<eventName>" pairs; qualifying by source avoids matching
+  # the same eventName under an unrelated service.
+  operations:
+    - "sts.amazonaws.com:GetCallerIdentity"
