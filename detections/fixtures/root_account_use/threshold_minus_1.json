@@ -1,0 +1,89 @@
+{
+  "description": "Synthetic root_account_use_quiet (threshold_minus_1): non-root controls and allow-listed root sts:GetCallerIdentity leave zero qualifying root events.",
+  "cycles": [
+    {
+      "slot": "2026-12-10T22:35:00Z",
+      "staged_at": "2026-12-10T22:32:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEEXAMPLE001",
+            "arn": "arn:aws:iam::111111111111:user/example-operator",
+            "accountId": "111111111111",
+            "userName": "example-operator"
+          },
+          "eventTime": "2026-12-10T22:30:00Z",
+          "eventSource": "iam.amazonaws.com",
+          "eventName": "DeleteAccountPasswordPolicy",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000120",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEEXAMPLE001",
+            "arn": "arn:aws:iam::111111111111:user/example-operator",
+            "accountId": "111111111111",
+            "userName": "example-operator"
+          },
+          "eventTime": "2026-12-10T22:30:05Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "Yes"
+          },
+          "eventID": "00000000-0000-4000-8000-000000000121",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "Root",
+            "principalId": "111111111111",
+            "arn": "arn:aws:iam::111111111111:root",
+            "accountId": "111111111111"
+          },
+          "eventTime": "2026-12-10T22:30:10Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000122",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    []
+  ]
+}

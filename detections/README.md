@@ -48,6 +48,7 @@ horizon fails the cycle. A row's `anchor_time` must be determined by its
 | Rule | Severity | Fires on |
 | --- | --- | --- |
 | [`logging_tampering`](rules/logging_tampering.yaml) | `critical` for a successful `StopLogging`, `DeleteTrail` or GuardDuty `DeleteDetector`; `high` for a successful `UpdateTrail` or `PutEventSelectors` and for any denied or failed attempt | One occurrence per matching CloudTrail event (`occurrence_key` = `event_uid`); alerts group by account and principal for 1 hour |
+| [`root_account_use`](rules/root_account_use.yaml) | `high` | One occurrence per CloudTrail event in `api_activity` or `authentication` (including successful and failed `ConsoleLogin`) whose `principal_key` starts with `root:`, excluding allow-listed `allow_list.operations` (`sts.amazonaws.com:GetCallerIdentity`); alerts group by account and principal for 1 hour |
 
 `logging_tampering` matches `event_source:event_name` pairs from `params.events`,
 so a `StopLogging` under another service does not match. Left out for now:

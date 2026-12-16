@@ -1,0 +1,4 @@
+{
+  "description": "Not applicable (docs/fixture-inventory.md): one event is the whole condition with fixed root identity and fixed allow-list, so later appended events never retract an occurrence.",
+  "not_applicable": true
+}

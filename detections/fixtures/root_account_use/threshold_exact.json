@@ -1,0 +1,47 @@
+{
+  "description": "Synthetic root_account_use_threshold_exact: one non-allow-listed root API call produces exactly one occurrence.",
+  "cycles": [
+    {
+      "slot": "2026-12-10T22:35:00Z",
+      "staged_at": "2026-12-10T22:32:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "Root",
+            "principalId": "111111111111",
+            "arn": "arn:aws:iam::111111111111:root",
+            "accountId": "111111111111"
+          },
+          "eventTime": "2026-12-10T22:30:00Z",
+          "eventSource": "iam.amazonaws.com",
+          "eventName": "DeleteAccountPasswordPolicy",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000130",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000130",
+        "anchor_time": "2026-12-10T22:30:00.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "root:111111111111"
+        }
+      }
+    ]
+  ]
+}

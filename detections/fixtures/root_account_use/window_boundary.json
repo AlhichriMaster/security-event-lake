@@ -1,0 +1,188 @@
+{
+  "description": "Synthetic root_account_use_window_boundary: events at exact anchor_start (api_activity) and anchor_end (authentication) are emitted; events one second outside either bound in either table are not.",
+  "cycles": [
+    {
+      "slot": "2026-12-11T00:00:00Z",
+      "staged_at": "2026-12-10T23:59:30Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "Root",
+            "principalId": "111111111111",
+            "arn": "arn:aws:iam::111111111111:root",
+            "accountId": "111111111111"
+          },
+          "eventTime": "2026-12-09T23:59:59Z",
+          "eventSource": "iam.amazonaws.com",
+          "eventName": "DeleteAccountPasswordPolicy",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000150",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "Root",
+            "principalId": "111111111111",
+            "arn": "arn:aws:iam::111111111111:root",
+            "accountId": "111111111111"
+          },
+          "eventTime": "2026-12-09T23:59:59Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "Yes"
+          },
+          "eventID": "00000000-0000-4000-8000-000000000151",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "Root",
+            "principalId": "111111111111",
+            "arn": "arn:aws:iam::111111111111:root",
+            "accountId": "111111111111"
+          },
+          "eventTime": "2026-12-10T00:00:00Z",
+          "eventSource": "iam.amazonaws.com",
+          "eventName": "DeleteAccountPasswordPolicy",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000152",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "Root",
+            "principalId": "111111111111",
+            "arn": "arn:aws:iam::111111111111:root",
+            "accountId": "111111111111"
+          },
+          "eventTime": "2026-12-11T00:00:00Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "Yes"
+          },
+          "eventID": "00000000-0000-4000-8000-000000000153",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "Root",
+            "principalId": "111111111111",
+            "arn": "arn:aws:iam::111111111111:root",
+            "accountId": "111111111111"
+          },
+          "eventTime": "2026-12-11T00:00:01Z",
+          "eventSource": "iam.amazonaws.com",
+          "eventName": "DeleteAccountPasswordPolicy",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "00000000-0000-4000-8000-000000000154",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "Root",
+            "principalId": "111111111111",
+            "arn": "arn:aws:iam::111111111111:root",
+            "accountId": "111111111111"
+          },
+          "eventTime": "2026-12-11T00:00:01Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "Yes"
+          },
+          "eventID": "00000000-0000-4000-8000-000000000155",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000152",
+        "anchor_time": "2026-12-10T00:00:00.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "root:111111111111"
+        }
+      },
+      {
+        "occurrence_key": "00000000-0000-4000-8000-000000000153",
+        "anchor_time": "2026-12-11T00:00:00.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "root:111111111111"
+        }
+      }
+    ]
+  ]
+}
