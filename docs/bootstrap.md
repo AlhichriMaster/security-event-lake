@@ -252,7 +252,7 @@ make geoip-refresh ENV=security-live PROFILE=sec-security-admin
 make geo-enrichment ENV=security-live PROFILE=sec-security-admin
 ```
 
-Until the scheduled dbt build job (`docs/plan.md` 6.5) lands in a follow-up ticket, the Wednesday 04:00 UTC EventBridge schedule refreshes only the raw `geoip/*` landing tables; re-run `make geo-enrichment ENV=security-live PROFILE=sec-security-admin` after weekly refreshes to publish new `geo_version` releases to `curated.geo_ranges`.
+Until the scheduled dbt build job (`docs/plan.md` 6.5) lands in a follow-up ticket, the Wednesday 04:00 UTC EventBridge schedule refreshes only the raw `geoip/*` landing tables; re-run `make geo-enrichment ENV=security-live PROFILE=sec-security-admin` after weekly refreshes to publish new `geo_version` releases to `curated.geo_ranges`. Because `impossible_travel` queries `curated.v_authentication` (`SELECT e.*`) during every `Detect` cycle, run `make geo-enrichment` on any fresh environment right after Terraform creates the Glue catalogs—and re-run it whenever a Terraform deploy changes `staged.authentication` columns so Athena does not treat the view as stale.
 
 To seed `security-replay` deterministically with a pinned GeoLite2 release, copy an archived `geoip/{city_blocks_ipv4,city_locations_en,asn_blocks_ipv4}/ingest_date=YYYY-MM-DD/` prefix into the replay raw bucket before running `make geo-enrichment ENV=security-replay PROFILE=sec-security-admin`.
 

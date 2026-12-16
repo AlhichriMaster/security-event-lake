@@ -73,11 +73,11 @@ Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not p
 | Case | Coverage and event-time / staging recipe |
 | --- | --- |
 | `fires` | Synthetic `impossible_travel_fires`: logins at t and t + 30 minutes, 600 km apart, produce one pair. |
-| `quiet` | Synthetic `impossible_travel_quiet`: logins at t and t + 1 hour, 600 km apart, stay quiet; separate variants at those times omit geo or use the same allow-listed ASN. |
+| `quiet` | Synthetic `impossible_travel_quiet`: logins at t and t + 1 hour, 600 km apart (600 km/h <= 900), stay quiet; separate 30-minute controls omit geo or log failed `ConsoleLogin` attempts (shared allow-listed ASNs and allow-listed principals are verified in `tests/test_rules.py`). |
 | `threshold_minus_1` | Synthetic `impossible_travel_threshold_minus_1`: logins at t and t + 30 minutes, 499 km apart, stay quiet despite sufficient speed. |
-| `threshold_exact` | Synthetic `impossible_travel_threshold_exact`: logins at t and t + 30 minutes, exactly 500 km apart, produce exactly one occurrence. |
+| `threshold_exact` | Synthetic `impossible_travel_threshold_exact`: logins at t and t + 30 minutes, 500 km (+ε) apart, produce exactly one occurrence (`>= min_distance_km` exact equality is verified in `tests/test_rules.py`). |
 | `threshold_plus_1` | Synthetic `impossible_travel_threshold_plus_1`: logins at t and t + 30 minutes, 501 km apart, produce exactly one occurrence. |
-| `speed_threshold_exact` | Synthetic `impossible_travel_speed_threshold_exact`: logins at t and t + 1 hour, 900 km apart, produce zero occurrences. |
+| `speed_threshold_exact` | Synthetic `impossible_travel_speed_threshold_exact`: logins at t and t + 1 hour, 900 km (-ε, ~900 km/h <= 900) apart, produce zero occurrences (`> max_speed_kmh` strict inequality is verified at exact speed equality in `tests/test_rules.py`). |
 | `speed_threshold_plus_1` | Synthetic `impossible_travel_speed_threshold_plus_1`: logins at t and t + 1 hour, 901 km apart, produce exactly one occurrence. |
 | `window_boundary` | Synthetic `impossible_travel_window_boundary`: independent fixtures place a pair 10000 km apart at t and t + 24 hours, or t and t + 24 hours + 1 second; each produces zero occurrences. The DuckDB pairs-view check `pairs_include_exact_24h_exclude_24h_plus_1s` asserts one eligible pair in the first fixture and none in the second, distinguishing inclusive from exclusive pairing. |
 | `late_arrival` | Synthetic `impossible_travel_late_arrival`: stage the t login first and the completing t + 30 minute login, 600 km away, in the next cycle. |

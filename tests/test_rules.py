@@ -704,6 +704,53 @@ def test_impossible_travel_retraction_allow_lists_geo_and_edge_cases():
     assert state.items[alert_key]["event_count"] == 0
     assert len(published) == 1
 
+    # 6. Exact equality checks: >= min_distance_km (fires) and > max_speed_kmh (strict, quiet).
+    st_eq = fixtures.Staged()
+    st_eq.stage_geo(fires["geo"])
+    st_eq.stage(base_records, fires["cycles"][0]["staged_at"])
+    con_eq = _setup_duckdb(st_eq)
+    rendered_eq = detect.render(rule, fires["cycles"][0]["slot"], fixtures.CONFIG)
+    prefix_eq, sep_eq, _ = rendered_eq.partition("\nSELECT\n")
+    assert sep_eq
+    q_scored = (
+        prefix_eq + "\nSELECT distance_km, (distance_km * 3600000.0) / gap_ms FROM scored_pairs"
+    )
+    exact_dist, exact_speed = con_eq.execute(
+        sqlglot.transpile(q_scored, read="trino", write="duckdb")[0]
+    ).fetchone()
+    assert (
+        len(
+            fixtures.run_case(
+                rule
+                | {
+                    "params": {
+                        "min_distance_km": exact_dist,
+                        "max_speed_kmh": 900,
+                        "max_gap_hours": 24,
+                    }
+                },
+                fires,
+                duckdb_engine,
+            )[0][1]
+        )
+        == 1
+    )
+    assert (
+        fixtures.run_case(
+            rule
+            | {
+                "params": {
+                    "min_distance_km": 500,
+                    "max_speed_kmh": exact_speed,
+                    "max_gap_hours": 24,
+                }
+            },
+            fires,
+            duckdb_engine,
+        )[0][1]
+        == []
+    )
+
 
 def test_the_contract_check_applies_to_duckdb_results():
     """A row outside the horizon fails exactly as it fails Reconcile."""
