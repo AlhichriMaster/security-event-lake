@@ -66,18 +66,18 @@ scenario totals are authored scenario specifications.
 
 Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not prove distance, speed or ASN exclusions; all cases therefore use synthetic geography. [Plan 7.4](plan.md#74-rules) requires consecutive logins within 24 hours, distance ≥ 500 km and speed > 900 km/h; the analyser checks the same 24-hour pairing limit but cannot verify distance or speed. Unless stated otherwise, pairs use the same principal, successful logins and non-allow-listed ASNs. At a full-day gap, feasible terrestrial distances cannot exceed the speed cutoff, so the boundary is observable only through the pairs view in the DuckDB layer.
 
-**Week-3 rule requirement:** the impossible-travel rule SQL must expose a named consecutive-pairs view or CTE that fixtures can query, after applying the 24-hour pairing limit and before applying the distance and speed predicates. This interface is not yet defined; `pairs_include_exact_24h_exclude_24h_plus_1s` tests that view or CTE.
+**Week-3 rule contract:** `detections/sql/impossible_travel.sql` exposes the `consecutive_pairs` CTE after applying the 24-hour (`max_gap_hours`) pairing limit and before applying the geo-presence, ASN allow-list, distance, and speed predicates; `test_pairs_include_exact_24h_exclude_24h_plus_1s` in `tests/test_rules.py` queries that CTE against `impossible_travel_window_boundary`, asserting one eligible pair for `user-24h-exact` and none for `user-24h-plus-1s`.
 
 **Cases**
 
 | Case | Coverage and event-time / staging recipe |
 | --- | --- |
 | `fires` | Synthetic `impossible_travel_fires`: logins at t and t + 30 minutes, 600 km apart, produce one pair. |
-| `quiet` | Synthetic `impossible_travel_quiet`: logins at t and t + 1 hour, 600 km apart, stay quiet; separate variants at those times omit geo or use the same allow-listed ASN. |
+| `quiet` | Synthetic `impossible_travel_quiet`: logins at t and t + 1 hour, 600 km apart (600 km/h <= 900), stay quiet; separate 30-minute controls omit geo or log failed `ConsoleLogin` attempts (shared allow-listed ASNs and allow-listed principals are verified in `tests/test_rules.py`). |
 | `threshold_minus_1` | Synthetic `impossible_travel_threshold_minus_1`: logins at t and t + 30 minutes, 499 km apart, stay quiet despite sufficient speed. |
-| `threshold_exact` | Synthetic `impossible_travel_threshold_exact`: logins at t and t + 30 minutes, exactly 500 km apart, produce exactly one occurrence. |
+| `threshold_exact` | Synthetic `impossible_travel_threshold_exact`: logins at t and t + 30 minutes, 500 km (+ε) apart, produce exactly one occurrence (`>= min_distance_km` exact equality is verified in `tests/test_rules.py`). |
 | `threshold_plus_1` | Synthetic `impossible_travel_threshold_plus_1`: logins at t and t + 30 minutes, 501 km apart, produce exactly one occurrence. |
-| `speed_threshold_exact` | Synthetic `impossible_travel_speed_threshold_exact`: logins at t and t + 1 hour, 900 km apart, produce zero occurrences. |
+| `speed_threshold_exact` | Synthetic `impossible_travel_speed_threshold_exact`: logins at t and t + 1 hour, 900 km (-ε, ~900 km/h <= 900) apart, produce zero occurrences (`> max_speed_kmh` strict inequality is verified at exact speed equality in `tests/test_rules.py`). |
 | `speed_threshold_plus_1` | Synthetic `impossible_travel_speed_threshold_plus_1`: logins at t and t + 1 hour, 901 km apart, produce exactly one occurrence. |
 | `window_boundary` | Synthetic `impossible_travel_window_boundary`: independent fixtures place a pair 10000 km apart at t and t + 24 hours, or t and t + 24 hours + 1 second; each produces zero occurrences. The DuckDB pairs-view check `pairs_include_exact_24h_exclude_24h_plus_1s` asserts one eligible pair in the first fixture and none in the second, distinguishing inclusive from exclusive pairing. |
 | `late_arrival` | Synthetic `impossible_travel_late_arrival`: stage the t login first and the completing t + 30 minute login, 600 km away, in the next cycle. |

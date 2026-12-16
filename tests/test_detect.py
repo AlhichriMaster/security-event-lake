@@ -229,7 +229,7 @@ def test_loader_rejects_duplicate_ids_and_reserved_dedup_fields(tmp_path):
 def test_repo_rules_load_as_detect_loads_rules_json(tmp_path):
     # Real rules ship from #21 onward; Detect loads whatever detect.tf packages.
     rules = load_directory(ROOT / "detections")
-    expected = ["brute_force_burst", "logging_tampering", "root_account_use"]
+    expected = ["brute_force_burst", "impossible_travel", "logging_tampering", "root_account_use"]
     assert [rule["id"] for rule in rules] == expected
     path = tmp_path / "rules.json"
     path.write_text(json.dumps(rules))
@@ -265,6 +265,13 @@ def test_horizon_context_and_day_bounds():
     )
     longer = detect.render(RULE, SLOT, detect.Config("w", "db", "t", horizon_hours=48))
     assert ts("2026-12-11 14:05:00.000000") in longer
+    curated_sql = detect.render(
+        RULE | {"sql_text": "SELECT * FROM $v_authentication JOIN $v_api_activity ON true"},
+        SLOT,
+        detect.Config("w", "db", "t", curated_db="curated_db"),
+    )
+    assert '"curated_db"."v_authentication"' in curated_sql
+    assert '"curated_db"."v_api_activity"' in curated_sql
 
 
 @pytest.mark.parametrize(
@@ -1026,6 +1033,7 @@ def test_evaluation_digest_covers_rules_horizon_and_database():
         detect.evaluation_digest({RULE["id"]: RULE | {"params": {"extra": 1}}}, CONFIG),
         detect.evaluation_digest(rules, replace(CONFIG, horizon_hours=25)),
         detect.evaluation_digest(rules, replace(CONFIG, staged_db="other")),
+        detect.evaluation_digest(rules, replace(CONFIG, curated_db="other_curated")),
     ]:
         assert changed != base
 

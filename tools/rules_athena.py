@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 
 from pipeline import detect
 from pipeline.merge_sql import literal, table, timestamp
+from tools import geo_enrichment
 from tools import rule_fixtures as fixtures
 
 DEFAULT_WORKGROUP = "sec-live-ci"
@@ -118,12 +119,37 @@ def create_table_sql(database, name, bucket):
     )
 
 
+def create_geo_ranges_sql(database, bucket):
+    columns = ", ".join(
+        f"`{column['name']}` {DDL_TYPES[column['type']]}" for column in fixtures.GEO_RANGES_COLUMNS
+    )
+    return (
+        f"CREATE TABLE `{database}`.`geo_ranges` ({columns}) "
+        "PARTITIONED BY (range_kind) "
+        f"LOCATION 's3://{bucket}/warehouse/{database}/geo_ranges/' "
+        "TBLPROPERTIES ('table_type'='ICEBERG')"
+    )
+
+
+def create_view_sql(database, view_name):
+    body = geo_enrichment.render_view_sql(view_name, staged_db=database, curated_db=database)
+    return f"CREATE OR REPLACE VIEW {table(database, view_name)} AS\n{body}"
+
+
 def insert_sql(database, name, rows):
     columns = fixtures.STAGED[name]
     values = ",\n".join(
         "(" + ", ".join(value_sql(row[c["name"]], c["type"]) for c in columns) + ")" for row in rows
     )
     return f"INSERT INTO {table(database, name)} VALUES\n{values}"
+
+
+def insert_geo_ranges_sql(database, rows):
+    columns = fixtures.GEO_RANGES_COLUMNS
+    values = ",\n".join(
+        "(" + ", ".join(value_sql(row[c["name"]], c["type"]) for c in columns) + ")" for row in rows
+    )
+    return f"INSERT INTO {table(database, 'geo_ranges')} VALUES\n{values}"
 
 
 class Runner:
@@ -229,9 +255,20 @@ def athena_engine(runner, config):
     `touched` names every table an INSERT was submitted to, recorded before
     submission: an INSERT can commit even when its status poll fails."""
     inserted = {name: set() for name in fixtures.STAGED}
+    geo_inserted = False
     touched = set()
 
     def engine(rule, slot, staged):
+        nonlocal geo_inserted
+        if staged.geo_ranges and not geo_inserted:
+            for start in range(0, len(staged.geo_ranges), INSERT_BATCH):
+                batch = staged.geo_ranges[start : start + INSERT_BATCH]
+                touched.add("geo_ranges")
+                runner.query(
+                    insert_geo_ranges_sql(config.curated_db or config.staged_db, batch),
+                    "insert geo_ranges",
+                )
+            geo_inserted = True
         for name, rows in staged.tables.items():
             new = [(key, row) for key, row in rows.items() if key not in inserted[name]]
             for start in range(0, len(new), INSERT_BATCH):
@@ -295,8 +332,11 @@ def run(athena, s3, workgroup, database, rules, out=sys.stdout):
     ]["OutputLocation"]
     bucket = bucket_of(output)
     runner = Runner(athena, workgroup)
-    config = dataclasses.replace(fixtures.CONFIG, workgroup=workgroup, staged_db=database)
+    config = dataclasses.replace(
+        fixtures.CONFIG, workgroup=workgroup, staged_db=database, curated_db=database
+    )
     created = []
+    created_views = []
     failures = 0
     try:
         # Recorded before submission: a statement may succeed even if its
@@ -306,14 +346,19 @@ def run(athena, s3, workgroup, database, rules, out=sys.stdout):
         for name in fixtures.STAGED:
             created.append(name)
             runner.query(create_table_sql(database, name, bucket), f"create {name}")
+        created.append("geo_ranges")
+        runner.query(create_geo_ranges_sql(database, bucket), "create geo_ranges")
+        for view_name in detect.CURATED_VIEWS:
+            created_views.append(view_name)
+            runner.query(create_view_sql(database, view_name), f"create {view_name}")
         failures = run_cases(runner, config, rules, out)
     finally:
-        failures += cleanup(runner, s3, bucket, database, created, out)
+        failures += cleanup(runner, s3, bucket, database, created, out, views=created_views)
     print(f"{len(rules)} rule(s), {failures} failure(s)", file=out)
     return failures
 
 
-def cleanup(runner, s3, bucket, database, created, out):
+def cleanup(runner, s3, bucket, database, created, out, *, views=()):
     """Drop what was created, then delete any file left under the database's
     prefix (DROP TABLE removes Iceberg data, this is the backstop).
 
@@ -331,6 +376,14 @@ def cleanup(runner, s3, bucket, database, created, out):
     if not runner.settle_all():
         return incomplete()
     failed = 0
+    for view_name in reversed(list(views)):
+        try:
+            runner.query(f"DROP VIEW IF EXISTS {table(database, view_name)}", f"drop {view_name}")
+        except UnsettledQuery:
+            return incomplete()
+        except Exception as exc:  # noqa: BLE001 -- keep cleaning; reported below
+            failed += 1
+            print(f"cleanup: drop {view_name} failed ({type(exc).__name__})", file=out)
     for name in [name for name in reversed(created) if name is not None]:
         try:
             runner.query(f"DROP TABLE IF EXISTS `{database}`.`{name}`", f"drop {name}")
@@ -381,7 +434,15 @@ def cleanup_only(athena, s3, workgroup, database, out=sys.stdout):
         "ResultConfiguration"
     ]["OutputLocation"]
     runner = Runner(athena, workgroup)
-    failures = cleanup(runner, s3, bucket_of(output), database, [None, *fixtures.STAGED], out)
+    failures = cleanup(
+        runner,
+        s3,
+        bucket_of(output),
+        database,
+        [None, *fixtures.STAGED, "geo_ranges"],
+        out,
+        views=detect.CURATED_VIEWS,
+    )
     print(f"cleanup of {database}: {failures} failure(s)", file=out)
     return failures
 

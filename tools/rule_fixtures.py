@@ -15,6 +15,7 @@ from pathlib import Path
 
 import yaml
 
+from ingestion.geoip_refresh.handler import _parse_ipv4_cidr
 from ingestion.normaliser import handler
 from pipeline import detect
 
@@ -37,6 +38,34 @@ CASES = (
     "retraction",
 )
 CASE_KEYS = {"description", "cycles", "expect"}
+OPTIONAL_CASE_KEYS = {"geo"}
+GEO_ENTRY_KEYS = {
+    "network",
+    "geo_country",
+    "geo_city",
+    "geo_lat",
+    "geo_lon",
+    "asn",
+    "asn_org",
+    "geo_version",
+}
+GEO_RANGES_COLUMNS = (
+    {"name": "range_kind", "type": "string"},
+    {"name": "ip_bucket_16", "type": "int"},
+    {"name": "ip_start_int", "type": "bigint"},
+    {"name": "ip_end_int", "type": "bigint"},
+    {"name": "network", "type": "string"},
+    {"name": "geo_country", "type": "string"},
+    {"name": "geo_city", "type": "string"},
+    {"name": "geo_lat", "type": "double"},
+    {"name": "geo_lon", "type": "double"},
+    {"name": "asn", "type": "bigint"},
+    {"name": "asn_org", "type": "string"},
+    {"name": "geo_version", "type": "string"},
+    {"name": "_source_ingest_date", "type": "string"},
+    {"name": "_run_id", "type": "string"},
+    {"name": "_built_at", "type": "timestamp"},
+)
 NOT_APPLICABLE_KEYS = {"description", "not_applicable"}
 CYCLE_KEYS = {"slot", "staged_at", "records", "records_from", "event_names"}
 EXPECT_KEYS = {"occurrence_key", "anchor_time", "severity", "event_count", "dedup"}
@@ -61,8 +90,19 @@ def load_case(path):
         if set(case) != NOT_APPLICABLE_KEYS or case["not_applicable"] is not True:
             raise FixtureError(f"{path}: a not-applicable case has only {NOT_APPLICABLE_KEYS}")
         return case
-    if set(case) != CASE_KEYS:
-        raise FixtureError(f"{path}: keys must be exactly {sorted(CASE_KEYS)}")
+    if not (CASE_KEYS <= set(case) <= (CASE_KEYS | OPTIONAL_CASE_KEYS)):
+        raise FixtureError(
+            f"{path}: keys must be {sorted(CASE_KEYS)} (+ optional {sorted(OPTIONAL_CASE_KEYS)})"
+        )
+    if "geo" in case:
+        if not isinstance(case["geo"], list):
+            raise FixtureError(f"{path}: geo must be a list")
+        for entry in case["geo"]:
+            if not isinstance(entry, dict) or not ({"network"} <= set(entry) <= GEO_ENTRY_KEYS):
+                keys = sorted(entry) if isinstance(entry, dict) else entry
+                raise FixtureError(f"{path}: invalid geo entry keys {keys!r}")
+            if _parse_ipv4_cidr(entry["network"]) is None:
+                raise FixtureError(f"{path}: invalid IPv4 CIDR in geo entry: {entry['network']!r}")
     if len(case["expect"]) != len(case["cycles"]):
         raise FixtureError(f"{path}: one expect list per cycle")
     for cycle in case["cycles"]:
@@ -98,6 +138,59 @@ class Staged:
 
     def __init__(self):
         self.tables = {name: {} for name in STAGED}
+        self.geo_ranges = []
+
+    def stage_geo(self, entries, *, built_at="2026-12-10T00:00:00Z"):
+        built = utc(built_at)
+        source_date = built.strftime("%Y-%m-%d")
+        for entry in entries:
+            parsed = _parse_ipv4_cidr(entry["network"])
+            if parsed is None:
+                raise FixtureError(f"invalid CIDR network in geo entry: {entry['network']!r}")
+            network, start_int, end_int, start_b16, end_b16 = parsed
+            version = entry.get("geo_version", "city=fixture-v1;asn=fixture-v1")
+            if entry.get("geo_lat") is not None and entry.get("geo_lon") is not None:
+                for b16 in range(start_b16, end_b16 + 1):
+                    self.geo_ranges.append(
+                        {
+                            "range_kind": "city",
+                            "ip_bucket_16": b16,
+                            "ip_start_int": start_int,
+                            "ip_end_int": end_int,
+                            "network": network,
+                            "geo_country": entry.get("geo_country"),
+                            "geo_city": entry.get("geo_city"),
+                            "geo_lat": float(entry["geo_lat"]),
+                            "geo_lon": float(entry["geo_lon"]),
+                            "asn": None,
+                            "asn_org": None,
+                            "geo_version": version,
+                            "_source_ingest_date": source_date,
+                            "_run_id": "fixture",
+                            "_built_at": built,
+                        }
+                    )
+            if entry.get("asn") is not None:
+                for b16 in range(start_b16, end_b16 + 1):
+                    self.geo_ranges.append(
+                        {
+                            "range_kind": "asn",
+                            "ip_bucket_16": b16,
+                            "ip_start_int": start_int,
+                            "ip_end_int": end_int,
+                            "network": network,
+                            "geo_country": None,
+                            "geo_city": None,
+                            "geo_lat": None,
+                            "geo_lon": None,
+                            "asn": int(entry["asn"]),
+                            "asn_org": entry.get("asn_org"),
+                            "geo_version": version,
+                            "_source_ingest_date": source_date,
+                            "_run_id": "fixture",
+                            "_built_at": built,
+                        }
+                    )
 
     def stage(self, records, staged_at):
         for record in records:
@@ -154,6 +247,8 @@ def run_case(rule, case, engine):
     cells, as detect.result_rows does.
     """
     staged, results = Staged(), []
+    if case.get("geo"):
+        staged.stage_geo(case["geo"])
     for index, (cycle, expected) in enumerate(zip(case["cycles"], case["expect"], strict=True)):
         staged.stage(cycle_records(cycle), cycle["staged_at"])
         for entry in expected:

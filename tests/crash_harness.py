@@ -25,6 +25,7 @@ from moto import mock_aws
 
 from ingestion.normaliser import handler as normaliser
 from pipeline import alerts, cycle, detect, merge, project
+from tools import geo_enrichment
 from tools import rule_fixtures as fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -236,6 +237,21 @@ class DuckDBAthenaClient:
             )
             self.con.execute(f'CREATE TABLE "sec_test_curated"."{kind}" ({pcols})')
             self.con.execute(f'CREATE TABLE "sec_test_curated"."{kind}_batch" ({bcols})')
+        geo_cols = ", ".join(
+            f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}' for c in fixtures.GEO_RANGES_COLUMNS
+        )
+        self.con.execute(f'CREATE TABLE "sec_test_curated"."geo_ranges" ({geo_cols})')
+        for view_name in detect.CURATED_VIEWS:
+            view_sql = sqlglot.transpile(
+                geo_enrichment.render_view_sql(
+                    view_name, staged_db="sec_test_staged", curated_db="sec_test_curated"
+                ),
+                read="trino",
+                write="duckdb",
+            )[0]
+            self.con.execute(
+                f'CREATE OR REPLACE VIEW "sec_test_curated"."{view_name}" AS {view_sql}'
+            )
 
     def sync_landing(self):
         """Load landing Parquet files and receipts from moto S3 into DuckDB."""
@@ -498,6 +514,7 @@ class CrashWorld:
             staged_db="sec_test_staged",
             ops_topic_arn=self.ops_topic_arn,
             horizon_hours=24,
+            curated_db="sec_test_curated",
         )
         self.project_cfg = project.Config(
             workgroup=WORKGROUP,

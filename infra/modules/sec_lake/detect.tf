@@ -27,20 +27,21 @@ resource "aws_iam_role" "detect" {
   })
 }
 
-# Rule queries only read staged tables; occurrences live in the state table.
+# Rule queries read staged tables and curated enrichment views; occurrences live in the state table.
 resource "aws_iam_role_policy" "detect" {
   count = var.enable_merge ? 1 : 0
   name  = local.detect_name
   role  = aws_iam_role.detect[0].id
   policy = templatefile("${path.module}/policies/detect.json.tftpl", {
-    workgroup_arn   = "arn:aws:athena:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:workgroup/${var.writer_workgroup}"
-    glue_arn        = local.glue_arn
-    staged_database = local.staged_database
-    platform_bucket = var.platform_bucket
-    kms_key_arn     = var.kms_key_arn
-    state_table_arn = aws_dynamodb_table.state[0].arn
-    ops_topic_arn   = aws_sns_topic.ops.arn
-    log_group_arn   = aws_cloudwatch_log_group.detect[0].arn
+    workgroup_arn    = "arn:aws:athena:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:workgroup/${var.writer_workgroup}"
+    glue_arn         = local.glue_arn
+    staged_database  = local.staged_database
+    curated_database = local.curated_database
+    platform_bucket  = var.platform_bucket
+    kms_key_arn      = var.kms_key_arn
+    state_table_arn  = aws_dynamodb_table.state[0].arn
+    ops_topic_arn    = aws_sns_topic.ops.arn
+    log_group_arn    = aws_cloudwatch_log_group.detect[0].arn
   })
 }
 
@@ -76,6 +77,7 @@ resource "aws_lambda_function" "detect" {
     variables = {
       WORKGROUP               = var.writer_workgroup
       STAGED_DB               = aws_glue_catalog_database.staged[0].name
+      CURATED_DB              = aws_glue_catalog_database.curated[0].name
       STATE_TABLE             = aws_dynamodb_table.state[0].name
       OPS_TOPIC_ARN           = aws_sns_topic.ops.arn
       DETECTION_HORIZON_HOURS = tostring(var.detection_horizon_hours)

@@ -16,6 +16,16 @@
       "Action": "s3:GetObject", "Resource": "arn:aws:s3:::${platform_bucket}/warehouse/${staged_database}/*"
     },
     {
+      "Sid": "CuratedCatalog", "Effect": "Allow",
+      "Action": ["glue:GetDatabase", "glue:GetTable", "glue:GetPartitions", "glue:BatchGetPartition"],
+      "Resource": ["${glue_arn}:catalog", "${glue_arn}:database/${curated_database}", "${glue_arn}:table/${curated_database}/v_authentication", "${glue_arn}:table/${curated_database}/v_api_activity", "${glue_arn}:table/${curated_database}/geo_ranges"]
+    },
+    {
+      "Sid": "CuratedGeoObjects", "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": ["arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/geo_ranges/*", "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/geo_ranges_data/*"]
+    },
+    {
       "Sid": "QueryResults", "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
       "Resource": "arn:aws:s3:::${platform_bucket}/athena-results/writer/*"
@@ -23,7 +33,7 @@
     {
       "Sid": "PlatformList", "Effect": "Allow",
       "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::${platform_bucket}",
-      "Condition": {"StringLike": {"s3:prefix": ["warehouse/${staged_database}/*", "athena-results/writer/*"]}}
+      "Condition": {"StringLike": {"s3:prefix": ["warehouse/${staged_database}/*", "warehouse/${curated_database}/geo_ranges/*", "warehouse/${curated_database}/geo_ranges_data/*", "athena-results/writer/*"]}}
     },
     {
       "Sid": "BucketLocation", "Effect": "Allow",

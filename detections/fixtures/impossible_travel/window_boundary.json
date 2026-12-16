@@ -1,0 +1,478 @@
+{
+  "description": "Synthetic impossible_travel_window_boundary: exact 24h vs 24h+1s (10000 km pairs stay quiet; tested directly via consecutive_pairs CTE) plus inclusive horizon bounds.",
+  "geo": [
+    {
+      "network": "198.51.100.1/32",
+      "geo_country": "US",
+      "geo_city": "Origin-0",
+      "geo_lat": 0.0,
+      "geo_lon": 0.0,
+      "asn": 64512,
+      "asn_org": "AS-Origin"
+    },
+    {
+      "network": "198.51.100.2/32",
+      "geo_country": "US",
+      "geo_city": "Point-300",
+      "geo_lat": 0.0,
+      "geo_lon": 2.697961,
+      "asn": 64513,
+      "asn_org": "AS-300"
+    },
+    {
+      "network": "198.51.100.3/32",
+      "geo_country": "US",
+      "geo_city": "Point-499",
+      "geo_lat": 0.0,
+      "geo_lon": 4.487609,
+      "asn": 64514,
+      "asn_org": "AS-499"
+    },
+    {
+      "network": "198.51.100.4/32",
+      "geo_country": "US",
+      "geo_city": "Point-500",
+      "geo_lat": 0.0,
+      "geo_lon": 4.496602,
+      "asn": 64515,
+      "asn_org": "AS-500"
+    },
+    {
+      "network": "198.51.100.5/32",
+      "geo_country": "US",
+      "geo_city": "Point-501",
+      "geo_lat": 0.0,
+      "geo_lon": 4.505595,
+      "asn": 64516,
+      "asn_org": "AS-501"
+    },
+    {
+      "network": "203.0.113.6/32",
+      "geo_country": "CA",
+      "geo_city": "Point-600",
+      "geo_lat": 0.0,
+      "geo_lon": 5.395922,
+      "asn": 64517,
+      "asn_org": "AS-600"
+    },
+    {
+      "network": "203.0.113.7/32",
+      "geo_country": "CA",
+      "geo_city": "Point-900",
+      "geo_lat": 0.0,
+      "geo_lon": 8.093883,
+      "asn": 64518,
+      "asn_org": "AS-900"
+    },
+    {
+      "network": "203.0.113.8/32",
+      "geo_country": "CA",
+      "geo_city": "Point-901",
+      "geo_lat": 0.0,
+      "geo_lon": 8.102876,
+      "asn": 64519,
+      "asn_org": "AS-901"
+    },
+    {
+      "network": "203.0.113.9/32",
+      "geo_country": "JP",
+      "geo_city": "Point-10000",
+      "geo_lat": 0.0,
+      "geo_lon": 89.932036,
+      "asn": 64520,
+      "asn_org": "AS-10000"
+    }
+  ],
+  "cycles": [
+    {
+      "slot": "2026-12-11T12:00:00Z",
+      "staged_at": "2026-12-11T12:05:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-24H-E",
+            "arn": "arn:aws:iam::111111111111:user/user-24h-exact",
+            "accountId": "111111111111",
+            "userName": "user-24h-exact"
+          },
+          "eventTime": "2026-12-10T11:30:00Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000601",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-24H-E",
+            "arn": "arn:aws:iam::111111111111:user/user-24h-exact",
+            "accountId": "111111111111",
+            "userName": "user-24h-exact"
+          },
+          "eventTime": "2026-12-11T11:30:00Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "203.0.113.9",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000602",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-24H-P",
+            "arn": "arn:aws:iam::111111111111:user/user-24h-plus-1s",
+            "accountId": "111111111111",
+            "userName": "user-24h-plus-1s"
+          },
+          "eventTime": "2026-12-10T11:30:00Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000603",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-24H-P",
+            "arn": "arn:aws:iam::111111111111:user/user-24h-plus-1s",
+            "accountId": "111111111111",
+            "userName": "user-24h-plus-1s"
+          },
+          "eventTime": "2026-12-11T11:30:01Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "203.0.113.9",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000604",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-ANCHO",
+            "arn": "arn:aws:iam::111111111111:user/user-anchor-start",
+            "accountId": "111111111111",
+            "userName": "user-anchor-start"
+          },
+          "eventTime": "2026-12-10T11:30:00Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000605",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-ANCHO",
+            "arn": "arn:aws:iam::111111111111:user/user-anchor-start",
+            "accountId": "111111111111",
+            "userName": "user-anchor-start"
+          },
+          "eventTime": "2026-12-10T12:00:00Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "203.0.113.6",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000606",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-BEFOR",
+            "arn": "arn:aws:iam::111111111111:user/user-before-start",
+            "accountId": "111111111111",
+            "userName": "user-before-start"
+          },
+          "eventTime": "2026-12-10T11:29:59Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000607",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-BEFOR",
+            "arn": "arn:aws:iam::111111111111:user/user-before-start",
+            "accountId": "111111111111",
+            "userName": "user-before-start"
+          },
+          "eventTime": "2026-12-10T11:59:59Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "203.0.113.6",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000608",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-ANCHO",
+            "arn": "arn:aws:iam::111111111111:user/user-anchor-end",
+            "accountId": "111111111111",
+            "userName": "user-anchor-end"
+          },
+          "eventTime": "2026-12-11T11:30:00Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000609",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-ANCHO",
+            "arn": "arn:aws:iam::111111111111:user/user-anchor-end",
+            "accountId": "111111111111",
+            "userName": "user-anchor-end"
+          },
+          "eventTime": "2026-12-11T12:00:00Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "203.0.113.6",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000610",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-AFTER",
+            "arn": "arn:aws:iam::111111111111:user/user-after-end",
+            "accountId": "111111111111",
+            "userName": "user-after-end"
+          },
+          "eventTime": "2026-12-11T11:30:01Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000611",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER-AFTER",
+            "arn": "arn:aws:iam::111111111111:user/user-after-end",
+            "accountId": "111111111111",
+            "userName": "user-after-end"
+          },
+          "eventTime": "2026-12-11T12:00:01Z",
+          "eventSource": "signin.amazonaws.com",
+          "eventName": "ConsoleLogin",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "203.0.113.6",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": {
+            "ConsoleLogin": "Success"
+          },
+          "additionalEventData": {
+            "LoginTo": "https://console.aws.amazon.com/console/home?region=us-east-1",
+            "MobileVersion": "No",
+            "MFAUsed": "No"
+          },
+          "eventID": "11111111-1111-4111-8111-000000000612",
+          "readOnly": false,
+          "eventType": "AwsConsoleSignIn",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "11111111-1111-4111-8111-000000000605:11111111-1111-4111-8111-000000000606",
+        "anchor_time": "2026-12-10T12:00:00.000000Z",
+        "severity": "high",
+        "event_count": 2,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:user/user-anchor-start"
+        }
+      },
+      {
+        "occurrence_key": "11111111-1111-4111-8111-000000000609:11111111-1111-4111-8111-000000000610",
+        "anchor_time": "2026-12-11T12:00:00.000000Z",
+        "severity": "high",
+        "event_count": 2,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:user/user-anchor-end"
+        }
+      }
+    ]
+  ]
+}

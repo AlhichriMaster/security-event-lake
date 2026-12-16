@@ -1,0 +1,17 @@
+id: impossible_travel
+version: 1
+severity: high
+attack: [T1078.004]
+sql: sql/impossible_travel.sql
+lookback: 24h
+lookahead: 0m
+suppression: 1h
+dedup_fields: [account_id, principal_key]
+requires_baseline: false
+params:
+  min_distance_km: 500
+  max_speed_kmh: 900
+  max_gap_hours: 24
+allow_list:
+  asn: []
+  principal_key: []

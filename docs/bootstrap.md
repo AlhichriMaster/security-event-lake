@@ -252,7 +252,7 @@ make geoip-refresh ENV=security-live PROFILE=sec-security-admin
 make geo-enrichment ENV=security-live PROFILE=sec-security-admin
 ```
 
-Until the scheduled dbt build job (`docs/plan.md` 6.5) lands in a follow-up ticket, the Wednesday 04:00 UTC EventBridge schedule refreshes only the raw `geoip/*` landing tables; re-run `make geo-enrichment ENV=security-live PROFILE=sec-security-admin` after weekly refreshes to publish new `geo_version` releases to `curated.geo_ranges`.
+Until the scheduled dbt build job (`docs/plan.md` 6.5) lands in a follow-up ticket, the Wednesday 04:00 UTC EventBridge schedule refreshes only the raw `geoip/*` landing tables; re-run `make geo-enrichment ENV=security-live PROFILE=sec-security-admin` after weekly refreshes to publish new `geo_version` releases to `curated.geo_ranges`. Because `impossible_travel` queries `curated.v_authentication` (`SELECT e.*`) during every `Detect` cycle, run `make geo-enrichment` on any fresh environment right after Terraform creates the Glue catalogs—and re-run it whenever a Terraform deploy changes `staged.authentication` columns so Athena does not treat the view as stale.
 
 To seed `security-replay` deterministically with a pinned GeoLite2 release, copy an archived `geoip/{city_blocks_ipv4,city_locations_en,asn_blocks_ipv4}/ingest_date=YYYY-MM-DD/` prefix into the replay raw bucket before running `make geo-enrichment ENV=security-replay PROFILE=sec-security-admin`.
 
@@ -292,7 +292,7 @@ make synthetic-logins SCENARIO=impossible_travel_late_intermediate STAGE=2 BASE_
 make cycle ENV=security-replay
 ```
 
-Note on current verification scope: `brute_force_burst` evaluates uploaded failed/escalated `ConsoleLogin` batches in `sec_replay_staged.authentication` (using a recent UTC `BASE_TIME` inside `pipeline/detect.py`'s rolling `horizon_hours`, defaulting to `24` hours), while `impossible_travel` rules have not yet landed under `detections/rules/`, so impossible-travel retraction verifies ingestion, zero-reject normaliser receipts, `sec_replay_staged.authentication` merges, and `sec_replay_curated.v_authentication` geo enrichment (`New York` -> `Ithaca` -> `Toronto`) until impossible-travel rules are added.
+Note on replay verification scope: both `brute_force_burst` and `impossible_travel` evaluate live against staged CloudTrail `ConsoleLogin` batches and `sec_replay_curated.v_authentication` (using a recent UTC `BASE_TIME` inside `pipeline/detect.py`'s rolling `horizon_hours`, defaulting to `24` hours). Impossible-travel replay exercises normaliser ingestion, zero-reject receipts, `sec_replay_staged.authentication` merges, `sec_replay_curated.v_authentication` geo enrichment (`New York` -> `Ithaca` -> `Toronto`), initial firing on Stage 1, and retraction when Stage 2 inserts the intermediate Ithaca login.
 
 Note: `SEED_GEO=1` writes a synthetic GeoLite2 snapshot under today's `ingest_date` partition, which becomes the active `geo_ranges` source on replay until restored. To restore `sec_replay_curated.geo_ranges` back to an archived GeoLite2 snapshot (even when both sit on the same `ingest_date`), pass both `INGEST_DATE=` and `REFRESH_RUN_ID=`:
 
