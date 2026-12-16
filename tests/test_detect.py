@@ -229,10 +229,11 @@ def test_loader_rejects_duplicate_ids_and_reserved_dedup_fields(tmp_path):
 def test_repo_rules_load_as_detect_loads_rules_json(tmp_path):
     # Real rules ship from #21 onward; Detect loads whatever detect.tf packages.
     rules = load_directory(ROOT / "detections")
-    assert [rule["id"] for rule in rules] == ["logging_tampering", "root_account_use"]
+    expected = ["brute_force_burst", "logging_tampering", "root_account_use"]
+    assert [rule["id"] for rule in rules] == expected
     path = tmp_path / "rules.json"
     path.write_text(json.dumps(rules))
-    assert list(detect.load_rules(path)) == ["logging_tampering", "root_account_use"]
+    assert list(detect.load_rules(path)) == expected
 
 
 # ---------------------------------------------------------------- rendering

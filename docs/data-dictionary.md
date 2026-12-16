@@ -610,6 +610,7 @@ fails the step; the next cycle repeats it.
 
 | Rule | Occurrence | Severity | Dedup |
 | --- | --- | --- | --- |
+| `brute_force_burst` v1 | One per 5-minute `ConsoleLogin` failure threshold crossing (`min_failures = 10`) per IP (all users) or known user (`user_known = true`): `occurrence_key` = `<group_type>:<event_uid>`, `anchor_time` = crossing failure's `event_time`, sorted evidence `[uids]` (+ follow-up success UID), `event_count` >= 10, `geo_version` NULL | `critical`: follow-up `Success` within 30 m; `medium`: otherwise | `account_id`, `group_type`, `group_value`; suppression 1 h |
 | `logging_tampering` v1 | One per matching CloudTrail event: `occurrence_key` = the event's `event_uid`, `anchor_time` = its `event_time`, evidence `[event_uid]`, `event_count` 1, `geo_version` NULL | `critical`: successful `StopLogging`, `DeleteTrail`, `DeleteDetector`; `high`: otherwise | `account_id`, `principal_key`; suppression 1 h |
 | `root_account_use` v1 | One per non-allow-listed root CloudTrail event (`principal_key LIKE 'root:%'` across `api_activity` and `authentication`): `occurrence_key` = `event_uid`, `anchor_time` = `event_time`, evidence `[event_uid]`, `event_count` 1, `geo_version` NULL | `high` | `account_id`, `principal_key`; suppression 1 h |
 
