@@ -378,7 +378,7 @@ def cleanup(runner, s3, bucket, database, created, out, *, views=()):
     failed = 0
     for view_name in reversed(list(views)):
         try:
-            runner.query(f"DROP VIEW IF EXISTS `{database}`.`{view_name}`", f"drop {view_name}")
+            runner.query(f"DROP VIEW IF EXISTS {table(database, view_name)}", f"drop {view_name}")
         except UnsettledQuery:
             return incomplete()
         except Exception as exc:  # noqa: BLE001 -- keep cleaning; reported below

@@ -136,7 +136,7 @@ class FakeAthena:
             view_sql = sqlglot.transpile(body, read="trino", write="duckdb")[0]
             self.db.execute(f'CREATE OR REPLACE VIEW "{database}"."{view_name}" AS {view_sql}')
             return None
-        if match := re.fullmatch(r"DROP VIEW IF EXISTS `(ci_[a-z0-9_]+)`\.`([a-z_]+)`", sql):
+        if match := re.fullmatch(r'DROP VIEW IF EXISTS "(ci_[a-z0-9_]+)"\."([a-z_]+)"', sql):
             self.db.execute(f'DROP VIEW IF EXISTS "{match[1]}"."{match[2]}"')
             return None
         if match := re.fullmatch(r"DROP TABLE IF EXISTS `(ci_[a-z0-9_]+)`\.`([a-z_]+)`", sql):
