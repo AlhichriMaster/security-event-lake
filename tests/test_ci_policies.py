@@ -321,7 +321,7 @@ def test_rules_role_policy_is_frozen_and_scoped_to_ci(tmp_path):
         "Sid": "CiListDatabases",
         "Effect": "Allow",
         "Action": "glue:GetDatabases",
-        "Resource": f"{glue}:catalog",
+        "Resource": [f"{glue}:catalog", f"{glue}:database/ci_*"],
     }
     assert "s3:ListAllMyBuckets" not in actions
 

@@ -14,7 +14,7 @@
     {
       "Sid": "CiListDatabases", "Effect": "Allow",
       "Action": "glue:GetDatabases",
-      "Resource": "${glue_arn}:catalog"
+      "Resource": ["${glue_arn}:catalog", "${glue_arn}:database/ci_*"]
     },
     {
       "Sid": "CiObjects", "Effect": "Allow",

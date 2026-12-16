@@ -75,7 +75,10 @@ def test_dbt_policy_enforces_adr4_single_writer_and_least_privilege(tmp_path):
         "Sid": "ListCatalogDatabases",
         "Effect": "Allow",
         "Action": "glue:GetDatabases",
-        "Resource": f"arn:aws:glue:us-east-1:{ACCOUNT}:catalog",
+        "Resource": [
+            f"arn:aws:glue:us-east-1:{ACCOUNT}:catalog",
+            f"arn:aws:glue:us-east-1:{ACCOUNT}:database/sec_live_curated",
+        ],
     }
     assert statements["CuratedCatalogList"] == {
         "Sid": "CuratedCatalogList",

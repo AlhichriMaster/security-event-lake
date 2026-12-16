@@ -40,7 +40,10 @@
     {
       "Action": "glue:GetDatabases",
       "Effect": "Allow",
-      "Resource": "arn:aws:glue:us-east-1:111111111111:catalog",
+      "Resource": [
+        "arn:aws:glue:us-east-1:111111111111:catalog",
+        "arn:aws:glue:us-east-1:111111111111:database/ci_*"
+      ],
       "Sid": "CiListDatabases"
     },
     {
