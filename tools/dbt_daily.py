@@ -69,13 +69,15 @@ def push_image(
             "build",
             "--platform",
             "linux/amd64",
-            "--provenance=false",
             "-f",
             str(ROOT / "transform/Dockerfile"),
             "-t",
             image_uri,
             str(ROOT),
         ],
+        # Avoid Buildx provenance manifest lists on hosts with BuildKit, while
+        # remaining compatible with legacy Docker builders lacking `--provenance`.
+        env={**os.environ, "BUILDX_NO_DEFAULT_ATTESTATIONS": "1"},
         check=True,
     )
     run(  # noqa: S603
