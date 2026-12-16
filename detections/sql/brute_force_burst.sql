@@ -17,6 +17,8 @@ WITH scoped_auth AS (
     AND event_time BETWEEN $context_start AND $context_end
     AND NOT contains($allow_src_ip, coalesce(src_ip, ''))
     AND NOT contains($allow_principal_key, coalesce(principal_key, ''))
+    AND account_id IS NOT NULL
+    AND account_id <> ''
     AND status_id IN (1, 2)
 ),
 failures AS (
@@ -87,12 +89,7 @@ windowed AS (
       PARTITION BY account_id, group_type, group_value
       ORDER BY event_time ASC
       RANGE BETWEEN INTERVAL '1' MINUTE * $param_window_minutes PRECEDING AND CURRENT ROW
-    ) AS window_max_staged_at,
-    array_agg(event_uid) OVER (
-      PARTITION BY account_id, group_type, group_value
-      ORDER BY event_time ASC
-      RANGE BETWEEN INTERVAL '1' MINUTE * $param_window_minutes PRECEDING AND CURRENT ROW
-    ) AS window_event_uids
+    ) AS window_max_staged_at
   FROM failures
 ),
 with_prev AS (
@@ -116,8 +113,7 @@ crossings AS (
     event_uid,
     event_time,
     window_count,
-    window_max_staged_at,
-    window_event_uids
+    window_max_staged_at
   FROM with_prev
   WHERE window_count >= $param_min_failures
     AND (
@@ -161,29 +157,84 @@ earliest_followup AS (
     success_staged_at
   FROM followup_candidates
   WHERE rn = 1
+),
+crossing_evidence_ranked AS (
+  SELECT
+    c.account_id,
+    c.group_type,
+    c.group_value,
+    c.event_uid,
+    c.event_time,
+    c.window_count,
+    c.window_max_staged_at,
+    fs.success_uid,
+    fs.success_time,
+    fs.success_staged_at,
+    f.event_uid AS failure_uid,
+    row_number() OVER (
+      PARTITION BY c.account_id, c.group_type, c.event_uid
+      ORDER BY
+        CASE WHEN f.event_uid = c.event_uid THEN 0 ELSE 1 END ASC,
+        f.event_time DESC,
+        f.event_uid ASC
+    ) AS ev_rn
+  FROM crossings AS c
+  LEFT JOIN earliest_followup AS fs
+    ON c.account_id = fs.account_id
+    AND c.group_type = fs.group_type
+    AND c.event_uid = fs.event_uid
+  INNER JOIN failures AS f
+    ON c.account_id = f.account_id
+    AND c.group_type = f.group_type
+    AND c.group_value = f.group_value
+    AND f.event_time >= c.event_time - INTERVAL '1' MINUTE * $param_window_minutes
+    AND f.event_time <= c.event_time
+),
+crossing_evidence AS (
+  SELECT
+    account_id,
+    group_type,
+    group_value,
+    event_uid,
+    event_time,
+    window_count,
+    window_max_staged_at,
+    success_uid,
+    success_time,
+    success_staged_at,
+    array_sort(array_agg(failure_uid)) AS failure_uids
+  FROM crossing_evidence_ranked
+  WHERE ev_rn <= CASE WHEN success_uid IS NOT NULL THEN 49 ELSE 50 END
+  GROUP BY
+    account_id,
+    group_type,
+    group_value,
+    event_uid,
+    event_time,
+    window_count,
+    window_max_staged_at,
+    success_uid,
+    success_time,
+    success_staged_at
 )
 SELECT
-  concat(c.group_type, ':', c.event_uid) AS occurrence_key,
-  c.event_time AS anchor_time,
-  c.account_id,
-  c.group_type,
-  c.group_value,
-  CASE WHEN fs.success_uid IS NOT NULL THEN 'critical' ELSE 'medium' END AS severity,
-  coalesce(fs.success_time, c.event_time) AS condition_event_time,
+  concat(group_type, ':', event_uid) AS occurrence_key,
+  event_time AS anchor_time,
+  account_id,
+  group_type,
+  group_value,
+  CASE WHEN success_uid IS NOT NULL THEN 'critical' ELSE 'medium' END AS severity,
+  coalesce(success_time, event_time) AS condition_event_time,
   CASE
-    WHEN fs.success_staged_at IS NOT NULL
-    THEN greatest(c.window_max_staged_at, fs.success_staged_at)
-    ELSE c.window_max_staged_at
+    WHEN success_staged_at IS NOT NULL
+    THEN greatest(window_max_staged_at, success_staged_at)
+    ELSE window_max_staged_at
   END AS condition_staged_at,
   CASE
-    WHEN fs.success_uid IS NOT NULL
-    THEN json_format(CAST(concat(slice(array_sort(c.window_event_uids), 1, 49), ARRAY[fs.success_uid]) AS JSON))
-    ELSE json_format(CAST(slice(array_sort(c.window_event_uids), 1, 50) AS JSON))
+    WHEN success_uid IS NOT NULL
+    THEN json_format(CAST(concat(failure_uids, ARRAY[success_uid]) AS JSON))
+    ELSE json_format(CAST(failure_uids AS JSON))
   END AS evidence_event_uids,
-  CAST(c.window_count + CASE WHEN fs.success_uid IS NOT NULL THEN 1 ELSE 0 END AS integer) AS event_count,
+  CAST(window_count + CASE WHEN success_uid IS NOT NULL THEN 1 ELSE 0 END AS integer) AS event_count,
   CAST(NULL AS varchar) AS geo_version
-FROM crossings AS c
-LEFT JOIN earliest_followup AS fs
-  ON c.account_id = fs.account_id
-  AND c.group_type = fs.group_type
-  AND c.event_uid = fs.event_uid
+FROM crossing_evidence

@@ -47,7 +47,7 @@ scenario totals are authored scenario specifications.
 | Rule | Real sources that meet threshold | Candidate sources / quiet near misses | Synthetic scenarios | Verdict |
 | --- | --- | --- | ---: | --- |
 | Impossible travel | None | [S54](#s54), [S57](#s57) | 11 | synthetic only |
-| Brute-force burst | [S17](#s17), [S18](#s18), [S55](#s55) | [S15](#s15) | 6 | partly covered |
+| Brute-force burst | [S17](#s17), [S18](#s18), [S55](#s55) | [S15](#s15) | 8 | partly covered |
 | Unusual API call | None | [S3](#s3), [S12](#s12), [S13](#s13), [S14](#s14), [S15](#s15), [S19](#s19), [S35](#s35), [S57](#s57) | 8 | synthetic only |
 | Logging tampering | [S43](#s43), [S44](#s44), [S46](#s46), [S47](#s47), [S58](#s58), [S59](#s59) | None | 4 | partly covered |
 | Root account use | [S1](#s1), [S20](#s20), [S21](#s21), [S38](#s38), [S54](#s54), [S55](#s55), [S56](#s56) (allow-list applies) | None | 6 | partly covered |
@@ -102,18 +102,18 @@ Both sources are **plausible; verify with GeoIP in week 3**. IP changes do not p
 
 | Case | Coverage and event-time / staging recipe |
 | --- | --- |
-| `fires` | [S17](#s17), [S18](#s18), [S55](#s55) meet the IP threshold; no critical escalation is evidenced. |
-| `quiet` | [S15](#s15) stays below threshold in both groupings. |
-| `threshold_minus_1` | [S17](#s17) and [S55](#s55) each report a 9-failure IP window. Known-user coverage: synthetic `brute_force_user_thresholds` below. |
-| `threshold_exact` | [S17](#s17) and [S55](#s55) each report a 10-failure IP window and one crossing. Known-user coverage: synthetic `brute_force_user_thresholds` below. |
-| `threshold_plus_1` | [S17](#s17) and [S55](#s55) each report an 11-failure IP window and only one crossing. Known-user coverage: synthetic `brute_force_user_thresholds` below. |
-| `known_user_thresholds` | Synthetic `brute_force_user_thresholds`: one known user has independent 9-, 10- and 11-failure variants at t + i seconds, distributed across IPs below their individual thresholds; expect zero, one and one user occurrences. |
-| `window_boundary` | Synthetic `brute_force_window_boundary`: for one IP, place one failure at t, eight at distinct times t + 1 through t + 8 seconds, and only the completing failure at t + 5 minutes; use hidden users to isolate the IP grouping. Expect exactly one occurrence; in an independent fixture move the first failure to t - 1 second and expect zero. |
-| `late_arrival` | Synthetic `brute_force_late_arrival`: stage nine failures at t through t + 8 seconds; stage the tenth at event time t + 9 seconds in the next cycle. |
-| `retraction` | Synthetic `brute_force_retraction`: first stage ten failures at t + 1 through t + 10 seconds; next cycle add a failure at t, moving the crossing from t + 10 to t + 9 seconds and retracting the old anchor. |
-| `hidden_users` | [S18](#s18) has 27 hidden-user failures, IP maximum 27 and known-user maximum 1: IP detection only; [S15](#s15) supplies a quiet hidden-user case. |
-| `shared_ip` | Synthetic `brute_force_shared_ip`: ten different known users fail once each from one IP at t through t + 9 seconds; only the IP grouping crosses. |
-| `success_arriving_in_a_later_cycle` | Synthetic `brute_force_late_success`: after ten failures at t through t + 9 seconds, stage a same-IP/same-user success at t + 1 minute in a later cycle; medium becomes critical with one escalation notice. |
+| `fires` | Synthetic `brute_force_burst_fires`: modelled on the event shapes of [S17](#s17), [S18](#s18) and [S55](#s55) (since those Splunk captures are uncommitted); exercises IP and known-user crossings plus follow-up success escalation across cycles. |
+| `quiet` | Synthetic `brute_force_burst_quiet`: modelled on [S15](#s15) and related near-miss controls (below threshold in both groupings, plus allow-listed IP/principal bursts). |
+| `threshold_minus_1` | Synthetic `brute_force_burst_threshold_minus_1`: independent 9-failure IP (including hidden users) and 9-failure known-user bursts stay quiet. |
+| `threshold_exact` | Synthetic `brute_force_burst_threshold_exact`: exactly 10 failures within 5 minutes emit one crossing each for IP and known-user groupings. |
+| `threshold_plus_1` | Synthetic `brute_force_burst_threshold_plus_1`: an 11-failure IP and known-user burst produces only one crossing per grouping. |
+| `known_user_thresholds` | Covered by `brute_force_burst_threshold_minus_1`, `brute_force_burst_threshold_exact` and `brute_force_burst_threshold_plus_1` (distributed known-user failures across multiple IPs). |
+| `window_boundary` | Synthetic `brute_force_burst_window_boundary`: places the earliest failure at `t - 5 minutes` versus `t - 5 minutes - 1 second` and tests the inclusive horizon bounds `[anchor_start, anchor_end]`. |
+| `late_arrival` | Synthetic `brute_force_burst_late_arrival`: stage 9 failures at `t..t+8s`, then stage the 10th crossing failure in the next cycle. |
+| `retraction` | Synthetic `brute_force_burst_retraction`: stage 10 failures at `t+1s..t+10s`, then insert an earlier failure at `t` in the next cycle to move the crossing to `t+9s` and retract the old anchor. |
+| `hidden_users` | Covered by `brute_force_burst_threshold_exact` (hidden users contribute to IP windows only) and `brute_force_burst_quiet`. |
+| `shared_ip` | Covered by `brute_force_burst_threshold_exact` and `brute_force_burst_fires` (distinct users failing against a single IP cross the IP grouping). |
+| `success_arriving_in_a_later_cycle` | Covered by `brute_force_burst_fires` cycle 2 and `tests/test_rules.py`: a follow-up success elevates `medium` to `critical` with a single escalation notification. |
 
 ## Unusual API call
 
@@ -313,12 +313,14 @@ inside the recomputation horizon and baseline models fresh before assertions.
 
 ### Brute-force burst
 
-- `brute_force_user_thresholds`
-- `brute_force_window_boundary`
-- `brute_force_late_arrival`
-- `brute_force_retraction`
-- `brute_force_shared_ip`
-- `brute_force_late_success`
+- `brute_force_burst_fires`
+- `brute_force_burst_quiet`
+- `brute_force_burst_threshold_minus_1`
+- `brute_force_burst_threshold_exact`
+- `brute_force_burst_threshold_plus_1`
+- `brute_force_burst_window_boundary`
+- `brute_force_burst_late_arrival`
+- `brute_force_burst_retraction`
 
 ### Unusual API call
 
