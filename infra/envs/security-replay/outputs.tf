@@ -19,6 +19,7 @@ output "platform" {
     writer_workgroup = module.platform.writer_workgroup
     reader_workgroup = module.platform.reader_workgroup
     ci_workgroup     = module.platform.ci_workgroup
+    dbt_workgroup    = module.platform.dbt_workgroup
   }
 }
 

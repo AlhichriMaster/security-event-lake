@@ -39,6 +39,9 @@ def test_dbt_workgroup_configured_with_5gib_limit():
     assert "5368709120" in variables
     outputs = (ROOT / "infra/modules/platform/outputs.tf").read_text()
     assert 'aws_athena_workgroup.this["dbt"].name' in outputs
+    for env in ("security-live", "security-replay"):
+        env_outputs = (ROOT / "infra/envs" / env / "outputs.tf").read_text()
+        assert "dbt_workgroup    = module.platform.dbt_workgroup" in env_outputs
 
 
 def test_dbt_policy_enforces_adr4_single_writer_and_least_privilege(tmp_path):

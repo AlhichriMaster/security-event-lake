@@ -37,12 +37,18 @@ def test_dbt_starter_schedule_and_manual_inputs():
     for bad in [
         {},
         {"manual": False},
+        {"scheduled_time": "2026-12-16T05:00:00"},
         {"manual": True, "vars": {"unknown_var": "x"}},
         {"manual": True, "vars": {"start": "bad-date"}},
         {"manual": True, "run_date": "not-a-date"},
     ]:
         with pytest.raises(ValueError):
             dbt_job.start_input(bad, now)
+
+
+def test_dbt_starter_is_self_contained_without_pipeline_merge():
+    source = (dbt_ci.ROOT / "pipeline/dbt_job.py").read_text()
+    assert "pipeline.merge" not in source
 
 
 def test_dbt_starter_handles_duplicates_and_existing_execution():

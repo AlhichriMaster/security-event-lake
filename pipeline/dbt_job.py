@@ -5,12 +5,17 @@ import os
 import re
 from datetime import UTC, datetime, timedelta
 
-from pipeline.merge import parse_time
-
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 ALLOWED_VARS = frozenset({"start", "end", "ingest_date", "refresh_run_id", "built_at"})
 DUPLICATE_TOLERANCE = timedelta(seconds=1)
+
+
+def _parse_time(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError("timestamps must include a timezone")
+    return parsed.astimezone(UTC)
 
 
 def _validate_vars(raw_vars):
@@ -58,7 +63,7 @@ def start_input(event, now):
         and set(event) == {"scheduled_time"}
         and isinstance(event["scheduled_time"], str)
     ):
-        stamp = parse_time(event["scheduled_time"]).astimezone(UTC)
+        stamp = _parse_time(event["scheduled_time"]).astimezone(UTC)
         run_date = stamp.strftime("%Y-%m-%d")
         return (
             f"daily-{stamp:%Y%m%d}",
