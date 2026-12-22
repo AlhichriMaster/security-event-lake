@@ -1,0 +1,229 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DbtQueries",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults",
+        "athena:StopQueryExecution",
+        "athena:GetWorkGroup"
+      ],
+      "Resource": "${workgroup_arn}"
+    },
+    {
+      "Sid": "ListCatalogDatabases",
+      "Effect": "Allow",
+      "Action": "glue:GetDatabases",
+      "Resource": [
+        "${glue_arn}:catalog",
+        "${glue_arn}:database/${curated_database}"
+      ]
+    },
+    {
+      "Sid": "ReadLandingCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:GetPartitions",
+        "glue:BatchGetPartition"
+      ],
+      "Resource": [
+        "${glue_arn}:catalog",
+        "${glue_arn}:database/${landing_database}",
+        "${glue_arn}:table/${landing_database}/iam_inventory",
+        "${glue_arn}:table/${landing_database}/geoip_*"
+      ]
+    },
+    {
+      "Sid": "ReadRawLandingObjects",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::${raw_bucket}/iam/inventory/*",
+        "arn:aws:s3:::${raw_bucket}/geoip/*"
+      ]
+    },
+    {
+      "Sid": "ReadRawList",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::${raw_bucket}",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": ["iam/inventory/*", "geoip/*"]
+        }
+      }
+    },
+    {
+      "Sid": "ReadStagedCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:GetPartitions",
+        "glue:BatchGetPartition"
+      ],
+      "Resource": [
+        "${glue_arn}:catalog",
+        "${glue_arn}:database/${staged_database}",
+        "${glue_arn}:table/${staged_database}/authentication",
+        "${glue_arn}:table/${staged_database}/api_activity",
+        "${glue_arn}:table/${staged_database}/detection_finding"
+      ]
+    },
+    {
+      "Sid": "ReadStagedObjects",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::${platform_bucket}/warehouse/${staged_database}/*"
+    },
+    {
+      "Sid": "CuratedCatalogList",
+      "Effect": "Allow",
+      "Action": "glue:GetTables",
+      "Resource": [
+        "${glue_arn}:catalog",
+        "${glue_arn}:database/${curated_database}",
+        "${glue_arn}:table/${curated_database}/*"
+      ]
+    },
+    {
+      "Sid": "CuratedCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:CreateTable",
+        "glue:GetTable",
+        "glue:UpdateTable",
+        "glue:DeleteTable",
+        "glue:GetTableVersions",
+        "glue:DeleteTableVersion",
+        "glue:GetPartitions",
+        "glue:BatchGetPartition",
+        "glue:BatchDeletePartition"
+      ],
+      "Resource": [
+        "${glue_arn}:catalog",
+        "${glue_arn}:database/${curated_database}",
+        "${glue_arn}:table/${curated_database}/dim_principal",
+        "${glue_arn}:table/${curated_database}/dim_principal__*",
+        "${glue_arn}:table/${curated_database}/geo_ranges",
+        "${glue_arn}:table/${curated_database}/geo_ranges__*",
+        "${glue_arn}:table/${curated_database}/v_authentication",
+        "${glue_arn}:table/${curated_database}/v_api_activity",
+        "${glue_arn}:table/${curated_database}/obs_*",
+        "${glue_arn}:table/${curated_database}/mart_*",
+        "${glue_arn}:table/${curated_database}/*__dbt_tmp*",
+        "${glue_arn}:table/${curated_database}/*__dbt_backup*",
+        "${glue_arn}:table/${curated_database}/dbt_test__*",
+        "${glue_arn}:userDefinedFunction/${curated_database}/*"
+      ]
+    },
+    {
+      "Sid": "CuratedObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": [
+        "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/*",
+        "arn:aws:s3:::${platform_bucket}/athena-results/dbt/*"
+      ]
+    },
+    {
+      "Sid": "DenyCuratedProjections",
+      "Effect": "Deny",
+      "Action": [
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload"
+      ],
+      "Resource": [
+        "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/detections/*",
+        "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/alerts/*",
+        "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/detections_batch/*",
+        "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/alerts_batch/*"
+      ]
+    },
+    {
+      "Sid": "RunLogCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:UpdateTable",
+        "glue:GetPartitions",
+        "glue:BatchGetPartition"
+      ],
+      "Resource": [
+        "${glue_arn}:catalog",
+        "${glue_arn}:database/${ops_database}",
+        "${glue_arn}:table/${ops_database}/run_log"
+      ]
+    },
+    {
+      "Sid": "RunLogObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": "arn:aws:s3:::${platform_bucket}/warehouse/${ops_database}/run_log/*"
+    },
+    {
+      "Sid": "PlatformList",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::${platform_bucket}",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "warehouse/${staged_database}/*",
+            "warehouse/${curated_database}/*",
+            "warehouse/${ops_database}/run_log/*",
+            "athena-results/dbt/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "BucketLocation",
+      "Effect": "Allow",
+      "Action": "s3:GetBucketLocation",
+      "Resource": [
+        "arn:aws:s3:::${platform_bucket}",
+        "arn:aws:s3:::${raw_bucket}"
+      ]
+    },
+    {
+      "Sid": "LakeKey",
+      "Effect": "Allow",
+      "Action": [
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+      ],
+      "Resource": "${kms_key_arn}"
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "${log_group_arn}:log-stream:*"
+    }
+  ]
+}

@@ -39,6 +39,9 @@ module "sec_lake" {
   iam_snapshot_schedule_enabled  = var.enable_iam_snapshot
   enable_geoip_refresh           = var.enable_geoip_refresh
   geoip_refresh_schedule_enabled = var.enable_geoip_refresh
+  enable_dbt_job                 = true
+  dbt_schedule_enabled           = true
+  dbt_workgroup                  = module.platform.dbt_workgroup
   iam_snapshot_target_accounts = var.enable_iam_snapshot ? [
     {
       account_id = var.security_account_id

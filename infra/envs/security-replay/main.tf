@@ -19,6 +19,9 @@ module "sec_lake" {
   cycle_schedule_enabled            = false
   enable_geoip_refresh              = false
   geoip_refresh_schedule_enabled    = false
+  enable_dbt_job                    = true
+  dbt_schedule_enabled              = false
+  dbt_workgroup                     = module.platform.dbt_workgroup
   ops_alert_emails                  = var.ops_alert_emails
   alert_emails                      = var.alert_emails
   writer_workgroup                  = module.platform.writer_workgroup

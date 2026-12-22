@@ -901,9 +901,11 @@ stalled weekly refresh never replaces `geo_ranges` with an empty table.
 verifies both `city` and `asn` partitions are non-empty before atomic Glue
 promotion, tracking `sec_lake:previous_location` on the promoted table metadata
 so the immediately prior snapshot stays intact for concurrent cycle queries and
-only the superseded two-generation-old prefix is deleted. Until scheduled dbt
-orchestration is added in a follow-up ticket, run `make geo-enrichment` manually
-after weekly refreshes. Each CIDR block is replicated across every `/16` bucket
+only the superseded two-generation-old prefix is deleted. Daily scheduled dbt
+orchestration (`sec-<env>-daily-dbt` running at 05:00 UTC via `sec-<env>-dbt`
+workgroup, mirrored by `orchestration/airflow/dags/daily_dbt.py`) rebuilds
+`dim_principal`, `geo_ranges`, and the enrichment views, recording completion in
+`ops.run_log` (`job = 'daily_dbt'`). Each CIDR block is replicated across every `/16` bucket
 (`ip_bucket_16` from `start_bucket_16` through `end_bucket_16`) it spans so rule
 queries can perform `/16` equality-pruned range joins:
 
@@ -969,3 +971,16 @@ explicit `--ip-slot 0..19` disjoint IP-pool allocation across concurrent runs
 cleanly into `landing.authentication` -> `staged.authentication` with zero
 rejects (carrying `data_origin = "capture"` from the shared replay normaliser
 configuration, while seeded GeoIP rows carry `data_origin = "synthetic"`).
+
+## Daily dbt Job Audit Semantics (`ops.run_log`, `job = 'daily_dbt'`, #32)
+
+The Step Functions state machine (`sec-<env>-daily-dbt`) and local/Airflow runner
+write one row per execution to `ops.run_log` with `job = 'daily_dbt'` and
+`step = 'daily_dbt'`:
+
+- `rows_in`: always `0` (dbt reads curated inputs across multiple tables/views).
+- `rows_out`: total row count of promoted curated dimension tables
+  (`dim_principal` + `geo_ranges`), verified non-empty before atomic Glue promotion.
+- `bytes_scanned`: sum of `adapter_response.data_scanned_in_bytes` across dbt nodes.
+- `status` / `error`: `'succeeded'` with `NULL` error on success, or `'failed'` with a
+  sanitized error class name when `BuildDimensions` or `BuildEnrichmentViews` fails.

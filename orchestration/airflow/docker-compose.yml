@@ -1,0 +1,23 @@
+services:
+  airflow:
+    image: apache/airflow:2.10.5-python3.12
+    command: standalone
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/security-event-lake/orchestration/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__WEBSERVER__RBAC: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: "${AIRFLOW_ADMIN_PASSWORD:-admin}"
+      AWS_PROFILE: "${AWS_PROFILE:-sec-security-admin}"
+      AWS_REGION: "${AWS_REGION:-us-east-1}"
+      SEC_LAKE_DBT_ENV: "${SEC_LAKE_DBT_ENV:-security-replay}"
+      SEC_LAKE_REPO_DIR: /opt/security-event-lake
+      SEC_LAKE_TF_OUTPUTS_FILE: /opt/security-event-lake/orchestration/airflow/.env.outputs.json
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+      _PIP_ADDITIONAL_REQUIREMENTS: "dbt-core==1.9.11 dbt-athena==1.9.5"
+    volumes:
+      - ../..:/opt/security-event-lake
+      - "${HOME}/.aws:/home/airflow/.aws:rw"

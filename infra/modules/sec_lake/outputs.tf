@@ -141,3 +141,23 @@ output "geoip_secret_arn" {
   description = "Secrets Manager secret ARN holding MaxMind GeoLite2 credentials, or null when disabled."
   value       = one(aws_secretsmanager_secret.maxmind_geolite2[*].arn)
 }
+
+output "dbt_ecr_repository_url" {
+  description = "ECR repository URL for the daily dbt Lambda container image, or null when disabled."
+  value       = one(aws_ecr_repository.dbt[*].repository_url)
+}
+
+output "dbt_function_name" {
+  description = "Daily dbt container Lambda function name, or null when disabled."
+  value       = one(aws_lambda_function.dbt[*].function_name)
+}
+
+output "dbt_start_function_name" {
+  description = "Daily dbt Step Functions starter Lambda function name, or null when disabled."
+  value       = one(aws_lambda_function.dbt_start[*].function_name)
+}
+
+output "dbt_state_machine_arn" {
+  description = "Daily dbt Step Functions state machine ARN, or null when disabled."
+  value       = one(aws_sfn_state_machine.daily_dbt[*].arn)
+}

@@ -1,10 +1,12 @@
+{%- set stage_suffix = var('stage_suffix', none) -%}
 {{
   config(
     materialized='table',
     table_type='iceberg',
     format='parquet',
     write_compression='zstd',
-    partitioned_by=['range_kind']
+    partitioned_by=['range_kind'],
+    alias=('geo_ranges' ~ stage_suffix if stage_suffix is not none else 'geo_ranges')
   )
 }}
 

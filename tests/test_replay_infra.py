@@ -24,12 +24,15 @@ REPLAY_EXPR_VALUES = {
     "data.aws_region.current.region": '"us-east-1"',
     "var.kms_key_arn": '"arn:aws:kms:us-east-1:111111111111:key/replay-key"',
     "var.writer_workgroup": '"sec-replay-writer"',
+    "var.dbt_workgroup": '"sec-replay-dbt"',
     "var.platform_bucket": '"sec-replay-platform-abcd1234"',
     "var.organization_trail": "null",
     "local.organization_trail_arn": "null",
     "local.glue_arn": '"arn:aws:glue:us-east-1:111111111111"',
     "local.cycle_metric_namespace": '"SecurityEventLake/sec-replay"',
     "local.cycle_arn": '"arn:aws:states:us-east-1:111111111111:stateMachine:sec-replay-cycle"',
+    "local.dbt_name": '"sec-replay-daily-dbt"',
+    "local.dbt_arn": '"arn:aws:states:us-east-1:111111111111:stateMachine:sec-replay-daily-dbt"',
     "local.ops_database": '"sec_replay_ops"',
     "local.staged_database": '"sec_replay_staged"',
     "local.curated_database": '"sec_replay_curated"',
@@ -77,6 +80,9 @@ REPLAY_EXPR_VALUES = {
     "aws_lambda_function.project[0].arn": (
         '"arn:aws:lambda:us-east-1:111111111111:function:sec-replay-project"'
     ),
+    "aws_lambda_function.dbt[0].arn": (
+        '"arn:aws:lambda:us-east-1:111111111111:function:sec-replay-daily-dbt"'
+    ),
     "aws_cloudwatch_log_group.normaliser.arn": (
         '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-normaliser"'
     ),
@@ -97,6 +103,12 @@ REPLAY_EXPR_VALUES = {
     ),
     "aws_cloudwatch_log_group.project[0].arn": (
         '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-project"'
+    ),
+    "aws_cloudwatch_log_group.dbt[0].arn": (
+        '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-daily-dbt"'
+    ),
+    "aws_cloudwatch_log_group.dbt_start[0].arn": (
+        '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-daily-dbt-start"'
     ),
     "aws_cloudwatch_log_group.iam_snapshot[0].arn": (
         '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-iam-snapshot"'
@@ -158,6 +170,9 @@ def test_security_replay_wires_disposable_isolated_lake():
         "data_origin": '"capture"',
         "enable_merge": "true",
         "cycle_schedule_enabled": "false",
+        "enable_dbt_job": "true",
+        "dbt_schedule_enabled": "false",
+        "dbt_workgroup": "module.platform.dbt_workgroup",
         "ops_alert_emails": "var.ops_alert_emails",
         "alert_emails": "var.alert_emails",
         "writer_workgroup": "module.platform.writer_workgroup",
@@ -196,6 +211,10 @@ def test_replay_and_live_expose_cycle_and_alert_outputs():
         "geoip_table_names",
         "geoip_refresh_function_name",
         "geoip_secret_arn",
+        "dbt_ecr_repository_url",
+        "dbt_function_name",
+        "dbt_start_function_name",
+        "dbt_state_machine_arn",
     }
     exported = set(re.findall(r'^output "([^"]+)"', REPLAY_OUTPUTS, re.MULTILINE))
     assert required_replay_outputs <= exported
@@ -249,8 +268,10 @@ def test_all_policy_templates_are_covered_and_strictly_replay_scoped(tmp_path):
                     "env": "replay",
                     "kms_key_arn": "arn:aws:kms:us-east-1:111111111111:key/replay-key",
                     "writer_workgroup": "sec-replay-writer",
+                    "dbt_workgroup": "sec-replay-dbt",
                     "platform_bucket": "sec-replay-platform-abcd1234",
                     "enable_merge": True,
+                    "enable_dbt_job": True,
                 }
             )
         )

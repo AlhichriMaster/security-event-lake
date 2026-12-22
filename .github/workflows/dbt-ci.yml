@@ -1,0 +1,54 @@
+name: dbt-ci
+
+# Runs `dbt build` on real Athena against a throwaway ci_dbt_* database (#32).
+# Output prints step summaries and counts only; no SQL, values, or bucket names.
+on:
+  pull_request:
+    paths:
+      - 'transform/**'
+      - 'tools/dbt_ci.py'
+      - 'tools/rule_fixtures.py'
+      - 'tools/rules_athena.py'
+      - 'pipeline/merge_sql.py'
+      - 'ingestion/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.github/workflows/dbt-ci.yml'
+  schedule:
+    - cron: '41 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dbt-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dbt-build:
+    if: (github.event_name == 'schedule') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --group dbt
+
+      - name: Assume the CI Athena role
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_SECURITY_ACCOUNT_ID }}:role/sec-ci-rules-security
+          role-session-name: ci-dbt-${{ github.run_id }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      - name: Run dbt build on Athena
+        env:
+          DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+        run: make dbt-ci

@@ -298,6 +298,7 @@ def test_rules_role_policy_is_frozen_and_scoped_to_ci(tmp_path):
         f"{glue}:catalog",
         f"{glue}:database/ci_*",
         f"{glue}:table/ci_*/*",
+        f"{glue}:userDefinedFunction/ci_*/*",
     ]
     bucket = "arn:aws:s3:::sec-live-platform-example"
     assert statements["CiObjects"]["Resource"] == [
@@ -314,9 +315,15 @@ def test_rules_role_policy_is_frozen_and_scoped_to_ci(tmp_path):
     }
     assert not any(action.endswith(":*") for action in actions)
     # GetTables (DROP DATABASE checks the tables) is scoped to ci_* above;
-    # listing every database or bucket is not needed.
+    # dbt-athena's list_schemas() requires GetDatabases scoped strictly to :catalog.
     assert "glue:GetTables" in statements["CiCatalog"]["Action"]
-    assert not {"glue:GetDatabases", "s3:ListAllMyBuckets"} & actions
+    assert statements["CiListDatabases"] == {
+        "Sid": "CiListDatabases",
+        "Effect": "Allow",
+        "Action": "glue:GetDatabases",
+        "Resource": [f"{glue}:catalog", f"{glue}:database/ci_*"],
+    }
+    assert "s3:ListAllMyBuckets" not in actions
 
 
 def test_ci_workgroup_is_separate_from_the_writer():

@@ -299,3 +299,60 @@ variable "geoip_refresh_schedule_expression" {
     error_message = "geoip_refresh_schedule_expression must be a valid EventBridge rate(...) or cron(...) expression."
   }
 }
+
+variable "enable_dbt_job" {
+  description = "Enable the daily dbt container Lambda, ECR repository, and Step Functions state machine (#32)."
+  type        = bool
+  default     = false
+}
+
+variable "dbt_workgroup" {
+  description = "Dedicated Athena workgroup name for dbt runs, required when enable_dbt_job is true."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_dbt_job || length(var.dbt_workgroup) > 0
+    error_message = "dbt_workgroup must be set when enable_dbt_job is true."
+  }
+}
+
+variable "dbt_schedule_enabled" {
+  description = "Enable the daily EventBridge schedule for the Step Functions dbt job (true in live, false in replay)."
+  type        = bool
+  default     = false
+}
+
+variable "dbt_schedule_expression" {
+  description = "EventBridge schedule expression for the daily dbt job (default 05:00 UTC daily, after IAM snapshot and GeoIP refresh)."
+  type        = string
+  default     = "cron(0 5 * * ? *)"
+
+  validation {
+    condition     = can(regex("^(rate|cron)\\(.+\\)$", var.dbt_schedule_expression))
+    error_message = "dbt_schedule_expression must be a valid EventBridge rate(...) or cron(...) expression."
+  }
+}
+
+variable "dbt_image_tag" {
+  description = "Docker image tag in the dbt ECR repository."
+  type        = string
+  default     = "latest"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]{1,128}$", var.dbt_image_tag))
+    error_message = "dbt_image_tag must be 1-128 characters using letters, digits, '.', '_', or '-'."
+  }
+}
+
+variable "dbt_memory_mb" {
+  description = "Memory limit in MB for the daily dbt container Lambda."
+  type        = number
+  default     = 1024
+}
+
+variable "dbt_timeout_seconds" {
+  description = "Timeout in seconds for each daily dbt container Lambda invocation."
+  type        = number
+  default     = 900
+}

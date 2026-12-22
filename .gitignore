@@ -26,4 +26,5 @@ captures/
 
 # Local
 .env
+orchestration/airflow/.env.outputs.json
 .DS_Store
