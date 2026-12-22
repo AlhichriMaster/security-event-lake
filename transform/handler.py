@@ -325,7 +325,7 @@ def _build_and_promote_dimension(
         count_sql = f"SELECT count(*) FROM {ident(config.curated_db)}.{ident(staging_table)}"  # noqa: S608
         count_res = athena.execute(count_sql, table=staging_table, check="row_count")
         rows_out = int(count_res.rows[0][0]) if count_res.rows else 0
-        if rows_out == 0:
+        if rows_out == 0 and (model == "geo_ranges" or config.env_name == "live"):
             raise DbtJobError(f"refusing to promote empty {model} staging table")
 
         staging_meta = glue.get_table(DatabaseName=config.curated_db, Name=staging_table)["Table"]

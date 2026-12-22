@@ -304,6 +304,60 @@ def test_transform_handler_build_and_audit(tmp_path):
     assert len(fail_s3.deleted_prefixes) == 1
     assert fail_s3.deleted_prefixes[0].startswith(f"warehouse/{curated}/geo_ranges_data/")
 
+    # Empty dim_principal is allowed in replay (no IAM snapshots seeded), never in live.
+    replay_empty_glue, replay_empty_s3, replay_empty_athena = _make_fake_aws(
+        bucket, curated, existing_locs={}
+    )
+    replay_empty_athena.row_count = 0
+
+    def _empty_invoke(target_name):
+        def _run(args):
+            model = args[args.index("--select") + 1]
+            dbt_vars = json.loads(args[args.index("--vars") + 1])
+            written_profile = yaml.safe_load((cfg.profiles_dir / "profiles.yml").read_text())
+            s3_dir = written_profile["security_event_lake"]["outputs"][target_name]["s3_data_dir"]
+            stage_table = f"{model}{dbt_vars['stage_suffix']}"
+            replay_empty_glue.tables[stage_table] = {
+                "Name": stage_table,
+                "StorageDescriptor": {"Location": f"{s3_dir}/uuid-empty", "Columns": []},
+                "PartitionKeys": [],
+                "TableType": "EXTERNAL_TABLE",
+                "Parameters": {},
+            }
+            (cfg.target_path / "run_results.json").write_text(
+                json.dumps(
+                    {
+                        "elapsed_time": 1.0,
+                        "results": [{"unique_id": f"model.{model}", "status": "success"}],
+                    }
+                )
+            )
+            return True, None
+
+        return _run
+
+    empty_out = dbt_handler.run_dbt_step(
+        {"step": "build", "select": ["dim_principal"]},
+        config=cfg,
+        invoke=_empty_invoke("replay"),
+        glue=replay_empty_glue,
+        s3=replay_empty_s3,
+        athena=replay_empty_athena,
+        now=lambda: datetime(2026, 12, 16, 5, 2, 0, tzinfo=UTC),
+    )
+    assert empty_out["rows_out"] == 0
+    live_cfg = dbt_handler.Config(**{**cfg.__dict__, "env_name": "live"})
+    with pytest.raises(dbt_handler.DbtJobError, match="refusing to promote empty dim_principal"):
+        dbt_handler.run_dbt_step(
+            {"step": "build", "select": ["dim_principal"]},
+            config=live_cfg,
+            invoke=_empty_invoke("live"),
+            glue=replay_empty_glue,
+            s3=replay_empty_s3,
+            athena=replay_empty_athena,
+            now=lambda: datetime(2026, 12, 16, 5, 3, 0, tzinfo=UTC),
+        )
+
     # Audit success writes real rows_out and bytes_scanned (rows_in = 0).
     audit_athena = SimpleNamespace(executed=[])
     audit_athena.execute = lambda statement, **kwargs: audit_athena.executed.append(
