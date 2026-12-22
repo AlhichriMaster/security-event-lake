@@ -371,15 +371,16 @@ def test_transform_handler_build_and_audit(tmp_path):
             "started_at": "2026-12-16T05:00:00Z",
             "dimensions_result": {"passed": 31, "rows_out": 84, "bytes_scanned": 2000},
             "views_result": {"passed": 2, "bytes_scanned": 500},
+            "observations_result": {"passed": 10, "rows_out": 16, "bytes_scanned": 300},
         },
         config=cfg,
         athena=audit_athena,
         now=lambda: datetime(2026, 12, 16, 5, 1, 5, tzinfo=UTC),
     )
     assert audit_out["status"] == "succeeded"
-    assert audit_out["passed"] == 33
-    assert audit_out["rows_out"] == 84
-    assert audit_out["bytes_scanned"] == 2500
+    assert audit_out["passed"] == 43
+    assert audit_out["rows_out"] == 100
+    assert audit_out["bytes_scanned"] == 2800
     assert audit_out["duration_ms"] == 65_000
     assert "'daily_dbt'" in audit_athena.executed[0][0]
     assert "'daily-20261216'" in audit_athena.executed[0][0]
@@ -423,7 +424,9 @@ def test_airflow_dag_defaults_to_replay_and_builds_commands(monkeypatch):
     dim_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[0], ds="2026-12-16")
     assert dim_cmd[:6] == ["python3", "-m", "tools.dbt_daily", "--env", "security-replay", "--step"]
     assert "dim_principal" in dim_cmd and "geo_ranges" in dim_cmd
-    audit_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[2], ds="2026-12-16")
+    obs_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[2], ds="2026-12-16")
+    assert "obs_principal_operation_daily" in obs_cmd and "obs_key_location_daily" in obs_cmd
+    audit_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[3], ds="2026-12-16")
     assert "--step" in audit_cmd and "audit" in audit_cmd
 
 
@@ -726,6 +729,63 @@ def test_dbt_ci_workflow_scopes_oidc_to_job_and_repo_prs():
     assert "'tools/rules_athena.py'" in wf
     assert "'pipeline/merge_sql.py'" in wf
     assert 'DBT_SEND_ANONYMOUS_USAGE_STATS: "false"' in wf
+
+
+def test_ambiguous_glue_update_does_not_delete_promoted_staging_prefix(tmp_path):
+    cfg = dbt_handler.Config(
+        workgroup="sec-replay-dbt",
+        platform_bucket="sec-replay-platform-example",
+        landing_db="sec_replay_landing",
+        staged_db="sec_replay_staged",
+        curated_db="sec_replay_curated",
+        run_log_table="sec_replay_ops.run_log",
+        env_name="replay",
+        profiles_dir=tmp_path / "profiles",
+        target_path=tmp_path / "target",
+        log_path=tmp_path / "logs",
+    )
+    bucket, curated = cfg.platform_bucket, cfg.curated_db
+    old_geo_loc = f"s3://{bucket}/warehouse/{curated}/geo_ranges/uuid-prev"
+    glue, s3, athena = _make_fake_aws(
+        bucket, curated, existing_locs={"geo_ranges": (old_geo_loc, "")}
+    )
+
+    def ambiguous_update(DatabaseName, TableInput):  # noqa: N803
+        # Simulate server-side commit succeeding before transport error hits the client.
+        glue.tables[TableInput["Name"]] = TableInput
+        raise TimeoutError("simulated read timeout after commit")
+
+    glue.update_table = ambiguous_update
+
+    def ok_invoke(args):
+        model = args[args.index("--select") + 1]
+        dbt_vars = json.loads(args[args.index("--vars") + 1])
+        written_profile = yaml.safe_load((cfg.profiles_dir / "profiles.yml").read_text())
+        s3_dir = written_profile["security_event_lake"]["outputs"]["replay"]["s3_data_dir"]
+        stage_table = f"{model}{dbt_vars['stage_suffix']}"
+        glue.tables[stage_table] = {
+            "Name": stage_table,
+            "StorageDescriptor": {"Location": f"{s3_dir}/uuid-new", "Columns": []},
+            "PartitionKeys": [],
+            "TableType": "EXTERNAL_TABLE",
+            "Parameters": {"table_type": "ICEBERG"},
+        }
+        (cfg.target_path / "run_results.json").write_text(
+            json.dumps({"results": [{"unique_id": f"model.{model}", "status": "success"}]})
+        )
+        return True, None
+
+    with pytest.raises(TimeoutError, match="read timeout"):
+        dbt_handler.run_dbt_step(
+            {"step": "build", "select": ["geo_ranges"]},
+            config=cfg,
+            invoke=ok_invoke,
+            glue=glue,
+            s3=s3,
+            athena=athena,
+            now=lambda: datetime(2026, 12, 16, 5, 0, 0, tzinfo=UTC),
+        )
+    assert s3.deleted_prefixes == []
 
 
 def test_lambda_mp_lock_fallback_when_semlock_missing(monkeypatch):

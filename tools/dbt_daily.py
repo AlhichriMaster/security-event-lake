@@ -18,7 +18,7 @@ from typing import Any
 import boto3
 
 from pipeline import merge
-from transform.handler import Config, audit_run, run_dbt_step
+from transform.handler import OBSERVATION_MODELS, Config, audit_run, run_dbt_step
 
 ROOT = Path(__file__).resolve().parents[1]
 VALID_ENVS = frozenset({"security-live", "security-replay"})
@@ -67,7 +67,7 @@ def resolve_runtime_config(
     env_short = "live" if env == "security-live" else "replay"
 
     if all(os.environ.get(key) for key in REQUIRED_ENV_CONFIG):
-        return {
+        cfg = {
             "workgroup": os.environ["SEC_LAKE_DBT_WORKGROUP"],
             "platform_bucket": os.environ["SEC_LAKE_PLATFORM_BUCKET"],
             "landing_db": os.environ["SEC_LAKE_LANDING_DB"],
@@ -76,6 +76,9 @@ def resolve_runtime_config(
             "run_log_table": os.environ["SEC_LAKE_RUN_LOG_TABLE"],
             "env_name": env_short,
         }
+        if os.environ.get("SEC_LAKE_STATE_TABLE"):
+            cfg["state_table"] = os.environ["SEC_LAKE_STATE_TABLE"]
+        return cfg
 
     file_arg = outputs_file or os.environ.get("SEC_LAKE_TF_OUTPUTS_FILE")
     if file_arg:
@@ -85,7 +88,7 @@ def resolve_runtime_config(
         outputs = terraform_outputs(env, run=run)
 
     platform = outputs["platform"]
-    return {
+    cfg = {
         "workgroup": platform["dbt_workgroup"],
         "platform_bucket": platform["platform_bucket"],
         "landing_db": outputs["landing_database_name"],
@@ -94,6 +97,9 @@ def resolve_runtime_config(
         "run_log_table": platform["run_log_table"],
         "env_name": env_short,
     }
+    if outputs.get("state_table_name"):
+        cfg["state_table"] = outputs["state_table_name"]
+    return cfg
 
 
 def push_image(
@@ -189,6 +195,8 @@ def _summary_bucket(select: list[str] | None) -> str:
         return "dimensions"
     if select and set(select) <= {"v_authentication", "v_api_activity"}:
         return "views"
+    if select and set(select) <= set(OBSERVATION_MODELS):
+        return "observations"
     return "build"
 
 
@@ -231,6 +239,11 @@ def run_local(
     )
     glue = session.client("glue", region_name="us-east-1")
     s3 = session.client("s3", region_name="us-east-1")
+    state_tbl = (
+        session.resource("dynamodb", region_name="us-east-1").Table(cfg_values["state_table"])
+        if cfg_values.get("state_table")
+        else None
+    )
     state_path = Path(state_dir) if state_dir else None
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -242,6 +255,7 @@ def run_local(
             staged_db=cfg_values["staged_db"],
             curated_db=cfg_values["curated_db"],
             run_log_table=cfg_values["run_log_table"],
+            state_table=cfg_values.get("state_table"),
             env_name=cfg_values["env_name"],
             profiles_dir=tmp / "profiles",
             target_path=tmp / "target",
@@ -256,12 +270,13 @@ def run_local(
         if step in {"all", "build"}:
             if select:
                 summary = run_dbt_step(
-                    {"step": "build", "select": select},
+                    {"step": "build", "select": select, "run_date": effective_date},
                     config=cfg,
                     invoke=dbt_invoke,
                     glue=glue,
                     s3=s3,
                     athena=athena,
+                    state=state_tbl,
                 )
                 bucket = _summary_bucket(select)
                 results[bucket] = summary
@@ -287,16 +302,33 @@ def run_local(
                     s3=s3,
                     athena=athena,
                 )
+                results["observations"] = run_dbt_step(
+                    {
+                        "step": "build",
+                        "select": list(OBSERVATION_MODELS),
+                        "run_date": effective_date,
+                    },
+                    config=cfg,
+                    invoke=dbt_invoke,
+                    glue=glue,
+                    s3=s3,
+                    athena=athena,
+                    state=state_tbl,
+                )
         if step in {"all", "audit"}:
             dim_res = results.get("dimensions") or {}
             views_res = results.get("views") or {}
+            obs_res = results.get("observations") or {}
             if state_path is not None:
                 dim_file = state_path / "dimensions.json"
                 views_file = state_path / "views.json"
+                obs_file = state_path / "observations.json"
                 if not dim_res and dim_file.is_file():
                     dim_res = json.loads(dim_file.read_text(encoding="utf-8"))
                 if not views_res and views_file.is_file():
                     views_res = json.loads(views_file.read_text(encoding="utf-8"))
+                if not obs_res and obs_file.is_file():
+                    obs_res = json.loads(obs_file.read_text(encoding="utf-8"))
             results["audit"] = audit_run(
                 {
                     "step": "audit",
@@ -305,6 +337,7 @@ def run_local(
                     "started_at": effective_started_at,
                     "dimensions_result": dim_res,
                     "views_result": views_res,
+                    "observations_result": obs_res,
                 },
                 config=cfg,
                 athena=athena,

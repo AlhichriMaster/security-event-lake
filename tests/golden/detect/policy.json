@@ -47,7 +47,9 @@
         "arn:aws:glue:us-east-1:111111111111:database/sec_live_curated",
         "arn:aws:glue:us-east-1:111111111111:table/sec_live_curated/v_authentication",
         "arn:aws:glue:us-east-1:111111111111:table/sec_live_curated/v_api_activity",
-        "arn:aws:glue:us-east-1:111111111111:table/sec_live_curated/geo_ranges"
+        "arn:aws:glue:us-east-1:111111111111:table/sec_live_curated/geo_ranges",
+        "arn:aws:glue:us-east-1:111111111111:table/sec_live_curated/obs_principal_operation_daily",
+        "arn:aws:glue:us-east-1:111111111111:table/sec_live_curated/obs_key_location_daily"
       ],
       "Sid": "CuratedCatalog"
     },
@@ -59,6 +61,15 @@
         "arn:aws:s3:::platform-offline/warehouse/sec_live_curated/geo_ranges_data/*"
       ],
       "Sid": "CuratedGeoObjects"
+    },
+    {
+      "Action": "s3:GetObject",
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:s3:::platform-offline/warehouse/sec_live_curated/obs_principal_operation_daily/*",
+        "arn:aws:s3:::platform-offline/warehouse/sec_live_curated/obs_key_location_daily/*"
+      ],
+      "Sid": "CuratedObsObjects"
     },
     {
       "Action": [
@@ -79,6 +90,8 @@
             "warehouse/sec_live_staged/*",
             "warehouse/sec_live_curated/geo_ranges/*",
             "warehouse/sec_live_curated/geo_ranges_data/*",
+            "warehouse/sec_live_curated/obs_principal_operation_daily/*",
+            "warehouse/sec_live_curated/obs_key_location_daily/*",
             "athena-results/writer/*"
           ]
         }

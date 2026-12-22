@@ -979,8 +979,86 @@ write one row per execution to `ops.run_log` with `job = 'daily_dbt'` and
 `step = 'daily_dbt'`:
 
 - `rows_in`: always `0` (dbt reads curated inputs across multiple tables/views).
-- `rows_out`: total row count of promoted curated dimension tables
-  (`dim_principal` + `geo_ranges`), verified non-empty before atomic Glue promotion.
+- `rows_out`: total row count across promoted curated dimension tables
+  (`dim_principal` + `geo_ranges`) and daily observation tables
+  (`obs_principal_operation_daily` + `obs_key_location_daily`).
 - `bytes_scanned`: sum of `adapter_response.data_scanned_in_bytes` across dbt nodes.
 - `status` / `error`: `'succeeded'` with `NULL` error on success, or `'failed'` with a
-  sanitized error class name when `BuildDimensions` or `BuildEnrichmentViews` fails.
+  sanitized error class name when `BuildDimensions`, `BuildEnrichmentViews`, or
+  `BuildObservations` fails.
+
+## Daily observation tables, touched-day rebuild, and baseline gating (#33)
+
+Daily dbt step `BuildObservations` (`transform/handler.py`, mirrored by `build_observations`
+in `orchestration/airflow/dags/daily_dbt.py`) maintains two incremental Iceberg v2
+Parquet/ZSTD tables in `<prefix>_<env>_curated`, partitioned by `obs_date` (`DATE`) and
+updated via `incremental_strategy='merge'` with partition-scoped `incremental_predicates`:
+
+### `curated.obs_principal_operation_daily`
+
+Built from `staged.api_activity` (excluding null/empty `event_time`, `account_id`,
+`principal_key`, `event_source`, `event_name`). Unique key:
+`(obs_date, account_id, principal_key, event_source, event_name)`.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `obs_date` | `date` | UTC calendar date of `event_time` (partition key). |
+| `account_id` | `string` | 12-digit AWS account ID. |
+| `principal_key` | `string` | Stable identity key matching normaliser convention. |
+| `event_source` | `string` | AWS service source (e.g., `sts.amazonaws.com`). |
+| `event_name` | `string` | CloudTrail API operation name. |
+| `event_count` | `bigint` | Total matching calls on `obs_date` (`>= 1`). |
+| `success_count` | `bigint` | Calls where `error_code IS NULL` (`0..event_count`). |
+| `first_event_time` | `timestamp` | Minimum `event_time` (`timestamp(6)`) on `obs_date`. |
+| `last_event_time` | `timestamp` | Maximum `event_time` (`timestamp(6)`) on `obs_date`. |
+| `max_staged_at` | `timestamp` | Maximum `_staged_at` (`timestamp(6)`) among contributing rows. |
+| `_run_id` | `string` | dbt invocation ID. |
+| `_built_at` | `timestamp` | UTC build timestamp (`timestamp(6)`). |
+| `_source_start_date` | `date` | Earliest `obs_date` included in this build. |
+| `_source_end_date` | `date` | Latest `obs_date` included in this build. |
+
+### `curated.obs_key_location_daily`
+
+Built from `curated.v_api_activity` (enforcing `geo_ranges -> v_api_activity -> obs_key_location_daily`
+and reusing `/16` bucket range joins + D6 IPv6 skip). Excludes null/empty `event_time`,
+`account_id`, and `access_key_id`, and emits independent `country` and `asn` rows so both
+dimensions are tracked independently with non-null keys. Unique key:
+`(obs_date, account_id, access_key_id, location_kind, location_value)`.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `obs_date` | `date` | UTC calendar date of `event_time` (partition key). |
+| `account_id` | `string` | 12-digit AWS account ID. |
+| `access_key_id` | `string` | IAM access key identifier. |
+| `location_kind` | `string` | `country` or `asn`. |
+| `location_value` | `string` | ISO country code (`country`) or stringified ASN (`asn`). |
+| `event_count` | `bigint` | Total enriched calls matching this grain on `obs_date` (`>= 1`). |
+| `first_event_time` | `timestamp` | Minimum `event_time` (`timestamp(6)`) on `obs_date`. |
+| `last_event_time` | `timestamp` | Maximum `event_time` (`timestamp(6)`) on `obs_date`. |
+| `max_staged_at` | `timestamp` | Maximum `_staged_at` (`timestamp(6)`) among contributing rows. |
+| `geo_version` | `string` | Non-empty GeoLite2 release version (`MAX(geo_version)`). |
+| `_run_id` | `string` | dbt invocation ID. |
+| `_built_at` | `timestamp` | UTC build timestamp (`timestamp(6)`). |
+| `_source_start_date` | `date` | Earliest `obs_date` included in this build. |
+| `_source_end_date` | `date` | Latest `obs_date` included in this build. |
+
+### Touched-day rebuild & DynamoDB baseline markers (`STATE/STATE`)
+
+- On a normal daily run (no explicit `start`/`end` vars), `transform/handler.py` reads
+  `STATE/STATE.merged_through` (freezing `obs_staged_cutoff`) and `obs_staged_through`.
+- When both `obs_*` tables already exist in Glue and `obs_staged_through` is set, it queries
+  distinct `CAST(event_time AS DATE)` values from `staged.api_activity` with `_staged_at` in
+  `[obs_staged_through, merged_through]` and passes them as `obs_touched_dates` (an empty list
+  triggers a `1 = 0` no-op merge while still executing dbt tests).
+- On initial build (missing table or missing `obs_staged_through`), dbt builds full history up
+  to `obs_staged_cutoff`.
+- Only after both models **and** all dbt tests succeed (and only on normal un-bounded runs
+  when `merged_through` is present), `obs_built_through` advances forward-only to
+  `min(run_date - 1 day, merged_through.date() - 1 day)` and `obs_staged_through` advances
+  forward-only to `merged_through`. Failures and bounded backfills leave both markers untouched.
+- `sec-<env>-daily-dbt` holds least-privilege `dynamodb:GetItem` and `dynamodb:UpdateItem`
+  scoped strictly to `LeadingKeys == ["STATE"]`; `sec-<env>-detect` holds read-only Glue/S3
+  access to `obs_principal_operation_daily` and `obs_key_location_daily`.
+- `pipeline/detect.py:baseline_ready()` fails closed on missing or malformed `obs_built_through`
+  and skips `requires_baseline: true` rules with a `baseline_gated` ops SNS notification when
+  `obs_built_through < slot_date - 1 day`.

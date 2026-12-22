@@ -266,12 +266,21 @@ def test_horizon_context_and_day_bounds():
     longer = detect.render(RULE, SLOT, detect.Config("w", "db", "t", horizon_hours=48))
     assert ts("2026-12-11 14:05:00.000000") in longer
     curated_sql = detect.render(
-        RULE | {"sql_text": "SELECT * FROM $v_authentication JOIN $v_api_activity ON true"},
+        RULE
+        | {
+            "sql_text": (
+                "SELECT * FROM $v_authentication JOIN $v_api_activity ON true "
+                "JOIN $obs_principal_operation_daily ON true "
+                "JOIN $obs_key_location_daily ON true"
+            )
+        },
         SLOT,
         detect.Config("w", "db", "t", curated_db="curated_db"),
     )
     assert '"curated_db"."v_authentication"' in curated_sql
     assert '"curated_db"."v_api_activity"' in curated_sql
+    assert '"curated_db"."obs_principal_operation_daily"' in curated_sql
+    assert '"curated_db"."obs_key_location_daily"' in curated_sql
 
 
 @pytest.mark.parametrize(
@@ -518,6 +527,10 @@ def test_detect_deadline_stops_running_queries():
         ({"obs_built_through": "2026-12-11"}, False),
         ({"obs_built_through": "2026-12-12"}, True),
         ({"obs_built_through": "2026-12-13"}, True),
+        ({"obs_built_through": "2026-12-13T05:00:00Z"}, False),
+        ({"obs_built_through": "not-a-date"}, False),
+        ({"obs_built_through": "2026-13-45"}, False),
+        ({"obs_built_through": 20261213}, False),
     ],
 )
 def test_baseline_gating(markers, ready):

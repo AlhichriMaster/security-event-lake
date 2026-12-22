@@ -417,6 +417,7 @@ def build_seed_data() -> dict[str, tuple[tuple[dict[str, str], ...], list[dict[s
                     "arn": f"arn:aws:iam::{acct}:user/alice",
                     "accountId": acct,
                     "userName": "alice",
+                    "accessKeyId": "AKIAEXAMPLE00001",
                 },
                 "eventTime": "2026-12-15T12:01:00Z",
                 "eventSource": "sts.amazonaws.com",
@@ -432,7 +433,60 @@ def build_seed_data() -> dict[str, tuple[tuple[dict[str, str], ...], list[dict[s
                 "managementEvent": True,
                 "recipientAccountId": acct,
             }
-        )
+        ),
+        map_cloudtrail(
+            {
+                "eventVersion": "1.11",
+                "userIdentity": {
+                    "type": "IAMUser",
+                    "principalId": "AIDAEXAMPLEALICE1",
+                    "arn": f"arn:aws:iam::{acct}:user/alice",
+                    "accountId": acct,
+                    "userName": "alice",
+                    "accessKeyId": "AKIAEXAMPLE00001",
+                },
+                "eventTime": "2026-12-14T09:30:00Z",
+                "eventSource": "s3.amazonaws.com",
+                "eventName": "ListBuckets",
+                "awsRegion": "us-east-1",
+                "sourceIPAddress": "198.51.100.10",
+                "userAgent": "ci-seed",
+                "requestParameters": None,
+                "responseElements": None,
+                "errorCode": "AccessDenied",
+                "eventID": "22222222-2222-4222-8222-000000000004",
+                "readOnly": True,
+                "eventType": "AwsApiCall",
+                "managementEvent": True,
+                "recipientAccountId": acct,
+            }
+        ),
+        map_cloudtrail(
+            {
+                "eventVersion": "1.11",
+                "userIdentity": {
+                    "type": "IAMUser",
+                    "principalId": "AIDAEXAMPLEALICE1",
+                    "arn": f"arn:aws:iam::{acct}:user/alice",
+                    "accountId": acct,
+                    "userName": "alice",
+                    "accessKeyId": "AKIAEXAMPLE00001",
+                },
+                "eventTime": "2026-12-15T12:05:00Z",
+                "eventSource": "ec2.amazonaws.com",
+                "eventName": "DescribeInstances",
+                "awsRegion": "us-east-1",
+                "sourceIPAddress": "2001:db8::1",
+                "userAgent": "ci-seed",
+                "requestParameters": None,
+                "responseElements": None,
+                "eventID": "22222222-2222-4222-8222-000000000005",
+                "readOnly": True,
+                "eventType": "AwsApiCall",
+                "managementEvent": True,
+                "recipientAccountId": acct,
+            }
+        ),
     ]
 
     return {

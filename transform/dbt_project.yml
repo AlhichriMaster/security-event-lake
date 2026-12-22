@@ -21,6 +21,8 @@ vars:
   ingest_date: null
   refresh_run_id: null
   stage_suffix: null
+  obs_touched_dates: null
+  obs_staged_cutoff: null
 
 models:
   security_event_lake:
