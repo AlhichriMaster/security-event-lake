@@ -11,6 +11,7 @@ dev = [
     "boto3>=1.42",
     "duckdb==1.4.3",
     "hypothesis>=6.120",
+    "jinja2>=3.1",
     "jsonschema>=4.23",
     "moto[cloudwatch,dynamodb,s3,sns,sqs]==5.2.7",
     "pyarrow==24.*",
