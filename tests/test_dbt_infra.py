@@ -98,14 +98,35 @@ def test_dbt_policy_enforces_adr4_single_writer_and_least_privilege(tmp_path):
         for res in curated_res
     )
     assert f"arn:aws:glue:us-east-1:{ACCOUNT}:userDefinedFunction/sec_live_curated/*" in curated_res
-    assert statements["StateMarker"] == {
-        "Sid": "StateMarker",
+    assert "StateMarker" not in statements
+    assert statements["StateMarkerRead"] == {
+        "Sid": "StateMarkerRead",
         "Effect": "Allow",
-        "Action": ["dynamodb:GetItem", "dynamodb:UpdateItem"],
+        "Action": "dynamodb:GetItem",
         "Resource": f"arn:aws:dynamodb:us-east-1:{ACCOUNT}:table/sec-live-state",
         "Condition": {
             "ForAllValues:StringEquals": {"dynamodb:LeadingKeys": ["STATE"]},
             "Null": {"dynamodb:LeadingKeys": "false"},
+        },
+    }
+    assert statements["StateMarkerWrite"] == {
+        "Sid": "StateMarkerWrite",
+        "Effect": "Allow",
+        "Action": "dynamodb:UpdateItem",
+        "Resource": f"arn:aws:dynamodb:us-east-1:{ACCOUNT}:table/sec-live-state",
+        "Condition": {
+            "ForAllValues:StringEquals": {
+                "dynamodb:LeadingKeys": ["STATE"],
+                "dynamodb:Attributes": [
+                    "PK",
+                    "SK",
+                    "obs_built_through",
+                    "obs_staged_through",
+                    "obs_build_status",
+                ],
+            },
+            "StringEqualsIfExists": {"dynamodb:ReturnValues": "NONE"},
+            "Null": {"dynamodb:LeadingKeys": "false", "dynamodb:Attributes": "false"},
         },
     }
 
@@ -186,6 +207,7 @@ def test_step_functions_asl_matches_airflow_dag_1_to_1():
     assert "observations_result.$" in asl["States"]["AuditRun"]["Parameters"]["Payload"]
     for audit_state in ("AuditRun", "AuditFailure"):
         retries = asl["States"][audit_state]["Retry"]
-        assert any(
-            {"MergeFailure", "States.TaskFailed"} <= set(entry["ErrorEquals"]) for entry in retries
-        ), audit_state
+        assert any(entry["ErrorEquals"] == ["MergeFailure"] for entry in retries), audit_state
+        assert all("States.TaskFailed" not in entry["ErrorEquals"] for entry in retries), (
+            audit_state
+        )

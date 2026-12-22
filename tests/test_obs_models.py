@@ -67,8 +67,11 @@ def _render_dbt_sql(
         config=_config,
         source=_source,
         ref=_ref,
+        this='"curated"."obs_table"',
         is_incremental=lambda: is_incremental,
+        should_full_refresh=lambda: False,
         invocation_id=invocation_id,
+        delete_obs_partitions=lambda *_args: "",
     )
     rendered = env.from_string(path.read_text(encoding="utf-8")).render()
     return rendered, captured
@@ -115,28 +118,31 @@ def _setup_duckdb_with_events(api_events: list[dict], geo_entries: list[dict] | 
     return con
 
 
-def _apply_incremental_merge(
+def _apply_partition_replace(
     con: duckdb.DuckDBPyConnection,
     table_name: str,
     src_sql: str,
-    unique_keys: list[str],
-    inc_preds: list[str] | None,
+    *,
+    touched_dates: list[str] | None = None,
+    start: str | None = None,
+    end: str | None = None,
 ) -> None:
-    """Emulate dbt-athena Iceberg MERGE INTO using DuckDB delete+insert on unique keys + preds."""
+    """Emulate pre_hook whole-partition DELETE + append for dbt-athena Iceberg tables."""
     con.execute(f'CREATE OR REPLACE TEMP TABLE "_src_{table_name}" AS {_transpile(src_sql)}')  # noqa: S608
-    if inc_preds == ["1 = 0"]:
+    if touched_dates == []:
         return
+    if start is not None or end is not None:
+        preds = []
+        if start is not None:
+            preds.append(f"obs_date >= DATE '{start}'")
+        if end is not None:
+            preds.append(f"obs_date <= DATE '{end}'")
+        con.execute(f'DELETE FROM "curated"."{table_name}" WHERE {" AND ".join(preds)}')  # noqa: S608
+    elif touched_dates:
+        date_lits = ", ".join(f"DATE '{d}'" for d in sorted(touched_dates))
+        con.execute(f'DELETE FROM "curated"."{table_name}" WHERE obs_date IN ({date_lits})')  # noqa: S608
     cols = [r[0] for r in con.execute(f'DESCRIBE "curated"."{table_name}"').fetchall()]
     quoted_cols = ", ".join(f'"{c}"' for c in cols)
-    key_eq = " AND ".join(f'target."{k}" = src."{k}"' for k in unique_keys)
-    pred_sql = ""
-    if inc_preds:
-        pred_sql = " AND (" + " AND ".join(_transpile(p) for p in inc_preds) + ")"
-    con.execute(
-        f'DELETE FROM "curated"."{table_name}" AS target '  # noqa: S608
-        f'USING "_src_{table_name}" AS src '
-        f"WHERE {key_eq}{pred_sql}"
-    )
     con.execute(
         f'INSERT INTO "curated"."{table_name}" ({quoted_cols}) '  # noqa: S608
         f'SELECT {quoted_cols} FROM "_src_{table_name}"'
@@ -244,10 +250,10 @@ def test_obs_models_initial_touched_day_empty_and_bounded_builds_in_duckdb():
         dbt_vars={"obs_staged_cutoff": cutoff},
         invocation_id="inv-init",
     )
-    assert p_cfg["incremental_strategy"] == "merge"
-    assert k_cfg["incremental_strategy"] == "merge"
-    assert p_cfg["incremental_predicates"] is None
-    assert k_cfg["incremental_predicates"] is None
+    assert p_cfg["incremental_strategy"] == "append"
+    assert k_cfg["incremental_strategy"] == "append"
+    assert "delete_obs_partitions" in p_cfg["pre_hook"]
+    assert "delete_obs_partitions" in k_cfg["pre_hook"]
     con.execute(f'CREATE TABLE "curated"."obs_principal_operation_daily" AS {_transpile(p_sql)}')
     con.execute(f'CREATE TABLE "curated"."obs_key_location_daily" AS {_transpile(k_sql)}')
 
@@ -300,35 +306,29 @@ def test_obs_models_initial_touched_day_empty_and_bounded_builds_in_duckdb():
         "obs_touched_dates": ["2026-12-15", "2026-12-13"],
         "obs_staged_cutoff": "2026-12-16 05:00:00.000000",
     }
-    p_inc, p_inc_cfg = _render_dbt_sql(
+    p_inc, _ = _render_dbt_sql(
         MODELS_DIR / "obs_principal_operation_daily.sql",
         is_incremental=True,
         dbt_vars=inc_vars,
         invocation_id="inv-inc",
     )
-    k_inc, k_inc_cfg = _render_dbt_sql(
+    k_inc, _ = _render_dbt_sql(
         MODELS_DIR / "obs_key_location_daily.sql",
         is_incremental=True,
         dbt_vars=inc_vars,
         invocation_id="inv-inc",
     )
-    assert p_inc_cfg["incremental_predicates"] == [
-        "target.obs_date IN (DATE '2026-12-13', DATE '2026-12-15')"
-    ]
-    assert k_inc_cfg["incremental_predicates"] == p_inc_cfg["incremental_predicates"]
-    _apply_incremental_merge(
+    _apply_partition_replace(
         con,
         "obs_principal_operation_daily",
         p_inc,
-        p_inc_cfg["unique_key"],
-        p_inc_cfg["incremental_predicates"],
+        touched_dates=inc_vars["obs_touched_dates"],
     )
-    _apply_incremental_merge(
+    _apply_partition_replace(
         con,
         "obs_key_location_daily",
         k_inc,
-        k_inc_cfg["unique_key"],
-        k_inc_cfg["incremental_predicates"],
+        touched_dates=inc_vars["obs_touched_dates"],
     )
 
     # Day 13 updated (2 -> 3), Day 14 untouched (still inv-init), Day 15 added (1).
@@ -352,18 +352,45 @@ def test_obs_models_initial_touched_day_empty_and_bounded_builds_in_duckdb():
     assert k_after[(date(2026, 12, 14), "country", "CA")] == (1, "inv-init")
     assert k_after[(date(2026, 12, 15), "asn", "64513")] == (1, "inv-inc")
 
+    # 2b. GeoLite refresh moves 198.51.100.0/24 from US/64512 -> CA/64599 on touched day 2026-12-13.
+    # Whole-partition replace must remove the stale US/64512 rows so day 13 is NOT double-counted.
+    con.execute(
+        "UPDATE \"curated\".\"geo_ranges\" SET geo_country = 'CA', geo_version = 'city=v2;asn=v2' "
+        "WHERE range_kind = 'city' AND network = '198.51.100.0/24'"
+    )
+    con.execute(
+        'UPDATE "curated"."geo_ranges" SET asn = 64599, geo_version = \'city=v2;asn=v2\' '
+        "WHERE range_kind = 'asn' AND network = '198.51.100.0/24'"
+    )
+    geo_inc, _ = _render_dbt_sql(
+        MODELS_DIR / "obs_key_location_daily.sql",
+        is_incremental=True,
+        dbt_vars={
+            "obs_touched_dates": ["2026-12-13"],
+            "obs_staged_cutoff": "2026-12-16 05:00:00.000000",
+        },
+        invocation_id="inv-geo-v2",
+    )
+    _apply_partition_replace(con, "obs_key_location_daily", geo_inc, touched_dates=["2026-12-13"])
+    day13_k = {
+        (r[3], r[4]): r[5]
+        for r in con.execute(
+            'SELECT * FROM "curated"."obs_key_location_daily" WHERE obs_date = DATE \'2026-12-13\''
+        ).fetchall()
+    }
+    assert day13_k == {("country", "CA"): 3, ("asn", "64599"): 3}
+
     # 3. Empty obs_touched_dates=[] must produce a safe 1 = 0 no-op without invalid IN ().
-    empty_sql, empty_cfg = _render_dbt_sql(
+    empty_sql, _ = _render_dbt_sql(
         MODELS_DIR / "obs_principal_operation_daily.sql",
         is_incremental=True,
         dbt_vars={"obs_touched_dates": []},
     )
-    assert empty_cfg["incremental_predicates"] == ["1 = 0"]
     assert "IN ()" not in empty_sql
     assert "AND 1 = 0" in empty_sql
 
     # 4. Bounded start/end backfill overrides touched dates.
-    bound_sql, bound_cfg = _render_dbt_sql(
+    bound_sql, _ = _render_dbt_sql(
         MODELS_DIR / "obs_key_location_daily.sql",
         is_incremental=True,
         dbt_vars={
@@ -372,10 +399,7 @@ def test_obs_models_initial_touched_day_empty_and_bounded_builds_in_duckdb():
             "obs_touched_dates": ["2026-12-13"],
         },
     )
-    assert bound_cfg["incremental_predicates"] == [
-        "target.obs_date >= DATE '2026-12-14'",
-        "target.obs_date <= DATE '2026-12-14'",
-    ]
+    assert "2026-12-14" in bound_sql
     assert "2026-12-13" not in bound_sql
 
     # Invariants remain clean after incremental merge.
@@ -414,19 +438,20 @@ class _FakeStateTable:
         *,
         Key,  # noqa: N803
         UpdateExpression,  # noqa: N803
-        ConditionExpression,  # noqa: N803
         ExpressionAttributeNames,  # noqa: N803
         ExpressionAttributeValues,  # noqa: N803
+        ConditionExpression=None,  # noqa: N803
     ):
         assert Key == merge.STATE_KEY
-        assert UpdateExpression == "SET #attr = :new"
+        assert UpdateExpression == "SET #attr = :new" or UpdateExpression == "SET #attr = :val"
         attr = ExpressionAttributeNames["#attr"]
-        new_val = ExpressionAttributeValues[":new"]
-        assert ConditionExpression == "attribute_not_exists(#attr) OR #attr < :new"
-        if attr in self.item and self.item[attr] >= new_val:
-            exc = RuntimeError("stale")
-            exc.response = {"Error": {"Code": "ConditionalCheckFailedException"}}
-            raise exc
+        new_val = ExpressionAttributeValues.get(":new", ExpressionAttributeValues.get(":val"))
+        if ConditionExpression is not None:
+            assert ConditionExpression == "attribute_not_exists(#attr) OR #attr < :new"
+            if attr in self.item and self.item[attr] >= new_val:
+                exc = RuntimeError("stale")
+                exc.response = {"Error": {"Code": "ConditionalCheckFailedException"}}
+                raise exc
         self.item[attr] = new_val
 
 
@@ -639,3 +664,64 @@ def test_obs_marker_advancement_and_detect_gating_end_to_end(tmp_path):
     assert res_ready["skipped"] == []
     assert sorted(res_ready["queries"]) == ["baseline_rule", "plain_rule"]
     assert sns_ready.messages == []
+    assert state.item["obs_build_status"] == "ready"
+
+    # 6. A failed bounded backfill closes the gate via obs_build_status until next success.
+    with pytest.raises(dbt_handler.DbtJobError):
+        dbt_handler.run_dbt_step(
+            {
+                "step": "build",
+                "select": list(dbt_handler.OBSERVATION_MODELS),
+                "run_date": "2026-12-16",
+                "vars": {"start": "2026-12-10", "end": "2026-12-12"},
+            },
+            config=cfg,
+            invoke=make_invoke([], ok=False),
+            glue=_FakeGlue(set(dbt_handler.OBSERVATION_MODELS)),
+            s3=SimpleNamespace(),
+            athena=obs_athena,
+            state=state,
+        )
+    assert state.item["obs_build_status"] == "failed"
+    res_closed, sns_closed = run_detect_with(state)
+    assert res_closed["skipped"] == ["baseline_rule"]
+    assert len(sns_closed.messages) == 1
+
+    # 6b. A passing bounded backfill must NOT reopen a gate closed by a failed build.
+    dbt_handler.run_dbt_step(
+        {
+            "step": "build",
+            "select": list(dbt_handler.OBSERVATION_MODELS),
+            "run_date": "2026-12-16",
+            "vars": {"start": "2026-12-10", "end": "2026-12-12"},
+        },
+        config=cfg,
+        invoke=make_invoke([], ok=True),
+        glue=_FakeGlue(set(dbt_handler.OBSERVATION_MODELS)),
+        s3=SimpleNamespace(),
+        athena=obs_athena,
+        state=state,
+    )
+    assert state.item["obs_build_status"] == "failed"
+    res_still_closed, sns_still_closed = run_detect_with(state)
+    assert res_still_closed["skipped"] == ["baseline_rule"]
+    assert len(sns_still_closed.messages) == 1
+
+    # 7. Next passing unbounded build reopens the gate.
+    dbt_handler.run_dbt_step(
+        {
+            "step": "build",
+            "select": list(dbt_handler.OBSERVATION_MODELS),
+            "run_date": "2026-12-16",
+        },
+        config=cfg,
+        invoke=make_invoke([], ok=True),
+        glue=_FakeGlue(set(dbt_handler.OBSERVATION_MODELS)),
+        s3=SimpleNamespace(),
+        athena=obs_athena,
+        state=state,
+    )
+    assert state.item["obs_build_status"] == "ready"
+    res_reopen, sns_reopen = run_detect_with(state)
+    assert res_reopen["skipped"] == []
+    assert sns_reopen.messages == []

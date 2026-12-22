@@ -4,33 +4,15 @@
 {%- set staged_cutoff = var('obs_staged_cutoff', none) -%}
 {%- set has_bounds = start_var is not none or end_var is not none -%}
 {%- set touched = (touched_raw | sort) if touched_raw is not none else none -%}
-{%- if has_bounds -%}
-  {%- set inc_preds = [] -%}
-  {%- if start_var is not none -%}
-    {%- do inc_preds.append("target.obs_date >= DATE '" ~ start_var ~ "'") -%}
-  {%- endif -%}
-  {%- if end_var is not none -%}
-    {%- do inc_preds.append("target.obs_date <= DATE '" ~ end_var ~ "'") -%}
-  {%- endif -%}
-{%- elif touched is not none -%}
-  {%- if touched | length == 0 -%}
-    {%- set inc_preds = ['1 = 0'] -%}
-  {%- else -%}
-    {%- set inc_preds = ["target.obs_date IN (DATE '" ~ (touched | join("', DATE '")) ~ "')"] -%}
-  {%- endif -%}
-{%- else -%}
-  {%- set inc_preds = none -%}
-{%- endif -%}
 {{
   config(
     materialized='incremental',
     table_type='iceberg',
-    incremental_strategy='merge',
+    incremental_strategy='append',
     format='parquet',
     write_compression='zstd',
     partitioned_by=['obs_date'],
-    unique_key=['obs_date', 'account_id', 'principal_key', 'event_source', 'event_name'],
-    incremental_predicates=inc_preds
+    pre_hook="{{ delete_obs_partitions(var('start', none), var('end', none), var('obs_touched_dates', none)) }}"
   )
 }}
 

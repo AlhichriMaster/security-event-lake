@@ -992,7 +992,9 @@ write one row per execution to `ops.run_log` with `job = 'daily_dbt'` and
 Daily dbt step `BuildObservations` (`transform/handler.py`, mirrored by `build_observations`
 in `orchestration/airflow/dags/daily_dbt.py`) maintains two incremental Iceberg v2
 Parquet/ZSTD tables in `<prefix>_<env>_curated`, partitioned by `obs_date` (`DATE`) and
-updated via `incremental_strategy='merge'` with partition-scoped `incremental_predicates`:
+updated via whole-partition replacement (`pre_hook` `DELETE FROM {{ this }}` scoped to
+touched dates or bounded `start`/`end`, followed by `incremental_strategy='append'`) so
+stale rows removed by a GeoLite refresh or re-normalisation never double-count:
 
 ### `curated.obs_principal_operation_daily`
 
@@ -1055,10 +1057,16 @@ dimensions are tracked independently with non-null keys. Unique key:
 - Only after both models **and** all dbt tests succeed (and only on normal un-bounded runs
   when `merged_through` is present), `obs_built_through` advances forward-only to
   `min(run_date - 1 day, merged_through.date() - 1 day)` and `obs_staged_through` advances
-  forward-only to `merged_through`. Failures and bounded backfills leave both markers untouched.
-- `sec-<env>-daily-dbt` holds least-privilege `dynamodb:GetItem` and `dynamodb:UpdateItem`
-  scoped strictly to `LeadingKeys == ["STATE"]`; `sec-<env>-detect` holds read-only Glue/S3
-  access to `obs_principal_operation_daily` and `obs_key_location_daily`.
+  forward-only to `merged_through`. Before running `dbt build` (including bounded backfills),
+  `obs_build_status` is set to `'building'`; failures leave it `'failed'` (closing the gate
+  even if `obs_built_through` was previously fresh), and only a passing build + test run sets
+  it back to `'ready'`.
+- `sec-<env>-daily-dbt` holds least-privilege `dynamodb:GetItem` (`StateMarkerRead`) and
+  attribute-scoped `dynamodb:UpdateItem` (`StateMarkerWrite`) limited strictly to
+  `LeadingKeys == ["STATE"]` and attributes `PK`, `SK`, `obs_built_through`,
+  `obs_staged_through`, and `obs_build_status` (`ReturnValues == "NONE"`). `sec-<env>-detect`
+  holds read-only Glue/S3 access to `obs_principal_operation_daily` and
+  `obs_key_location_daily`.
 - `pipeline/detect.py:baseline_ready()` fails closed on missing or malformed `obs_built_through`
-  and skips `requires_baseline: true` rules with a `baseline_gated` ops SNS notification when
-  `obs_built_through < slot_date - 1 day`.
+  or when `obs_build_status` is not `'ready'` (or absent), and skips `requires_baseline: true`
+  rules with a `baseline_gated` ops SNS notification when `obs_built_through < slot_date - 1 day`.

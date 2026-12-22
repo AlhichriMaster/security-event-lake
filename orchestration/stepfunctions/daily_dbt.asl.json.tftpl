@@ -151,7 +151,7 @@
           "MaxAttempts": 4
         },
         {
-          "ErrorEquals": ["MergeFailure", "States.TaskFailed"],
+          "ErrorEquals": ["MergeFailure"],
           "IntervalSeconds": 5,
           "BackoffRate": 2,
           "MaxAttempts": 3
@@ -176,7 +176,7 @@
       "ResultPath": "$.audit_result",
       "Retry": [
         {
-          "ErrorEquals": ["MergeFailure", "States.TaskFailed"],
+          "ErrorEquals": ["MergeFailure"],
           "IntervalSeconds": 5,
           "BackoffRate": 2,
           "MaxAttempts": 3

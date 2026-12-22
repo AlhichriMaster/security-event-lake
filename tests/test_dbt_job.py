@@ -358,11 +358,16 @@ def test_transform_handler_build_and_audit(tmp_path):
             now=lambda: datetime(2026, 12, 16, 5, 3, 0, tzinfo=UTC),
         )
 
-    # Audit success writes real rows_out and bytes_scanned (rows_in = 0).
-    audit_athena = SimpleNamespace(executed=[])
-    audit_athena.execute = lambda statement, **kwargs: audit_athena.executed.append(
-        (statement, kwargs)
-    )
+    # Audit success writes real rows_out and bytes_scanned (rows_in = 0), and is idempotent.
+    audit_athena = SimpleNamespace(executed=[], existing_count=0)
+
+    def _audit_exec(statement, **kwargs):
+        audit_athena.executed.append((statement, kwargs))
+        if kwargs.get("check") == "audit_exists":
+            return SimpleNamespace(rows=[[str(audit_athena.existing_count)]], updated=None)
+        return SimpleNamespace(rows=[], updated=None)
+
+    audit_athena.execute = _audit_exec
     audit_out = dbt_handler.audit_run(
         {
             "step": "audit",
@@ -382,9 +387,27 @@ def test_transform_handler_build_and_audit(tmp_path):
     assert audit_out["rows_out"] == 100
     assert audit_out["bytes_scanned"] == 2800
     assert audit_out["duration_ms"] == 65_000
-    assert "'daily_dbt'" in audit_athena.executed[0][0]
-    assert "'daily-20261216'" in audit_athena.executed[0][0]
+    assert audit_out["deduplicated"] is False
+    assert "'daily_dbt'" in audit_athena.executed[1][0]
+    assert "'daily-20261216'" in audit_athena.executed[1][0]
 
+    # Retrying an already-recorded audit row skips the INSERT.
+    audit_athena.existing_count = 1
+    dup_out = dbt_handler.audit_run(
+        {
+            "step": "audit",
+            "run_date": "2026-12-16",
+            "execution_arn": "arn:aws:states:us-east-1:111111111111:execution:sm:daily-20261216",
+            "started_at": "2026-12-16T05:00:00Z",
+        },
+        config=cfg,
+        athena=audit_athena,
+        now=lambda: datetime(2026, 12, 16, 5, 1, 6, tzinfo=UTC),
+    )
+    assert dup_out["deduplicated"] is True
+    assert len(audit_athena.executed) == 3
+
+    audit_athena.existing_count = 0
     fail_audit = dbt_handler.audit_run(
         {
             "step": "audit",
@@ -400,7 +423,7 @@ def test_transform_handler_build_and_audit(tmp_path):
     )
     assert fail_audit["status"] == "failed"
     assert fail_audit["error"] == "DbtJobError"
-    assert "sensitive SQL omitted" not in audit_athena.executed[1][0]
+    assert "sensitive SQL omitted" not in audit_athena.executed[4][0]
 
 
 def test_airflow_dag_defaults_to_replay_and_builds_commands(monkeypatch):
@@ -470,6 +493,19 @@ def test_dbt_ci_seeds_runs_and_cleans_views_tables_and_s3():
         def get_query_execution(self, QueryExecutionId):  # noqa: N803
             return {"QueryExecution": {"Status": {"State": "SUCCEEDED"}}}
 
+        def get_paginator(self, name):
+            assert name == "get_query_results"
+
+            class Paginator:
+                def paginate(self, QueryExecutionId):  # noqa: N803
+                    sql = statements[int(QueryExecutionId.split("-")[1])]
+                    val = "5" if "obs_principal_operation_daily" in sql else "6"
+                    yield {
+                        "ResultSet": {"Rows": [{"Data": [{}]}, {"Data": [{"VarCharValue": val}]}]}
+                    }
+
+            return Paginator()
+
     class FakeGlue:
         def get_paginator(self, name):
             assert name == "get_tables"
@@ -523,6 +559,8 @@ def test_dbt_ci_seeds_runs_and_cleans_views_tables_and_s3():
     text = out.getvalue()
     assert "seeded 6 source tables" in text
     assert "dbt build: 1 passed, 0 failed" in text
+    assert "dbt build (incremental): 1 passed, 0 failed" in text
+    assert "dbt build (empty no-op): 1 passed, 0 failed" in text
     assert "dbt-ci: 0 failure(s)" in text
     assert "sec-live-platform-example" not in text
 
@@ -623,11 +661,16 @@ def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path):
 
         def get_paginator(self, name):
             assert name == "get_query_results"
-            return SimpleNamespace(
-                paginate=lambda **kw: [
-                    {"ResultSet": {"Rows": [{"Data": [{}]}, {"Data": [{"VarCharValue": "7"}]}]}}
+
+            def _paginate(**kw):
+                qid = int(kw["QueryExecutionId"].split("-")[1])
+                sql = queries[qid - 1]
+                val = "0" if "run_log" in sql else "7"
+                return [
+                    {"ResultSet": {"Rows": [{"Data": [{}]}, {"Data": [{"VarCharValue": val}]}]}}
                 ]
-            )
+
+            return SimpleNamespace(paginate=_paginate)
 
     def fake_session_factory(**kw):
         return SimpleNamespace(
@@ -757,35 +800,69 @@ def test_ambiguous_glue_update_does_not_delete_promoted_staging_prefix(tmp_path)
 
     glue.update_table = ambiguous_update
 
-    def ok_invoke(args):
-        model = args[args.index("--select") + 1]
-        dbt_vars = json.loads(args[args.index("--vars") + 1])
-        written_profile = yaml.safe_load((cfg.profiles_dir / "profiles.yml").read_text())
-        s3_dir = written_profile["security_event_lake"]["outputs"]["replay"]["s3_data_dir"]
-        stage_table = f"{model}{dbt_vars['stage_suffix']}"
-        glue.tables[stage_table] = {
-            "Name": stage_table,
-            "StorageDescriptor": {"Location": f"{s3_dir}/uuid-new", "Columns": []},
-            "PartitionKeys": [],
-            "TableType": "EXTERNAL_TABLE",
-            "Parameters": {"table_type": "ICEBERG"},
-        }
-        (cfg.target_path / "run_results.json").write_text(
-            json.dumps({"results": [{"unique_id": f"model.{model}", "status": "success"}]})
-        )
-        return True, None
+    def make_ok_invoke(target_glue):
+        def _invoke(args):
+            model = args[args.index("--select") + 1]
+            dbt_vars = json.loads(args[args.index("--vars") + 1])
+            written_profile = yaml.safe_load((cfg.profiles_dir / "profiles.yml").read_text())
+            s3_dir = written_profile["security_event_lake"]["outputs"]["replay"]["s3_data_dir"]
+            stage_table = f"{model}{dbt_vars['stage_suffix']}"
+            target_glue.tables[stage_table] = {
+                "Name": stage_table,
+                "StorageDescriptor": {"Location": f"{s3_dir}/uuid-new", "Columns": []},
+                "PartitionKeys": [],
+                "TableType": "EXTERNAL_TABLE",
+                "Parameters": {"table_type": "ICEBERG"},
+            }
+            (cfg.target_path / "run_results.json").write_text(
+                json.dumps({"results": [{"unique_id": f"model.{model}", "status": "success"}]})
+            )
+            return True, None
+
+        return _invoke
 
     with pytest.raises(TimeoutError, match="read timeout"):
         dbt_handler.run_dbt_step(
             {"step": "build", "select": ["geo_ranges"]},
             config=cfg,
-            invoke=ok_invoke,
+            invoke=make_ok_invoke(glue),
             glue=glue,
             s3=s3,
             athena=athena,
             now=lambda: datetime(2026, 12, 16, 5, 0, 0, tzinfo=UTC),
         )
     assert s3.deleted_prefixes == []
+
+    # When both update_table and verifying get_table fail, fail safe and retain staging data.
+    glue_2, s3_2, athena_2 = _make_fake_aws(
+        bucket, curated, existing_locs={"geo_ranges": (old_geo_loc, "")}
+    )
+    get_calls = {"count": 0}
+    real_get = glue_2.get_table
+
+    def flaky_get(DatabaseName, Name):  # noqa: N803
+        if Name == "geo_ranges":
+            get_calls["count"] += 1
+            if get_calls["count"] >= 2:
+                raise ConnectionError("cannot verify Glue after timeout")
+        return real_get(DatabaseName, Name)
+
+    def fail_update(DatabaseName, TableInput):  # noqa: N803
+        raise TimeoutError("simulated read timeout")
+
+    glue_2.get_table = flaky_get
+    glue_2.update_table = fail_update
+    with pytest.raises(TimeoutError, match="read timeout"):
+        dbt_handler.run_dbt_step(
+            {"step": "build", "select": ["geo_ranges"]},
+            config=cfg,
+            invoke=make_ok_invoke(glue_2),
+            glue=glue_2,
+            s3=s3_2,
+            athena=athena_2,
+            now=lambda: datetime(2026, 12, 16, 5, 1, 0, tzinfo=UTC),
+        )
+    assert s3_2.deleted_prefixes == []
 
 
 def test_lambda_mp_lock_fallback_when_semlock_missing(monkeypatch):

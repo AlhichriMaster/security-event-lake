@@ -304,6 +304,11 @@ variable "enable_dbt_job" {
   description = "Enable the daily dbt container Lambda, ECR repository, and Step Functions state machine (#32)."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.enable_dbt_job || var.enable_merge
+    error_message = "enable_merge must be true when enable_dbt_job is true (required for STATE baseline markers)."
+  }
 }
 
 variable "dbt_workgroup" {

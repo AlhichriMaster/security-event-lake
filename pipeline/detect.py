@@ -203,6 +203,8 @@ def render(rule, slot, config):
 
 
 def baseline_ready(markers, slot):
+    if markers.get("obs_build_status") not in (None, "ready"):
+        return False
     built = markers.get("obs_built_through")
     if not isinstance(built, str) or not ISO_DATE_RE.fullmatch(built):
         return False

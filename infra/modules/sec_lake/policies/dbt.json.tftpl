@@ -217,12 +217,9 @@
       "Resource": "${kms_key_arn}"
     },
     {
-      "Sid": "StateMarker",
+      "Sid": "StateMarkerRead",
       "Effect": "Allow",
-      "Action": [
-        "dynamodb:GetItem",
-        "dynamodb:UpdateItem"
-      ],
+      "Action": "dynamodb:GetItem",
       "Resource": "${state_table_arn}",
       "Condition": {
         "ForAllValues:StringEquals": {
@@ -230,6 +227,31 @@
         },
         "Null": {
           "dynamodb:LeadingKeys": "false"
+        }
+      }
+    },
+    {
+      "Sid": "StateMarkerWrite",
+      "Effect": "Allow",
+      "Action": "dynamodb:UpdateItem",
+      "Resource": "${state_table_arn}",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "dynamodb:LeadingKeys": ["STATE"],
+          "dynamodb:Attributes": [
+            "PK",
+            "SK",
+            "obs_built_through",
+            "obs_staged_through",
+            "obs_build_status"
+          ]
+        },
+        "StringEqualsIfExists": {
+          "dynamodb:ReturnValues": "NONE"
+        },
+        "Null": {
+          "dynamodb:LeadingKeys": "false",
+          "dynamodb:Attributes": "false"
         }
       }
     },
