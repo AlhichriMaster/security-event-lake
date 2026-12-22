@@ -15,7 +15,9 @@ services:
       AWS_REGION: "${AWS_REGION:-us-east-1}"
       SEC_LAKE_DBT_ENV: "${SEC_LAKE_DBT_ENV:-security-replay}"
       SEC_LAKE_REPO_DIR: /opt/security-event-lake
+      SEC_LAKE_TF_OUTPUTS_FILE: /opt/security-event-lake/orchestration/airflow/.env.outputs.json
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
       _PIP_ADDITIONAL_REQUIREMENTS: "dbt-core==1.9.11 dbt-athena==1.9.5"
     volumes:
       - ../..:/opt/security-event-lake
-      - "${HOME}/.aws:/home/airflow/.aws:ro"
+      - "${HOME}/.aws:/home/airflow/.aws:rw"

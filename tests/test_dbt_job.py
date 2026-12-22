@@ -38,6 +38,7 @@ def test_dbt_starter_schedule_and_manual_inputs():
         {},
         {"manual": False},
         {"scheduled_time": "2026-12-16T05:00:00"},
+        {"manual": True, "run_date": "2026-12-15"},
         {"manual": True, "vars": {"unknown_var": "x"}},
         {"manual": True, "vars": {"start": "bad-date"}},
         {"manual": True, "run_date": "not-a-date"},
@@ -96,6 +97,71 @@ def test_dbt_starter_handles_duplicates_and_existing_execution():
     assert out_stale["started"] is False
 
 
+def _make_fake_aws(bucket: str, curated_db: str, *, existing_locs: dict[str, tuple[str, str]]):
+    class FakeGlue:
+        def __init__(self):
+            self.tables: dict[str, dict] = {}
+            self.updated: list[dict] = []
+            self.deleted_tables: list[str] = []
+            for name, (loc, prev_loc) in existing_locs.items():
+                params = {"sec_lake:previous_location": prev_loc} if prev_loc else {}
+                self.tables[name] = {
+                    "Name": name,
+                    "StorageDescriptor": {"Location": loc, "Columns": []},
+                    "PartitionKeys": [],
+                    "TableType": "EXTERNAL_TABLE",
+                    "Parameters": params,
+                }
+
+        def get_table(self, DatabaseName, Name):  # noqa: N803
+            if Name not in self.tables:
+                exc = RuntimeError("missing")
+                exc.response = {"Error": {"Code": "EntityNotFoundException"}}
+                raise exc
+            return {"Table": self.tables[Name]}
+
+        def create_table(self, DatabaseName, TableInput):  # noqa: N803
+            self.tables[TableInput["Name"]] = TableInput
+            self.updated.append(TableInput)
+
+        def update_table(self, DatabaseName, TableInput):  # noqa: N803
+            self.tables[TableInput["Name"]] = TableInput
+            self.updated.append(TableInput)
+
+        def delete_table(self, DatabaseName, Name):  # noqa: N803
+            self.deleted_tables.append(Name)
+            self.tables.pop(Name, None)
+
+    class FakeS3:
+        def __init__(self):
+            self.deleted_prefixes: list[str] = []
+
+        def get_paginator(self, name):
+            assert name == "list_objects_v2"
+            outer = self
+
+            class Paginator:
+                def paginate(self, Bucket, Prefix):  # noqa: N803
+                    outer.deleted_prefixes.append(Prefix)
+                    yield {"Contents": [{"Key": f"{Prefix}metadata/v1.json"}]}
+
+            return Paginator()
+
+        def delete_objects(self, Bucket, Delete):  # noqa: N803
+            return {}
+
+    class FakeAthena:
+        def __init__(self, row_count: int = 42):
+            self.row_count = row_count
+            self.executed: list[tuple[str, dict]] = []
+
+        def execute(self, statement, **kwargs):
+            self.executed.append((statement, kwargs))
+            return SimpleNamespace(rows=[[str(self.row_count)]], updated=None)
+
+    return FakeGlue(), FakeS3(), FakeAthena()
+
+
 def test_transform_handler_build_and_audit(tmp_path):
     cfg = dbt_handler.Config(
         workgroup="sec-replay-dbt",
@@ -111,19 +177,49 @@ def test_transform_handler_build_and_audit(tmp_path):
     )
 
     seen_args = []
+    bucket = cfg.platform_bucket
+    curated = cfg.curated_db
+    old_dim_loc = f"s3://{bucket}/warehouse/{curated}/dim_principal_data/20261215T050000Z_old"
+    superseded_dim_loc = (
+        f"s3://{bucket}/warehouse/{curated}/dim_principal_data/20261214T050000Z_older"
+    )
+    old_geo_loc = f"s3://{bucket}/warehouse/{curated}/geo_ranges/uuid-prev"
+    glue, s3, athena = _make_fake_aws(
+        bucket,
+        curated,
+        existing_locs={
+            "dim_principal": (old_dim_loc, superseded_dim_loc),
+            "geo_ranges": (old_geo_loc, ""),
+        },
+    )
 
     def fake_invoke(args):
         seen_args.append(args)
+        model = args[args.index("--select") + 1]
+        dbt_vars = json.loads(args[args.index("--vars") + 1])
+        stage_table = f"{model}{dbt_vars['stage_suffix']}"
+        glue.tables[stage_table] = {
+            "Name": stage_table,
+            "StorageDescriptor": {"Location": dbt_vars["stage_location"], "Columns": []},
+            "PartitionKeys": [],
+            "TableType": "EXTERNAL_TABLE",
+            "Parameters": {"table_type": "ICEBERG"},
+        }
         (cfg.target_path / "run_results.json").write_text(
             json.dumps(
                 {
                     "elapsed_time": 4.25,
                     "results": [
                         {
-                            "unique_id": "model.security_event_lake.dim_principal",
+                            "unique_id": f"model.security_event_lake.{model}",
                             "status": "success",
+                            "adapter_response": {"data_scanned_in_bytes": 1024},
                         },
-                        {"unique_id": "test.security_event_lake.not_null_x", "status": "pass"},
+                        {
+                            "unique_id": f"test.security_event_lake.not_null_{model}",
+                            "status": "pass",
+                            "adapter_response": {"data_scanned_in_bytes": 256},
+                        },
                     ],
                 }
             )
@@ -134,20 +230,51 @@ def test_transform_handler_build_and_audit(tmp_path):
         {"step": "build", "select": ["dim_principal", "geo_ranges"]},
         config=cfg,
         invoke=fake_invoke,
+        glue=glue,
+        s3=s3,
+        athena=athena,
+        now=lambda: datetime(2026, 12, 16, 5, 0, 0, tzinfo=UTC),
     )
     assert out["status"] == "succeeded"
-    assert out["passed"] == 2
+    assert out["passed"] == 4
     assert out["failed"] == 0
+    assert out["bytes_scanned"] == 2560
+    assert out["rows_out"] == 84
     written_profile = yaml.safe_load((cfg.profiles_dir / "profiles.yml").read_text())
     replay_out = written_profile["security_event_lake"]["outputs"]["replay"]
     assert replay_out["work_group"] == "sec-replay-dbt"
     assert replay_out["s3_data_naming"] == "schema_table_unique"
     assert "--select" in seen_args[0]
 
+    # Previous live snapshot stays intact; only the two-generations-old snapshot is reclaimed.
+    assert glue.tables["dim_principal"]["Parameters"]["sec_lake:previous_location"] == old_dim_loc
+    assert glue.tables["geo_ranges"]["Parameters"]["sec_lake:previous_location"] == old_geo_loc
+    assert s3.deleted_prefixes == [
+        f"warehouse/{curated}/dim_principal_data/20261214T050000Z_older/"
+    ]
+    assert all(
+        name.startswith(("dim_principal__stage_", "geo_ranges__stage_"))
+        for name in glue.deleted_tables
+    )
+
     with pytest.raises(ValueError, match="invalid dbt selector"):
         dbt_handler.validate_select(["--full-refresh"])
 
+    # Failed staged build must NOT promote and must clean up only the failed staging prefix.
+    fail_glue, fail_s3, fail_athena = _make_fake_aws(
+        bucket, curated, existing_locs={"geo_ranges": (old_geo_loc, "")}
+    )
+
     def failing_invoke(args):
+        dbt_vars = json.loads(args[args.index("--vars") + 1])
+        stage_table = f"geo_ranges{dbt_vars['stage_suffix']}"
+        fail_glue.tables[stage_table] = {
+            "Name": stage_table,
+            "StorageDescriptor": {"Location": dbt_vars["stage_location"], "Columns": []},
+            "PartitionKeys": [],
+            "TableType": "EXTERNAL_TABLE",
+            "Parameters": {},
+        }
         (cfg.target_path / "run_results.json").write_text(
             json.dumps({"results": [{"unique_id": "test.fail", "status": "fail"}]})
         )
@@ -155,34 +282,61 @@ def test_transform_handler_build_and_audit(tmp_path):
 
     with pytest.raises(dbt_handler.DbtJobError):
         dbt_handler.run_dbt_step(
-            {"step": "test", "select": ["geo_ranges"]},
+            {"step": "build", "select": ["geo_ranges"]},
             config=cfg,
             invoke=failing_invoke,
+            glue=fail_glue,
+            s3=fail_s3,
+            athena=fail_athena,
+            now=lambda: datetime(2026, 12, 16, 5, 1, 0, tzinfo=UTC),
         )
+    assert fail_glue.updated == []
+    assert fail_glue.tables["geo_ranges"]["StorageDescriptor"]["Location"] == old_geo_loc
+    assert len(fail_s3.deleted_prefixes) == 1
+    assert fail_s3.deleted_prefixes[0].startswith(f"warehouse/{curated}/geo_ranges_data/")
 
-    executed = []
-
-    class FakeAthena:
-        def execute(self, statement, **kwargs):
-            executed.append((statement, kwargs))
-
+    # Audit success writes real rows_out and bytes_scanned (rows_in = 0).
+    audit_athena = SimpleNamespace(executed=[])
+    audit_athena.execute = lambda statement, **kwargs: audit_athena.executed.append(
+        (statement, kwargs)
+    )
     audit_out = dbt_handler.audit_run(
         {
             "step": "audit",
             "run_date": "2026-12-16",
             "execution_arn": "arn:aws:states:us-east-1:111111111111:execution:sm:daily-20261216",
             "started_at": "2026-12-16T05:00:00Z",
-            "dimensions_result": {"passed": 10},
-            "views_result": {"passed": 2},
+            "dimensions_result": {"passed": 31, "rows_out": 84, "bytes_scanned": 2000},
+            "views_result": {"passed": 2, "bytes_scanned": 500},
         },
         config=cfg,
-        athena=FakeAthena(),
+        athena=audit_athena,
         now=lambda: datetime(2026, 12, 16, 5, 1, 5, tzinfo=UTC),
     )
-    assert audit_out["passed"] == 12
+    assert audit_out["status"] == "succeeded"
+    assert audit_out["passed"] == 33
+    assert audit_out["rows_out"] == 84
+    assert audit_out["bytes_scanned"] == 2500
     assert audit_out["duration_ms"] == 65_000
-    assert "'daily_dbt'" in executed[0][0]
-    assert "'daily-20261216'" in executed[0][0]
+    assert "'daily_dbt'" in audit_athena.executed[0][0]
+    assert "'daily-20261216'" in audit_athena.executed[0][0]
+
+    fail_audit = dbt_handler.audit_run(
+        {
+            "step": "audit",
+            "status": "failed",
+            "run_date": "2026-12-16",
+            "execution_arn": "arn:aws:states:us-east-1:111111111111:execution:sm:daily-20261216",
+            "started_at": "2026-12-16T05:00:00Z",
+            "error": {"Error": "DbtJobError", "Cause": "sensitive SQL omitted"},
+        },
+        config=cfg,
+        athena=audit_athena,
+        now=lambda: datetime(2026, 12, 16, 5, 0, 10, tzinfo=UTC),
+    )
+    assert fail_audit["status"] == "failed"
+    assert fail_audit["error"] == "DbtJobError"
+    assert "sensitive SQL omitted" not in audit_athena.executed[1][0]
 
 
 def test_airflow_dag_defaults_to_replay_and_builds_commands(monkeypatch):
@@ -190,6 +344,12 @@ def test_airflow_dag_defaults_to_replay_and_builds_commands(monkeypatch):
     assert daily_dbt.resolve_env() == "security-replay"
     with pytest.raises(ValueError):
         daily_dbt.resolve_env("prod")
+
+    default_dim_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[0])
+    assert "{{ data_interval_end | ds }}" in default_dim_cmd
+    assert "--run-id" in default_dim_cmd
+    assert "--started-at" in default_dim_cmd
+    assert "--state-dir" in default_dim_cmd
 
     dim_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[0], ds="2026-12-16")
     assert dim_cmd[:6] == ["python3", "-m", "tools.dbt_daily", "--env", "security-replay", "--step"]
@@ -306,6 +466,8 @@ def test_dbt_daily_validates_env_and_image_push_command(monkeypatch):
         dbt_daily.terraform_outputs("prod")
 
     cmds = []
+    updated_lambdas = []
+    waited = []
 
     def fake_run(argv, **kwargs):
         cmds.append(argv)
@@ -315,7 +477,8 @@ def test_dbt_daily_validates_env_and_image_push_command(monkeypatch):
                     {
                         "dbt_ecr_repository_url": {
                             "value": "111111111111.dkr.ecr.us-east-1.amazonaws.com/sec-replay-dbt"
-                        }
+                        },
+                        "dbt_function_name": {"value": "sec-replay-daily-dbt"},
                     }
                 )
             )
@@ -324,23 +487,159 @@ def test_dbt_daily_validates_env_and_image_push_command(monkeypatch):
     import base64
 
     token = base64.b64encode(b"AWS:secret-token").decode()
+    digest = "sha256:" + "a" * 64
 
     class FakeSession:
         def __init__(self, **kwargs):
             pass
 
         def client(self, service, **kwargs):
-            assert service == "ecr"
+            if service == "ecr":
+                return SimpleNamespace(
+                    get_authorization_token=lambda: {
+                        "authorizationData": [{"authorizationToken": token}]
+                    },
+                    describe_images=lambda **kw: {"imageDetails": [{"imageDigest": digest}]},
+                )
+            assert service == "lambda"
             return SimpleNamespace(
-                get_authorization_token=lambda: {
-                    "authorizationData": [{"authorizationToken": token}]
-                }
+                update_function_code=lambda **kw: updated_lambdas.append(kw),
+                get_waiter=lambda name: SimpleNamespace(
+                    wait=lambda **kw: waited.append((name, kw))
+                ),
             )
 
     monkeypatch.setattr(dbt_daily.boto3, "Session", FakeSession)
     uri = dbt_daily.push_image("security-replay", tag="latest", run=fake_run)
-    assert uri == "111111111111.dkr.ecr.us-east-1.amazonaws.com/sec-replay-dbt:latest"
+    expected_uri = f"111111111111.dkr.ecr.us-east-1.amazonaws.com/sec-replay-dbt@{digest}"
+    assert uri == expected_uri
     assert cmds[1][:4] == ["docker", "build", "--platform", "linux/amd64"]
+    assert updated_lambdas == [{"FunctionName": "sec-replay-daily-dbt", "ImageUri": expected_uri}]
+    assert waited == [("function_updated_v2", {"FunctionName": "sec-replay-daily-dbt"})]
+
+
+def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path):
+    outputs_file = tmp_path / "outputs.json"
+    outputs_file.write_text(
+        json.dumps(
+            {
+                "platform": {
+                    "value": {
+                        "dbt_workgroup": "sec-replay-dbt",
+                        "platform_bucket": "sec-replay-platform-example",
+                        "run_log_table": "sec_replay_ops.run_log",
+                    }
+                },
+                "landing_database_name": {"value": "sec_replay_landing"},
+                "staged_database_name": {"value": "sec_replay_staged"},
+            }
+        )
+    )
+    state_dir = tmp_path / "run-state"
+    glue, s3, _ = _make_fake_aws(
+        "sec-replay-platform-example", "sec_replay_curated", existing_locs={}
+    )
+    queries: list[str] = []
+
+    class FakeAthenaClient:
+        def start_query_execution(self, QueryString, **kw):  # noqa: N803
+            queries.append(QueryString)
+            return {"QueryExecutionId": f"q-{len(queries)}"}
+
+        def get_query_execution(self, QueryExecutionId):  # noqa: N803
+            return {"QueryExecution": {"Status": {"State": "SUCCEEDED"}}}
+
+        def get_paginator(self, name):
+            assert name == "get_query_results"
+            return SimpleNamespace(
+                paginate=lambda **kw: [
+                    {"ResultSet": {"Rows": [{"Data": [{}]}, {"Data": [{"VarCharValue": "7"}]}]}}
+                ]
+            )
+
+    def fake_session_factory(**kw):
+        return SimpleNamespace(
+            client=lambda service, **ckw: {
+                "athena": FakeAthenaClient(),
+                "glue": glue,
+                "s3": s3,
+            }[service]
+        )
+
+    def fail_terraform(*args, **kwargs):
+        raise AssertionError("terraform must not be invoked when outputs_file is provided")
+
+    def fake_dbt_invoke(args):
+        model = args[args.index("--select") + 1]
+        dbt_vars = json.loads(args[args.index("--vars") + 1])
+        target_dir = Path(args[args.index("--target-path") + 1])
+        target_dir.mkdir(parents=True, exist_ok=True)
+        if "stage_suffix" in dbt_vars:
+            st = f"{model}{dbt_vars['stage_suffix']}"
+            glue.tables[st] = {
+                "Name": st,
+                "StorageDescriptor": {"Location": dbt_vars["stage_location"], "Columns": []},
+                "PartitionKeys": [],
+                "TableType": "EXTERNAL_TABLE",
+                "Parameters": {},
+            }
+        (target_dir / "run_results.json").write_text(
+            json.dumps(
+                {
+                    "elapsed_time": 1.0,
+                    "results": [
+                        {
+                            "unique_id": f"model.{model}",
+                            "status": "success",
+                            "adapter_response": {"data_scanned_in_bytes": 512},
+                        }
+                    ],
+                }
+            )
+        )
+        return True, None
+
+    dbt_daily.run_local(
+        "security-replay",
+        step="build",
+        select=["dim_principal"],
+        run_date="2026-12-16",
+        run_id="airflow-r1",
+        started_at="2026-12-16T05:00:00Z",
+        state_dir=state_dir,
+        outputs_file=outputs_file,
+        run=fail_terraform,
+        session_factory=fake_session_factory,
+        dbt_invoke=fake_dbt_invoke,
+    )
+    dbt_daily.run_local(
+        "security-replay",
+        step="build",
+        select=["v_authentication", "v_api_activity"],
+        run_date="2026-12-16",
+        run_id="airflow-r1",
+        started_at="2026-12-16T05:00:00Z",
+        state_dir=state_dir,
+        outputs_file=outputs_file,
+        run=fail_terraform,
+        session_factory=fake_session_factory,
+        dbt_invoke=fake_dbt_invoke,
+    )
+    audit_res = dbt_daily.run_local(
+        "security-replay",
+        step="audit",
+        run_date="2026-12-16",
+        run_id="airflow-r1",
+        started_at="2026-12-16T05:00:00Z",
+        state_dir=state_dir,
+        outputs_file=outputs_file,
+        run=fail_terraform,
+        session_factory=fake_session_factory,
+    )
+    assert audit_res["audit"]["run_id"] == "airflow-r1"
+    assert audit_res["audit"]["rows_out"] == 7
+    assert audit_res["audit"]["bytes_scanned"] == 1024
+    assert not state_dir.exists()
 
 
 def test_dbt_ci_workflow_scopes_oidc_to_job_and_repo_prs():
@@ -349,6 +648,11 @@ def test_dbt_ci_workflow_scopes_oidc_to_job_and_repo_prs():
     assert "id-token: write" in wf
     assert "github.event.pull_request.head.repo.full_name == github.repository" in wf
     assert "role/sec-ci-rules-security" in wf
+    assert "'ingestion/**'" in wf
+    assert "'tools/rule_fixtures.py'" in wf
+    assert "'tools/rules_athena.py'" in wf
+    assert "'pipeline/merge_sql.py'" in wf
+    assert 'DBT_SEND_ANONYMOUS_USAGE_STATS: "false"' in wf
 
 
 def test_lambda_mp_lock_fallback_when_semlock_missing(monkeypatch):

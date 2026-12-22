@@ -252,7 +252,7 @@ make geoip-refresh ENV=security-live PROFILE=sec-security-admin
 make geo-enrichment ENV=security-live PROFILE=sec-security-admin
 ```
 
-Until the scheduled dbt build job (`docs/plan.md` 6.5) is deployed (see below), the Wednesday 04:00 UTC EventBridge schedule refreshes only the raw `geoip/*` landing tables; once `sec-live-daily-dbt` is deployed, it rebuilds `dim_principal`, `geo_ranges`, and the enrichment views daily at 05:00 UTC, and you can also invoke `make dbt-daily ENV=security-live PROFILE=sec-security-admin` or `make geo-enrichment` on demand. Because `impossible_travel` queries `curated.v_authentication` (`SELECT e.*`) during every `Detect` cycle, run `make geo-enrichment` or `make dbt-daily` on any fresh environment right after Terraform creates the Glue catalogs—and re-run whenever a Terraform deploy changes `staged.authentication` columns so Athena does not treat the view as stale.
+Until the scheduled dbt build job (`docs/plan.md` 6.5) is deployed (see below), the Wednesday 04:00 UTC EventBridge schedule refreshes only the raw `geoip/*` landing tables; once `sec-live-daily-dbt` is deployed, it is the sole live writer for `dim_principal`, `geo_ranges`, `v_authentication`, and `v_api_activity` (rebuilding daily at 05:00 UTC via staged build -> dbt tests -> atomic Glue promotion preserving a one-generation grace location for concurrent 5-minute `Detect` queries). Invoke `make dbt-daily ENV=security-live PROFILE=sec-security-admin` on demand; keep `make dim-principal` and `make geo-enrichment` for `security-replay`, bounded diagnostic window tables, or initial pre-dbt bootstrap only. Because `impossible_travel` queries `curated.v_authentication` (`SELECT e.*`) during every `Detect` cycle, run `make dbt-daily` on any fresh environment right after Terraform creates the Glue catalogs—and re-run whenever a Terraform deploy changes `staged.authentication` columns so Athena does not treat the view as stale.
 
 ## Daily dbt Job, Image Push, Local Airflow DAG, and dbt CI (#32)
 
@@ -264,7 +264,9 @@ make dbt-image-push ENV=security-live PROFILE=sec-security-admin
 terraform -chdir=infra/envs/security-live apply
 ```
 
-2. Trigger the daily Step Functions dbt state machine (`BuildDimensions` -> `BuildEnrichmentViews` -> `AuditRun`) on demand, run `dbt build` locally against `security-replay`, or run the CI `dbt build` harness against a throwaway `ci_dbt_*` database:
+For subsequent model or handler updates, `make dbt-image-push ENV=<security-live|security-replay> PROFILE=sec-security-admin` pushes the image, resolves its immutable `@sha256:...` digest from ECR, and calls `lambda:update_function_code` (waiting for `function_updated_v2`). Running `terraform apply` afterward stays aligned via `data "aws_ecr_image" "dbt"`.
+
+2. Trigger the daily Step Functions dbt state machine (`BuildDimensions` -> `BuildEnrichmentViews` -> `AuditRun`, with `Catch` -> `AuditFailure` -> `JobFailed`) on demand, run `dbt build` locally against `security-replay`, or run the CI `dbt build` harness against a throwaway `ci_dbt_*` database:
 
 ```bash
 make dbt-daily ENV=security-replay PROFILE=sec-security-admin
@@ -272,7 +274,7 @@ make dbt-local ENV=security-replay PROFILE=sec-security-admin
 AWS_PROFILE=sec-security-admin AWS_REGION=us-east-1 make dbt-ci
 ```
 
-3. For the local Airflow UI mirroring the daily Step Functions graph (`security_event_lake_daily_dbt`), see [`orchestration/airflow/README.md`](../orchestration/airflow/README.md).
+3. For the local Airflow UI mirroring the daily Step Functions graph (`security_event_lake_daily_dbt`), run `make dbt-airflow-config ENV=security-replay` once and see [`orchestration/airflow/README.md`](../orchestration/airflow/README.md).
 
 To seed `security-replay` deterministically with a pinned GeoLite2 release, copy an archived `geoip/{city_blocks_ipv4,city_locations_en,asn_blocks_ipv4}/ingest_date=YYYY-MM-DD/` prefix into the replay raw bucket before running `make geo-enrichment ENV=security-replay PROFILE=sec-security-admin`.
 

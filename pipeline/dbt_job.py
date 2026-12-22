@@ -47,15 +47,19 @@ def start_input(event, now):
         if unknown:
             raise ValueError(f"unexpected keys in manual event: {sorted(unknown)}")
         stamp = now().astimezone(UTC).replace(microsecond=0)
-        run_date = event.get("run_date") or stamp.strftime("%Y-%m-%d")
+        today = stamp.strftime("%Y-%m-%d")
+        run_date = event.get("run_date") or today
         if not isinstance(run_date, str) or not DATE_RE.fullmatch(run_date):
             raise ValueError("run_date must be YYYY-MM-DD")
+        clean_vars = _validate_vars(event.get("vars"))
+        if run_date != today and not ({"start", "end", "ingest_date"} & set(clean_vars)):
+            raise ValueError("historical run_date requires start, end, or ingest_date in vars")
         return (
             f"manual-{stamp:%Y%m%dT%H%M%SZ}",
             {
                 "run_date": run_date,
                 "trigger": "manual",
-                "vars": _validate_vars(event.get("vars")),
+                "vars": clean_vars,
             },
         )
     if (

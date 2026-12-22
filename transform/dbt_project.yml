@@ -8,6 +8,9 @@ macro-paths: ["macros"]
 model-paths: ["models"]
 test-paths: ["tests"]
 
+flags:
+  send_anonymous_usage_stats: false
+
 vars:
   landing_database: null
   staged_database: null
@@ -17,6 +20,8 @@ vars:
   built_at: null
   ingest_date: null
   refresh_run_id: null
+  stage_suffix: null
+  stage_location: null
 
 models:
   security_event_lake:

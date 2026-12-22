@@ -17,8 +17,16 @@ AWS_PROFILE=sec-security-admin AWS_REGION=us-east-1 make dbt-local ENV=security-
 
 ## Running inside Airflow Standalone
 
+Export the target stack's Terraform outputs once (gitignored and dockerignored; no `terraform` binary is needed inside the Airflow container):
+
 ```bash
+make dbt-airflow-config ENV=security-replay
 AWS_PROFILE=sec-security-admin docker compose -f orchestration/airflow/docker-compose.yml up
 ```
 
 Then open `http://localhost:8080` (`admin` / `admin`) and trigger `security_event_lake_daily_dbt`.
+
+Notes:
+- The stock `apache/airflow:2.10.5-python3.12` image runs Python 3.12 while the repository `pyproject.toml` targets `>=3.13`; `tools.dbt_daily`, `transform.handler`, `pipeline.dbt_job`, `pipeline.merge`, and `pipeline.merge_sql` avoid 3.13-only syntax so the DAG runs cleanly under Airflow 2.10.5.
+- `${HOME}/.aws` is mounted read-write (`:rw`) so `aws sso` token cache refreshes persist cleanly.
+- `build_dimensions` and `build_enrichment_views` hand their summaries (`rows_out`, `bytes_scanned`, `passed`) to `audit_run` via `/tmp/sec-lake-dbt/<run_id>/`, and the DAG uses `{{ data_interval_end | ds }}` so `run_date` matches the Step Functions schedule timestamp.

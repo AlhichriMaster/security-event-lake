@@ -7,9 +7,10 @@ on:
     paths:
       - 'transform/**'
       - 'tools/dbt_ci.py'
-      - 'ingestion/iam_snapshot/**'
-      - 'ingestion/geoip_refresh/**'
-      - 'ingestion/normaliser/schemas.json'
+      - 'tools/rule_fixtures.py'
+      - 'tools/rules_athena.py'
+      - 'pipeline/merge_sql.py'
+      - 'ingestion/**'
       - 'pyproject.toml'
       - 'uv.lock'
       - '.github/workflows/dbt-ci.yml'
@@ -48,4 +49,6 @@ jobs:
           mask-aws-account-id: true
 
       - name: Run dbt build on Athena
+        env:
+          DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
         run: make dbt-ci

@@ -20,3 +20,4 @@ tools
 transform/target
 transform/logs
 transform/profiles.yml
+orchestration/airflow/.env.outputs.json

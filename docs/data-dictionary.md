@@ -971,3 +971,16 @@ explicit `--ip-slot 0..19` disjoint IP-pool allocation across concurrent runs
 cleanly into `landing.authentication` -> `staged.authentication` with zero
 rejects (carrying `data_origin = "capture"` from the shared replay normaliser
 configuration, while seeded GeoIP rows carry `data_origin = "synthetic"`).
+
+## Daily dbt Job Audit Semantics (`ops.run_log`, `job = 'daily_dbt'`, #32)
+
+The Step Functions state machine (`sec-<env>-daily-dbt`) and local/Airflow runner
+write one row per execution to `ops.run_log` with `job = 'daily_dbt'` and
+`step = 'daily_dbt'`:
+
+- `rows_in`: always `0` (dbt reads curated inputs across multiple tables/views).
+- `rows_out`: total row count of promoted curated dimension tables
+  (`dim_principal` + `geo_ranges`), verified non-empty before atomic Glue promotion.
+- `bytes_scanned`: sum of `adapter_response.data_scanned_in_bytes` across dbt nodes.
+- `status` / `error`: `'succeeded'` with `NULL` error on success, or `'failed'` with a
+  sanitized error class name when `BuildDimensions` or `BuildEnrichmentViews` fails.

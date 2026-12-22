@@ -1,12 +1,15 @@
 {%- set bound_start = var('start', none) -%}
 {%- set bound_end = var('end', none) -%}
+{%- set stage_suffix = var('stage_suffix', none) -%}
+{%- set stage_location = var('stage_location', none) -%}
+{%- set is_bounded = (bound_start is not none or bound_end is not none) -%}
 {%- set model_alias = (
   'dim_principal__window_'
   ~ ((bound_start | replace('-', '')) if bound_start is not none else 'begin')
   ~ '_'
   ~ ((bound_end | replace('-', '')) if bound_end is not none else 'latest')
-  if (bound_start is not none or bound_end is not none)
-  else 'dim_principal'
+  if is_bounded
+  else ('dim_principal' ~ stage_suffix if stage_suffix is not none else 'dim_principal')
 ) -%}
 {{
   config(
@@ -14,7 +17,12 @@
     table_type='iceberg',
     format='parquet',
     write_compression='zstd',
-    alias=model_alias
+    alias=model_alias,
+    external_location=(
+      stage_location
+      if (not is_bounded and stage_suffix is not none and stage_location is not none)
+      else none
+    )
   )
 }}
 

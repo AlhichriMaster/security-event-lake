@@ -114,29 +114,36 @@ resource "aws_iam_role_policy" "dbt_start" {
   })
 }
 
+data "aws_ecr_image" "dbt" {
+  count           = var.enable_dbt_job ? 1 : 0
+  repository_name = aws_ecr_repository.dbt[0].name
+  image_tag       = var.dbt_image_tag
+}
+
 resource "aws_lambda_function" "dbt" {
   count         = var.enable_dbt_job ? 1 : 0
   function_name = local.dbt_name
   role          = aws_iam_role.dbt[0].arn
   package_type  = "Image"
-  image_uri     = "${aws_ecr_repository.dbt[0].repository_url}:${var.dbt_image_tag}"
+  image_uri     = "${aws_ecr_repository.dbt[0].repository_url}@${data.aws_ecr_image.dbt[0].image_digest}"
   architectures = ["x86_64"]
   memory_size   = var.dbt_memory_mb
   timeout       = var.dbt_timeout_seconds
 
   environment {
     variables = {
-      WORKGROUP        = var.dbt_workgroup
-      PLATFORM_BUCKET  = var.platform_bucket
-      LANDING_DB       = aws_glue_catalog_database.landing.name
-      STAGED_DB        = local.staged_database
-      CURATED_DB       = local.curated_database
-      RUN_LOG_TABLE    = var.run_log_table
-      ENV_NAME         = var.env
-      HOME             = "/tmp"
-      DBT_PROFILES_DIR = "/tmp/dbt-profiles"
-      DBT_TARGET_PATH  = "/tmp/dbt-target"
-      DBT_LOG_PATH     = "/tmp/dbt-logs"
+      WORKGROUP                      = var.dbt_workgroup
+      PLATFORM_BUCKET                = var.platform_bucket
+      LANDING_DB                     = aws_glue_catalog_database.landing.name
+      STAGED_DB                      = local.staged_database
+      CURATED_DB                     = local.curated_database
+      RUN_LOG_TABLE                  = var.run_log_table
+      ENV_NAME                       = var.env
+      HOME                           = "/tmp"
+      DBT_PROFILES_DIR               = "/tmp/dbt-profiles"
+      DBT_TARGET_PATH                = "/tmp/dbt-target"
+      DBT_LOG_PATH                   = "/tmp/dbt-logs"
+      DBT_SEND_ANONYMOUS_USAGE_STATS = "false"
     }
   }
 
@@ -277,6 +284,90 @@ resource "aws_cloudwatch_metric_alarm" "dbt_lambda_errors" {
 
   dimensions = {
     FunctionName = aws_lambda_function.dbt[0].function_name
+  }
+
+  alarm_actions = [aws_sns_topic.ops.arn]
+  depends_on    = [aws_sns_topic_policy.ops]
+}
+
+resource "aws_cloudwatch_metric_alarm" "dbt_timed_out" {
+  count               = var.enable_dbt_job ? 1 : 0
+  alarm_name          = "${local.dbt_name}-timed-out"
+  alarm_description   = "Daily dbt Step Functions execution timed out."
+  namespace           = "AWS/States"
+  metric_name         = "ExecutionsTimedOut"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    StateMachineArn = aws_sfn_state_machine.daily_dbt[0].arn
+  }
+
+  alarm_actions = [aws_sns_topic.ops.arn]
+  depends_on    = [aws_sns_topic_policy.ops]
+}
+
+resource "aws_cloudwatch_metric_alarm" "dbt_aborted" {
+  count               = var.enable_dbt_job ? 1 : 0
+  alarm_name          = "${local.dbt_name}-aborted"
+  alarm_description   = "Daily dbt Step Functions execution was aborted."
+  namespace           = "AWS/States"
+  metric_name         = "ExecutionsAborted"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    StateMachineArn = aws_sfn_state_machine.daily_dbt[0].arn
+  }
+
+  alarm_actions = [aws_sns_topic.ops.arn]
+  depends_on    = [aws_sns_topic_policy.ops]
+}
+
+resource "aws_cloudwatch_metric_alarm" "dbt_start_errors" {
+  count               = var.enable_dbt_job ? 1 : 0
+  alarm_name          = "${local.dbt_name}-start-errors"
+  alarm_description   = "Daily dbt starter Lambda failed; check CloudWatch Logs."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    FunctionName = aws_lambda_function.dbt_start[0].function_name
+  }
+
+  alarm_actions = [aws_sns_topic.ops.arn]
+  depends_on    = [aws_sns_topic_policy.ops]
+}
+
+resource "aws_cloudwatch_metric_alarm" "dbt_missed_schedule" {
+  count               = var.enable_dbt_job && var.dbt_schedule_enabled ? 1 : 0
+  alarm_name          = "${local.dbt_name}-missed-schedule"
+  alarm_description   = "No successful daily dbt execution in the last 24 hours."
+  namespace           = "AWS/States"
+  metric_name         = "ExecutionsSucceeded"
+  statistic           = "Sum"
+  period              = 86400
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+
+  dimensions = {
+    StateMachineArn = aws_sfn_state_machine.daily_dbt[0].arn
   }
 
   alarm_actions = [aws_sns_topic.ops.arn]

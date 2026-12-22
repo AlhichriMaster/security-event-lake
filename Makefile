@@ -99,7 +99,7 @@ project-requeue:
 
 # Every rule's fixture cases on real Athena, in a throwaway ci_* database
 # (docs/plan.md 8.1 "Rules (truth)"). Needs security-account credentials.
-.PHONY: rules-athena dbt-ci dbt-image-push dbt-daily dbt-local
+.PHONY: rules-athena dbt-ci dbt-image-push dbt-daily dbt-local dbt-airflow-config
 rules-athena:
 	@uv run --no-sync python -m tools.rules_athena
 
@@ -123,6 +123,10 @@ dbt-local: export RUN_DATE := $(RUN_DATE)
 dbt-local: export PROFILE := $(PROFILE)
 dbt-local:
 	@uv run --no-sync python -m tools.dbt_daily --step all
+
+dbt-airflow-config: export ENV := $(if $(ENV),$(ENV),security-replay)
+dbt-airflow-config:
+	@terraform -chdir=infra/envs/$(ENV) output -json > orchestration/airflow/.env.outputs.json
 
 .PHONY: capture
 capture: export NAME := $(NAME)

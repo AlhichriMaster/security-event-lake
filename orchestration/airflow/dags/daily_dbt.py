@@ -50,36 +50,37 @@ def build_dbt_command(
     step_spec: dict[str, Any],
     *,
     env: str | None = None,
-    ds: str = "{{ ds }}",
+    ds: str = "{{ data_interval_end | ds }}",
+    run_id: str = "airflow-{{ run_id }}",
+    started_at: str = (
+        "{{ dag_run.start_date.isoformat() "
+        "if dag_run and dag_run.start_date else data_interval_end.isoformat() }}"
+    ),
+    state_dir: str = "/tmp/sec-lake-dbt/{{ run_id }}",  # noqa: S108 -- Airflow container scratch path
 ) -> list[str]:
     """Return the argv list for tools.dbt_daily for one mirroring DAG task."""
     target_env = resolve_env(env)
     step = step_spec["step"]
-    if step == "audit":
-        return [
-            "python3",
-            "-m",
-            "tools.dbt_daily",
-            "--env",
-            target_env,
-            "--step",
-            "audit",
-            "--run-date",
-            ds,
-        ]
-    return [
+    common = [
         "python3",
         "-m",
         "tools.dbt_daily",
         "--env",
         target_env,
         "--step",
-        "build",
-        "--select",
-        *step_spec["select"],
+        "audit" if step == "audit" else "build",
         "--run-date",
         ds,
+        "--run-id",
+        run_id,
+        "--started-at",
+        started_at,
+        "--state-dir",
+        state_dir,
     ]
+    if step == "audit":
+        return common
+    return [*common, "--select", *step_spec["select"]]
 
 
 try:  # Optional local orchestrator; repo CI runs without apache-airflow installed.

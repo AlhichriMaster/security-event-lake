@@ -446,6 +446,7 @@ def build_seed_data() -> dict[str, tuple[tuple[dict[str, str], ...], list[dict[s
 
 
 def _default_dbt_runner(args: list[str]) -> tuple[bool, Any]:
+    os.environ.setdefault("DBT_SEND_ANONYMOUS_USAGE_STATS", "false")
     from dbt.cli.main import dbtRunner  # noqa: PLC0415
 
     res = dbtRunner().invoke(args)

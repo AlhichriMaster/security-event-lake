@@ -113,6 +113,21 @@ def test_dbt_lambda_and_state_machine_settings():
     setting(dbt_fn, "architectures", '["x86_64"]')
     setting(dbt_fn, "memory_size", "var.dbt_memory_mb")
     setting(dbt_fn, "timeout", "var.dbt_timeout_seconds")
+    assert "@${data.aws_ecr_image.dbt[0].image_digest}" in dbt_fn
+    assert 'DBT_SEND_ANONYMOUS_USAGE_STATS = "false"' in dbt_fn
+
+    alarms = resources("aws_cloudwatch_metric_alarm")
+    for name in (
+        "dbt_failed",
+        "dbt_lambda_errors",
+        "dbt_timed_out",
+        "dbt_aborted",
+        "dbt_start_errors",
+        "dbt_missed_schedule",
+    ):
+        assert name in alarms, name
+    assert "var.enable_dbt_job && var.dbt_schedule_enabled ? 1 : 0" in alarms["dbt_missed_schedule"]
+    assert 'treat_missing_data  = "breaching"' in alarms["dbt_missed_schedule"]
 
     starter_fn = resources("aws_lambda_function")["dbt_start"]
     setting(starter_fn, "handler", '"pipeline.dbt_job.start_handler"')
@@ -151,3 +166,8 @@ def test_step_functions_asl_matches_airflow_dag_1_to_1():
         assert payload["step"] == step["step"]
         if step["step"] == "build":
             assert tuple(payload["select"]) == step["select"]
+            catch = asl["States"][step["asl_state"]]["Catch"]
+            assert catch[0]["Next"] == "AuditFailure"
+    assert asl["States"]["AuditFailure"]["Parameters"]["Payload"]["status"] == "failed"
+    assert asl["States"]["AuditFailure"]["Next"] == "JobFailed"
+    assert asl["States"]["JobFailed"]["Type"] == "Fail"
