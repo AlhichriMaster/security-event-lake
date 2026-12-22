@@ -5,9 +5,10 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from string import Template
 
@@ -21,6 +22,8 @@ LOG.setLevel(logging.INFO)
 RULES_PATH = Path(__file__).resolve().parents[1] / "detections/rules.json"
 STAGED_TABLES = ("api_activity", "authentication", "detection_finding")
 CURATED_VIEWS = ("v_authentication", "v_api_activity")
+CURATED_OBS_TABLES = ("obs_principal_operation_daily", "obs_key_location_daily")
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
 EVIDENCE_CAP = 50
 DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -186,6 +189,7 @@ def render(rule, slot, config):
         "rule_version": literal(rule["version"]),
         **{name: table(config.staged_db, name) for name in STAGED_TABLES},
         **{name: table(config.curated_db or config.staged_db, name) for name in CURATED_VIEWS},
+        **{name: table(config.curated_db or config.staged_db, name) for name in CURATED_OBS_TABLES},
         **{f"param_{name}": sql_value(value) for name, value in rule.get("params", {}).items()},
         **{
             f"allow_{name}": string_array(values)
@@ -199,10 +203,17 @@ def render(rule, slot, config):
 
 
 def baseline_ready(markers, slot):
-    built = markers.get("obs_built_through")
-    if not built:
+    if markers.get("obs_build_status") not in (None, "ready"):
         return False
-    return datetime.fromisoformat(built).date() >= parse_time(slot).date() - timedelta(days=1)
+    built = markers.get("obs_built_through")
+    if not isinstance(built, str) or not ISO_DATE_RE.fullmatch(built):
+        return False
+    try:
+        built_date = date.fromisoformat(built)
+    except ValueError:
+        return False
+    required_through = parse_time(slot).date() - timedelta(days=1)
+    return built_date >= required_through
 
 
 # ---------------------------------------------------------------- Detect
@@ -224,7 +235,12 @@ def detect(event, *, config, rules, athena, state, sns, remaining_ms, sleep=time
                     {"type": "baseline_gated", "slot": slot, "rules": skipped}, sort_keys=True
                 ),
             )
-            LOG.warning("baseline not ready; skipped %s", skipped)
+            LOG.warning(
+                "baseline not ready (obs_built_through=%r, required_through=%s); skipped %s",
+                markers.get("obs_built_through"),
+                (parse_time(slot).date() - timedelta(days=1)).isoformat(),
+                skipped,
+            )
     queries = {}
     try:
         for rule_id in sorted(rules):

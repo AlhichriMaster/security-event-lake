@@ -417,6 +417,7 @@ def build_seed_data() -> dict[str, tuple[tuple[dict[str, str], ...], list[dict[s
                     "arn": f"arn:aws:iam::{acct}:user/alice",
                     "accountId": acct,
                     "userName": "alice",
+                    "accessKeyId": "AKIAEXAMPLE00001",
                 },
                 "eventTime": "2026-12-15T12:01:00Z",
                 "eventSource": "sts.amazonaws.com",
@@ -432,7 +433,60 @@ def build_seed_data() -> dict[str, tuple[tuple[dict[str, str], ...], list[dict[s
                 "managementEvent": True,
                 "recipientAccountId": acct,
             }
-        )
+        ),
+        map_cloudtrail(
+            {
+                "eventVersion": "1.11",
+                "userIdentity": {
+                    "type": "IAMUser",
+                    "principalId": "AIDAEXAMPLEALICE1",
+                    "arn": f"arn:aws:iam::{acct}:user/alice",
+                    "accountId": acct,
+                    "userName": "alice",
+                    "accessKeyId": "AKIAEXAMPLE00001",
+                },
+                "eventTime": "2026-12-14T09:30:00Z",
+                "eventSource": "s3.amazonaws.com",
+                "eventName": "ListBuckets",
+                "awsRegion": "us-east-1",
+                "sourceIPAddress": "198.51.100.10",
+                "userAgent": "ci-seed",
+                "requestParameters": None,
+                "responseElements": None,
+                "errorCode": "AccessDenied",
+                "eventID": "22222222-2222-4222-8222-000000000004",
+                "readOnly": True,
+                "eventType": "AwsApiCall",
+                "managementEvent": True,
+                "recipientAccountId": acct,
+            }
+        ),
+        map_cloudtrail(
+            {
+                "eventVersion": "1.11",
+                "userIdentity": {
+                    "type": "IAMUser",
+                    "principalId": "AIDAEXAMPLEALICE1",
+                    "arn": f"arn:aws:iam::{acct}:user/alice",
+                    "accountId": acct,
+                    "userName": "alice",
+                    "accessKeyId": "AKIAEXAMPLE00001",
+                },
+                "eventTime": "2026-12-15T12:05:00Z",
+                "eventSource": "ec2.amazonaws.com",
+                "eventName": "DescribeInstances",
+                "awsRegion": "us-east-1",
+                "sourceIPAddress": "2001:db8::1",
+                "userAgent": "ci-seed",
+                "requestParameters": None,
+                "responseElements": None,
+                "eventID": "22222222-2222-4222-8222-000000000005",
+                "readOnly": True,
+                "eventType": "AwsApiCall",
+                "managementEvent": True,
+                "recipientAccountId": acct,
+            }
+        ),
     ]
 
     return {
@@ -562,52 +616,223 @@ def run(
             )
             write_profiles(profiles_dir, profile)
 
-            dbt_vars = {
+            invoke = dbt_invoke or _default_dbt_runner
+
+            def _run_dbt_build(
+                label: str, select: list[str] | None, dbt_vars: dict[str, Any]
+            ) -> int:
+                cmd = [
+                    "build",
+                    "--project-dir",
+                    str(TRANSFORM_DIR),
+                    "--profiles-dir",
+                    str(profiles_dir),
+                    "--target-path",
+                    str(target_dir),
+                    "--log-path",
+                    str(log_dir),
+                    "--target",
+                    "ci",
+                    "--no-partial-parse",
+                    "--no-use-colors",
+                ]
+                if select:
+                    cmd.extend(["--select", *select])
+                cmd.extend(["--vars", json.dumps(dbt_vars, sort_keys=True)])
+                ok, exc = invoke(cmd)
+                results_path = target_dir / "run_results.json"
+                if results_path.is_file():
+                    results = json.loads(results_path.read_text(encoding="utf-8")).get(
+                        "results", []
+                    )
+                    passed = sum(1 for item in results if item.get("status") in {"success", "pass"})
+                    failed_nodes = [
+                        item.get("unique_id", "unknown")
+                        for item in results
+                        if item.get("status") not in {"success", "pass", "skipped"}
+                    ]
+                    print(
+                        f"{label}: {passed} passed, {len(failed_nodes)} failed",
+                        file=out,
+                    )
+                    if failed_nodes or not ok:
+                        return max(1, len(failed_nodes))
+                    return 0
+                if not ok:
+                    detail = f" ({type(exc).__name__})" if exc else ""
+                    print(f"{label}: FAILED{detail}", file=out)
+                    return 1
+                print(f"{label}: ok", file=out)
+                return 0
+
+            def _row_count(tbl_name: str) -> int:
+                query_id = runner.query(
+                    f"SELECT count(*) FROM {table(database, tbl_name)}", f"count {tbl_name}"
+                )
+                first = True
+                for page in athena.get_paginator("get_query_results").paginate(
+                    QueryExecutionId=query_id
+                ):
+                    for row in page.get("ResultSet", {}).get("Rows", []):
+                        if first:
+                            first = False
+                            continue
+                        val = row.get("Data", [{}])[0].get("VarCharValue")
+                        return int(val) if val is not None else 0
+                return 0
+
+            def _map_api_event(raw_rec: dict[str, Any], staged_at: datetime) -> dict[str, Any]:
+                mapped, reason = normaliser.cloudtrail_row(raw_rec)
+                if mapped is None:
+                    raise ValueError(f"seed record rejected: {reason}")
+                name, row = mapped
+                rec_hash = hashlib.sha256(normaliser.canonical(raw_rec).encode("utf-8")).hexdigest()
+                full = {col["name"]: row.get(col["name"]) for col in fixtures.STAGED[name]}
+                full.update(
+                    _source_file="ci-seed",
+                    _record_hash=rec_hash,
+                    _run_id="ci-seed",
+                    _ingested_at=staged_at,
+                    data_origin="fixture",
+                    _staged_at=staged_at,
+                )
+                return full
+
+            base_vars = {
                 "landing_database": database,
                 "staged_database": database,
                 "curated_database": database,
                 "built_at": "2026-12-16 05:00:00",
             }
-            args = [
-                "build",
-                "--project-dir",
-                str(TRANSFORM_DIR),
-                "--profiles-dir",
-                str(profiles_dir),
-                "--target-path",
-                str(target_dir),
-                "--log-path",
-                str(log_dir),
-                "--target",
-                "ci",
-                "--no-partial-parse",
-                "--no-use-colors",
-                "--vars",
-                json.dumps(dbt_vars, sort_keys=True),
-            ]
-            invoke = dbt_invoke or _default_dbt_runner
-            ok, exc = invoke(args)
-            results_path = target_dir / "run_results.json"
-            if results_path.is_file():
-                results = json.loads(results_path.read_text(encoding="utf-8")).get("results", [])
-                passed = sum(1 for item in results if item.get("status") in {"success", "pass"})
-                failed_nodes = [
-                    item.get("unique_id", "unknown")
-                    for item in results
-                    if item.get("status") not in {"success", "pass", "skipped"}
+            failures += _run_dbt_build("dbt build", None, base_vars)
+
+            if failures == 0:
+                acct = "111111111111"
+                late_staged = datetime(2026, 12, 16, 4, 15, 0, tzinfo=UTC)
+                extra_api_rows = [
+                    _map_api_event(
+                        {
+                            "eventVersion": "1.11",
+                            "userIdentity": {
+                                "type": "IAMUser",
+                                "principalId": "AIDAEXAMPLEALICE1",
+                                "arn": f"arn:aws:iam::{acct}:user/alice",
+                                "accountId": acct,
+                                "userName": "alice",
+                                "accessKeyId": "AKIAEXAMPLE00001",
+                            },
+                            "eventTime": "2026-12-14T10:00:00Z",
+                            "eventSource": "iam.amazonaws.com",
+                            "eventName": "ListUsers",
+                            "awsRegion": "us-east-1",
+                            "sourceIPAddress": "198.51.100.10",
+                            "userAgent": "ci-seed",
+                            "requestParameters": None,
+                            "responseElements": None,
+                            "eventID": "22222222-2222-4222-8222-000000000006",
+                            "readOnly": True,
+                            "eventType": "AwsApiCall",
+                            "managementEvent": True,
+                            "recipientAccountId": acct,
+                        },
+                        late_staged,
+                    ),
+                    _map_api_event(
+                        {
+                            "eventVersion": "1.11",
+                            "userIdentity": {
+                                "type": "IAMUser",
+                                "principalId": "AIDAEXAMPLEALICE1",
+                                "arn": f"arn:aws:iam::{acct}:user/alice",
+                                "accountId": acct,
+                                "userName": "alice",
+                                "accessKeyId": "AKIAEXAMPLE00001",
+                            },
+                            "eventTime": "2026-12-16T01:00:00Z",
+                            "eventSource": "ec2.amazonaws.com",
+                            "eventName": "DescribeVpcs",
+                            "awsRegion": "us-east-1",
+                            "sourceIPAddress": "203.0.113.10",
+                            "userAgent": "ci-seed",
+                            "requestParameters": None,
+                            "responseElements": None,
+                            "eventID": "22222222-2222-4222-8222-000000000007",
+                            "readOnly": True,
+                            "eventType": "AwsApiCall",
+                            "managementEvent": True,
+                            "recipientAccountId": acct,
+                        },
+                        late_staged,
+                    ),
                 ]
-                print(
-                    f"dbt build: {passed} passed, {len(failed_nodes)} failed",
-                    file=out,
+                runner.query(
+                    insert_source_sql(
+                        database, "api_activity", STAGED_SCHEMAS["api_activity"], extra_api_rows
+                    ),
+                    "seed incremental api_activity",
                 )
-                if failed_nodes or not ok:
-                    failures += max(1, len(failed_nodes))
-            elif not ok:
-                failures += 1
-                detail = f" ({type(exc).__name__})" if exc else ""
-                print(f"dbt build: FAILED{detail}", file=out)
-            else:
-                print("dbt build: ok", file=out)
+                obs_select = ["obs_principal_operation_daily", "obs_key_location_daily"]
+                inc_vars = {
+                    **base_vars,
+                    "obs_touched_dates": ["2026-12-14", "2026-12-16"],
+                    "obs_staged_cutoff": "2026-12-16 05:00:00.000000",
+                }
+                failures += _run_dbt_build("dbt build (incremental)", obs_select, inc_vars)
+                if failures == 0:
+                    p_cnt = _row_count("obs_principal_operation_daily")
+                    k_cnt = _row_count("obs_key_location_daily")
+                    if p_cnt != 5 or k_cnt != 6:
+                        print(
+                            f"dbt incremental count mismatch: principal={p_cnt} key={k_cnt}",
+                            file=out,
+                        )
+                        failures += 1
+                    else:
+                        print(
+                            f"dbt incremental counts: principal={p_cnt}, key={k_cnt}",
+                            file=out,
+                        )
+
+            if failures == 0:
+                empty_vars = {
+                    **base_vars,
+                    "obs_touched_dates": [],
+                    "obs_staged_cutoff": "2026-12-16 05:00:00.000000",
+                }
+                failures += _run_dbt_build(
+                    "dbt build (empty no-op)",
+                    ["obs_principal_operation_daily", "obs_key_location_daily"],
+                    empty_vars,
+                )
+                if failures == 0:
+                    p_cnt = _row_count("obs_principal_operation_daily")
+                    k_cnt = _row_count("obs_key_location_daily")
+                    if p_cnt != 5 or k_cnt != 6:
+                        print(
+                            f"dbt empty no-op count mismatch: principal={p_cnt} key={k_cnt}",
+                            file=out,
+                        )
+                        failures += 1
+
+            if failures == 0:
+                full_vars = {
+                    **base_vars,
+                    "obs_staged_cutoff": "2026-12-16 05:00:00.000000",
+                }
+                failures += _run_dbt_build(
+                    "dbt build (full rebuild)",
+                    ["obs_principal_operation_daily", "obs_key_location_daily"],
+                    full_vars,
+                )
+                if failures == 0:
+                    p_cnt = _row_count("obs_principal_operation_daily")
+                    k_cnt = _row_count("obs_key_location_daily")
+                    if p_cnt != 5 or k_cnt != 6:
+                        print(
+                            f"dbt full rebuild count mismatch: principal={p_cnt} key={k_cnt}",
+                            file=out,
+                        )
+                        failures += 1
     finally:
         failures += cleanup(runner, glue, s3, bucket, database, created_tables, out)
     print(f"dbt-ci: {failures} failure(s)", file=out)

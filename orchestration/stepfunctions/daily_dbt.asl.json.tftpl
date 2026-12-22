@@ -77,6 +77,46 @@
           "Next": "AuditFailure"
         }
       ],
+      "Next": "BuildObservations"
+    },
+    "BuildObservations": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${dbt_function_arn}",
+        "Payload": {
+          "step": "build",
+          "select": ["obs_principal_operation_daily", "obs_key_location_daily"],
+          "run_date.$": "$.run_date",
+          "vars.$": "$.vars",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.observations_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 5,
+          "BackoffRate": 2,
+          "MaxAttempts": 3
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "AuditFailure"
+        }
+      ],
       "Next": "AuditRun"
     },
     "AuditRun": {
@@ -90,7 +130,8 @@
           "execution_arn.$": "$$.Execution.Id",
           "started_at.$": "$$.Execution.StartTime",
           "dimensions_result.$": "$.dimensions_result.value",
-          "views_result.$": "$.views_result.value"
+          "views_result.$": "$.views_result.value",
+          "observations_result.$": "$.observations_result.value"
         }
       },
       "ResultSelector": {
@@ -108,6 +149,12 @@
           "IntervalSeconds": 2,
           "BackoffRate": 2,
           "MaxAttempts": 4
+        },
+        {
+          "ErrorEquals": ["MergeFailure"],
+          "IntervalSeconds": 5,
+          "BackoffRate": 2,
+          "MaxAttempts": 3
         }
       ],
       "End": true
@@ -127,6 +174,14 @@
         }
       },
       "ResultPath": "$.audit_result",
+      "Retry": [
+        {
+          "ErrorEquals": ["MergeFailure"],
+          "IntervalSeconds": 5,
+          "BackoffRate": 2,
+          "MaxAttempts": 3
+        }
+      ],
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],

@@ -4,7 +4,8 @@ This directory contains the single local Airflow DAG required by `docs/plan.md` 
 
 1. `build_dimensions` -> `BuildDimensions` (`dim_principal`, `geo_ranges`)
 2. `build_enrichment_views` -> `BuildEnrichmentViews` (`v_authentication`, `v_api_activity`)
-3. `audit_run` -> `AuditRun` (`ops.run_log` row)
+3. `build_observations` -> `BuildObservations` (`obs_principal_operation_daily`, `obs_key_location_daily`)
+4. `audit_run` -> `AuditRun` (`ops.run_log` row)
 
 ## Running locally without Docker (`make dbt-local`)
 

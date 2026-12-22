@@ -100,6 +100,7 @@ resource "aws_iam_role_policy" "dbt" {
     raw_bucket       = aws_s3_bucket.raw.id
     platform_bucket  = var.platform_bucket
     kms_key_arn      = var.kms_key_arn
+    state_table_arn  = aws_dynamodb_table.state[0].arn
     log_group_arn    = aws_cloudwatch_log_group.dbt[0].arn
   })
 }
@@ -138,6 +139,7 @@ resource "aws_lambda_function" "dbt" {
       STAGED_DB                      = local.staged_database
       CURATED_DB                     = local.curated_database
       RUN_LOG_TABLE                  = var.run_log_table
+      STATE_TABLE                    = aws_dynamodb_table.state[0].name
       ENV_NAME                       = var.env
       HOME                           = "/tmp"
       DBT_PROFILES_DIR               = "/tmp/dbt-profiles"

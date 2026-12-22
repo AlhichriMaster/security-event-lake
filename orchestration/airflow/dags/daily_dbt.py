@@ -32,6 +32,12 @@ DAILY_DBT_STEPS: tuple[dict[str, Any], ...] = (
         "select": ("v_authentication", "v_api_activity"),
     },
     {
+        "task_id": "build_observations",
+        "asl_state": "BuildObservations",
+        "step": "build",
+        "select": ("obs_principal_operation_daily", "obs_key_location_daily"),
+    },
+    {
         "task_id": "audit_run",
         "asl_state": "AuditRun",
         "step": "audit",

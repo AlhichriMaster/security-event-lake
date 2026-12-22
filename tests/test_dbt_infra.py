@@ -23,6 +23,7 @@ DBT_BINDINGS = {
     "aws_s3_bucket.raw.id": "sec-live-raw-example",
     "var.platform_bucket": "platform-offline",
     "var.kms_key_arn": f"arn:aws:kms:us-east-1:{ACCOUNT}:key/offline",
+    "aws_dynamodb_table.state[0].arn": f"arn:aws:dynamodb:us-east-1:{ACCOUNT}:table/sec-live-state",
     "aws_cloudwatch_log_group.dbt[0].arn": (
         f"arn:aws:logs:us-east-1:{ACCOUNT}:log-group:/aws/lambda/sec-live-daily-dbt"
     ),
@@ -97,6 +98,37 @@ def test_dbt_policy_enforces_adr4_single_writer_and_least_privilege(tmp_path):
         for res in curated_res
     )
     assert f"arn:aws:glue:us-east-1:{ACCOUNT}:userDefinedFunction/sec_live_curated/*" in curated_res
+    assert "StateMarker" not in statements
+    assert statements["StateMarkerRead"] == {
+        "Sid": "StateMarkerRead",
+        "Effect": "Allow",
+        "Action": "dynamodb:GetItem",
+        "Resource": f"arn:aws:dynamodb:us-east-1:{ACCOUNT}:table/sec-live-state",
+        "Condition": {
+            "ForAllValues:StringEquals": {"dynamodb:LeadingKeys": ["STATE"]},
+            "Null": {"dynamodb:LeadingKeys": "false"},
+        },
+    }
+    assert statements["StateMarkerWrite"] == {
+        "Sid": "StateMarkerWrite",
+        "Effect": "Allow",
+        "Action": "dynamodb:UpdateItem",
+        "Resource": f"arn:aws:dynamodb:us-east-1:{ACCOUNT}:table/sec-live-state",
+        "Condition": {
+            "ForAllValues:StringEquals": {
+                "dynamodb:LeadingKeys": ["STATE"],
+                "dynamodb:Attributes": [
+                    "PK",
+                    "SK",
+                    "obs_built_through",
+                    "obs_staged_through",
+                    "obs_build_status",
+                ],
+            },
+            "StringEqualsIfExists": {"dynamodb:ReturnValues": "NONE"},
+            "Null": {"dynamodb:LeadingKeys": "false", "dynamodb:Attributes": "false"},
+        },
+    }
 
 
 def test_dbt_machine_policy_only_invokes_dbt_lambda(tmp_path):
@@ -115,6 +147,7 @@ def test_dbt_lambda_and_state_machine_settings():
     setting(dbt_fn, "timeout", "var.dbt_timeout_seconds")
     assert "@${data.aws_ecr_image.dbt[0].image_digest}" in dbt_fn
     assert 'DBT_SEND_ANONYMOUS_USAGE_STATS = "false"' in dbt_fn
+    assert "STATE_TABLE                    = aws_dynamodb_table.state[0].name" in dbt_fn
 
     alarms = resources("aws_cloudwatch_metric_alarm")
     for name in (
@@ -171,3 +204,10 @@ def test_step_functions_asl_matches_airflow_dag_1_to_1():
     assert asl["States"]["AuditFailure"]["Parameters"]["Payload"]["status"] == "failed"
     assert asl["States"]["AuditFailure"]["Next"] == "JobFailed"
     assert asl["States"]["JobFailed"]["Type"] == "Fail"
+    assert "observations_result.$" in asl["States"]["AuditRun"]["Parameters"]["Payload"]
+    for audit_state in ("AuditRun", "AuditFailure"):
+        retries = asl["States"][audit_state]["Retry"]
+        assert any(entry["ErrorEquals"] == ["MergeFailure"] for entry in retries), audit_state
+        assert all("States.TaskFailed" not in entry["ErrorEquals"] for entry in retries), (
+            audit_state
+        )

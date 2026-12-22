@@ -13,7 +13,7 @@ import shutil
 import threading
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,7 @@ import yaml
 
 from pipeline import merge
 from pipeline.dbt_job import _validate_vars
-from pipeline.merge_sql import ident, run_log_sql
+from pipeline.merge_sql import ident, literal, run_log_sql
 
 LOG = logging.getLogger(__name__)
 LOG.setLevel(logging.INFO)
@@ -36,6 +36,8 @@ RUN_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 ERROR_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 ALLOWED_STEPS = frozenset({"build", "test", "audit"})
 STAGED_DIMENSIONS = frozenset({"dim_principal", "geo_ranges"})
+OBSERVATION_MODELS = ("obs_principal_operation_daily", "obs_key_location_daily")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PREVIOUS_LOCATION_PARAM = "sec_lake:previous_location"
 
 
@@ -51,6 +53,7 @@ class Config:
     staged_db: str
     curated_db: str
     run_log_table: str
+    state_table: str | None = None
     env_name: str = "replay"
     region_name: str = "us-east-1"
     project_dir: Path = DEFAULT_PROJECT_DIR
@@ -237,6 +240,51 @@ def _is_entity_not_found(exc: Exception) -> bool:
     return type(exc).__name__ == "EntityNotFoundException"
 
 
+def _is_conditional_check_failed(exc: Exception) -> bool:
+    response = getattr(exc, "response", None)
+    if isinstance(response, dict):
+        return response.get("Error", {}).get("Code") == "ConditionalCheckFailedException"
+    return type(exc).__name__ == "ConditionalCheckFailedException"
+
+
+def _advance_marker_forward(state: Any, attribute: str, new_value: str) -> bool:
+    try:
+        state.update_item(
+            Key=merge.STATE_KEY,
+            UpdateExpression="SET #attr = :new",
+            ConditionExpression="attribute_not_exists(#attr) OR #attr < :new",
+            ExpressionAttributeNames={"#attr": attribute},
+            ExpressionAttributeValues={":new": new_value},
+        )
+    except Exception as exc:
+        if _is_conditional_check_failed(exc):
+            LOG.info("marker %s already at or beyond %s; unchanged", attribute, new_value)
+            return False
+        raise
+    return True
+
+
+def _set_marker(state: Any, attribute: str, value: str) -> None:
+    state.update_item(
+        Key=merge.STATE_KEY,
+        UpdateExpression="SET #attr = :val",
+        ExpressionAttributeNames={"#attr": attribute},
+        ExpressionAttributeValues={":val": value},
+    )
+
+
+def _validate_touched_dates(rows: list[Any]) -> list[str]:
+    dates: set[str] = set()
+    for row in rows:
+        if not row or row[0] is None:
+            continue
+        raw = str(row[0]).strip()
+        if not DATE_RE.fullmatch(raw):
+            raise DbtJobError(f"invalid touched obs_date returned by Athena: {raw!r}")
+        dates.add(raw)
+    return sorted(dates)
+
+
 def _invoke_dbt(
     step: str,
     select: list[str],
@@ -356,11 +404,43 @@ def _build_and_promote_dimension(
         else:
             table_input["Parameters"].pop(PREVIOUS_LOCATION_PARAM, None)
 
-        if existing_meta is None:
-            glue.create_table(DatabaseName=config.curated_db, TableInput=table_input)
-        else:
-            glue.update_table(DatabaseName=config.curated_db, TableInput=table_input)
-        promoted = True
+        try:
+            if existing_meta is None:
+                glue.create_table(DatabaseName=config.curated_db, TableInput=table_input)
+            else:
+                glue.update_table(DatabaseName=config.curated_db, TableInput=table_input)
+            promoted = True
+        except Exception:
+            # Fail safe: retain staging_run_dir unless Glue positively shows it was not promoted.
+            promoted = True
+            try:
+                canon = glue.get_table(DatabaseName=config.curated_db, Name=model)["Table"]
+                canon_loc = canon.get("StorageDescriptor", {}).get("Location", "")
+                canon_meta_loc = canon.get("Parameters", {}).get("metadata_location", "")
+                prefix = staging_run_dir.rstrip("/") + "/"
+                if not any(
+                    loc == staging_run_dir or loc.startswith(prefix)
+                    for loc in (canon_loc, canon_meta_loc)
+                    if loc
+                ):
+                    promoted = False
+                else:
+                    LOG.warning(
+                        "ambiguous Glue write committed for %s; retaining %s",
+                        model,
+                        staging_run_dir,
+                    )
+            except Exception as verify_exc:
+                if existing_meta is None and _is_entity_not_found(verify_exc):
+                    promoted = False
+                else:
+                    LOG.warning(
+                        "could not verify Glue state for %s after write error (%s); retaining %s",
+                        model,
+                        type(verify_exc).__name__,
+                        staging_run_dir,
+                    )
+            raise
 
         # Keep old_location intact for concurrent 5-minute Detect queries; reclaim only
         # the two-generations-old snapshot recorded in sec_lake:previous_location.
@@ -404,6 +484,130 @@ def _default_aws_clients(config: Config) -> tuple[Any, Any, merge.Athena]:
     return glue, s3, athena
 
 
+def _build_observations(
+    models: list[str],
+    base_vars: dict[str, Any],
+    *,
+    config: Config,
+    runner: Any,
+    glue: Any,
+    athena: merge.Athena,
+    state: Any,
+    run_date: str | None,
+    now: Any,
+) -> tuple[dict[str, Any], int, list[str] | None, str | None, str | None]:
+    """Build daily obs_* tables incrementally by touched day, then advance baseline markers."""
+    is_bounded = bool(base_vars.get("start") or base_vars.get("end"))
+    is_full_obs_set = set(models) == set(OBSERVATION_MODELS)
+    can_manage_gate = state is not None and is_full_obs_set
+
+    if is_bounded:
+        prior_status: str | None = None
+        if can_manage_gate:
+            prior_item = state.get_item(Key=merge.STATE_KEY, ConsistentRead=True).get("Item", {})
+            prior_status = prior_item.get("obs_build_status")
+            _set_marker(state, "obs_build_status", "building")
+        try:
+            summary = _invoke_dbt("build", models, base_vars, config=config, runner=runner)
+            rows_out = 0
+            for model in models:
+                count_sql = f"SELECT count(*) FROM {ident(config.curated_db)}.{ident(model)}"  # noqa: S608
+                res = athena.execute(count_sql, table=model, check="row_count")
+                rows_out += int(res.rows[0][0]) if res.rows else 0
+        except Exception:
+            if can_manage_gate:
+                with contextlib.suppress(Exception):
+                    _set_marker(state, "obs_build_status", "failed")
+            raise
+        if can_manage_gate:
+            # Never reopen a gate left 'building' or 'failed' by another run.
+            restored = prior_status if prior_status not in (None, "ready") else "ready"
+            _set_marker(state, "obs_build_status", restored)
+        return summary, rows_out, None, None, None
+
+    markers: dict[str, Any] = {}
+    if state is not None:
+        markers = state.get_item(Key=merge.STATE_KEY, ConsistentRead=True).get("Item", {})
+    merged_through = markers.get("merged_through")
+    prev_obs_staged = markers.get("obs_staged_through")
+    prev_obs_status = markers.get("obs_build_status")
+    cutoff_dt = merge.parse_time(merged_through) if isinstance(merged_through, str) else None
+
+    all_exist = True
+    for model in models:
+        try:
+            glue.get_table(DatabaseName=config.curated_db, Name=model)
+        except Exception as exc:
+            if not _is_entity_not_found(exc):
+                raise
+            all_exist = False
+
+    obs_vars = dict(base_vars)
+    if cutoff_dt is not None:
+        obs_vars["obs_staged_cutoff"] = cutoff_dt.strftime("%Y-%m-%d %H:%M:%S.%f")
+
+    # Force a full idempotent rebuild (DELETE FROM {{ this }} + append) if the prior run
+    # left obs_build_status 'building' or 'failed', so any deleted range is repaired.
+    clean_prior = prev_obs_status in (None, "ready")
+    touched_dates: list[str] | None = None
+    if all_exist and clean_prior and isinstance(prev_obs_staged, str) and cutoff_dt is not None:
+        prev_dt = merge.parse_time(prev_obs_staged)
+        if prev_dt > cutoff_dt:
+            touched_dates = []
+        else:
+            prev_lit = prev_dt.strftime("%Y-%m-%d %H:%M:%S.%f")
+            cutoff_lit = cutoff_dt.strftime("%Y-%m-%d %H:%M:%S.%f")
+            touched_sql = (
+                "SELECT DISTINCT CAST(event_time AS DATE) AS obs_date "  # noqa: S608
+                f"FROM {ident(config.staged_db)}.{ident('api_activity')} "
+                f"WHERE _staged_at >= CAST(TIMESTAMP '{prev_lit}' AS timestamp(6)) "
+                f"AND _staged_at <= CAST(TIMESTAMP '{cutoff_lit}' AS timestamp(6)) "
+                "AND event_time IS NOT NULL "
+                "ORDER BY 1"
+            )
+            touched_res = athena.execute(
+                touched_sql, table="api_activity", check="obs_touched_dates"
+            )
+            touched_dates = _validate_touched_dates(touched_res.rows)
+        obs_vars["obs_touched_dates"] = touched_dates
+
+    if can_manage_gate:
+        _set_marker(state, "obs_build_status", "building")
+    try:
+        summary = _invoke_dbt("build", models, obs_vars, config=config, runner=runner)
+        rows_out = 0
+        for model in models:
+            count_sql = f"SELECT count(*) FROM {ident(config.curated_db)}.{ident(model)}"  # noqa: S608
+            res = athena.execute(count_sql, table=model, check="row_count")
+            rows_out += int(res.rows[0][0]) if res.rows else 0
+    except Exception:
+        if can_manage_gate:
+            with contextlib.suppress(Exception):
+                _set_marker(state, "obs_build_status", "failed")
+        raise
+
+    obs_built_out: str | None = None
+    obs_staged_out: str | None = None
+    if can_manage_gate and cutoff_dt is not None:
+        if run_date is not None:
+            if not isinstance(run_date, str) or not DATE_RE.fullmatch(run_date):
+                raise ValueError(f"invalid run_date: {run_date!r}")
+            effective_run_date = date.fromisoformat(run_date)
+        else:
+            effective_run_date = now().astimezone(UTC).date()
+        obs_built_out = min(
+            effective_run_date - timedelta(days=1),
+            cutoff_dt.date() - timedelta(days=1),
+        ).isoformat()
+        obs_staged_out = merge.iso(cutoff_dt)
+        _advance_marker_forward(state, "obs_built_through", obs_built_out)
+        _advance_marker_forward(state, "obs_staged_through", obs_staged_out)
+    if can_manage_gate:
+        _set_marker(state, "obs_build_status", "ready")
+
+    return summary, rows_out, touched_dates, obs_built_out, obs_staged_out
+
+
 def run_dbt_step(
     event: dict[str, Any],
     *,
@@ -412,6 +616,7 @@ def run_dbt_step(
     glue: Any = None,
     s3: Any = None,
     athena: merge.Athena | None = None,
+    state: Any = None,
     now: Any = None,
 ) -> dict[str, Any]:
     step = event.get("step")
@@ -429,7 +634,8 @@ def run_dbt_step(
     clock = now or (lambda: datetime.now(UTC))
 
     staged = [model for model in select if step == "build" and _should_stage_model(model, dbt_vars)]
-    direct = [model for model in select if model not in staged]
+    obs = [model for model in select if step == "build" and model in OBSERVATION_MODELS]
+    direct = [model for model in select if model not in staged and model not in obs]
 
     total_nodes = 0
     total_passed = 0
@@ -438,31 +644,63 @@ def run_dbt_step(
     total_bytes = 0
     total_rows_out = 0
     statuses: dict[str, str] = {}
+    touched_dates: list[str] | None = None
+    obs_built_through: str | None = None
+    obs_staged_through: str | None = None
 
-    if staged:
+    if staged or obs:
         if glue is None or s3 is None or athena is None:
             default_glue, default_s3, default_athena = _default_aws_clients(config)
             glue = glue if glue is not None else default_glue
             s3 = s3 if s3 is not None else default_s3
             athena = athena if athena is not None else default_athena
-        for model in staged:
-            summary, rows_out = _build_and_promote_dimension(
-                model,
+        if state is None and obs and config.state_table:
+            import boto3  # noqa: PLC0415 -- container/local runtime only
+
+            state = boto3.resource("dynamodb", region_name=config.region_name).Table(
+                config.state_table
+            )
+
+    for model in staged:
+        summary, rows_out = _build_and_promote_dimension(
+            model,
+            merged_vars,
+            config=config,
+            runner=runner,
+            glue=glue,
+            s3=s3,
+            athena=athena,
+            now=clock,
+        )
+        total_nodes += summary["nodes"]
+        total_passed += summary["passed"]
+        total_failed += summary["failed"]
+        total_elapsed += summary["elapsed_s"]
+        total_bytes += summary["bytes_scanned"]
+        total_rows_out += rows_out
+        statuses.update(summary["statuses"])
+
+    if obs:
+        summary, rows_out, touched_dates, obs_built_through, obs_staged_through = (
+            _build_observations(
+                obs,
                 merged_vars,
                 config=config,
                 runner=runner,
                 glue=glue,
-                s3=s3,
                 athena=athena,
+                state=state,
+                run_date=event.get("run_date"),
                 now=clock,
             )
-            total_nodes += summary["nodes"]
-            total_passed += summary["passed"]
-            total_failed += summary["failed"]
-            total_elapsed += summary["elapsed_s"]
-            total_bytes += summary["bytes_scanned"]
-            total_rows_out += rows_out
-            statuses.update(summary["statuses"])
+        )
+        total_nodes += summary["nodes"]
+        total_passed += summary["passed"]
+        total_failed += summary["failed"]
+        total_elapsed += summary["elapsed_s"]
+        total_bytes += summary["bytes_scanned"]
+        total_rows_out += rows_out
+        statuses.update(summary["statuses"])
 
     if direct:
         summary = _invoke_dbt(step, direct, merged_vars, config=config, runner=runner)
@@ -473,7 +711,7 @@ def run_dbt_step(
         total_bytes += summary["bytes_scanned"]
         statuses.update(summary["statuses"])
 
-    return {
+    result: dict[str, Any] = {
         "step": step,
         "select": select,
         "status": "succeeded",
@@ -485,6 +723,11 @@ def run_dbt_step(
         "rows_out": total_rows_out,
         "statuses": statuses,
     }
+    if obs:
+        result["touched_dates"] = touched_dates
+        result["obs_built_through"] = obs_built_through
+        result["obs_staged_through"] = obs_staged_through
+    return result
 
 
 def _extract_run_id(execution_arn: str | None) -> str:
@@ -536,9 +779,18 @@ def audit_run(
 
     dim_res = event.get("dimensions_result") or {}
     view_res = event.get("views_result") or {}
-    total_passed = int(dim_res.get("passed", 0)) + int(view_res.get("passed", 0))
-    rows_out = int(dim_res.get("rows_out", 0))
-    bytes_scanned = int(dim_res.get("bytes_scanned", 0)) + int(view_res.get("bytes_scanned", 0))
+    obs_res = event.get("observations_result") or {}
+    total_passed = (
+        int(dim_res.get("passed", 0))
+        + int(view_res.get("passed", 0))
+        + int(obs_res.get("passed", 0))
+    )
+    rows_out = int(dim_res.get("rows_out", 0)) + int(obs_res.get("rows_out", 0))
+    bytes_scanned = (
+        int(dim_res.get("bytes_scanned", 0))
+        + int(view_res.get("bytes_scanned", 0))
+        + int(obs_res.get("bytes_scanned", 0))
+    )
     duration_ms = max(0, int((finished - started).total_seconds() * 1000))
 
     counts = {
@@ -547,19 +799,27 @@ def audit_run(
         "bytes_scanned": bytes_scanned,
         "duration_ms": duration_ms,
     }
-    sql = run_log_sql(
-        config,
-        run_id,
-        started,
-        finished,
-        window,
-        status,
-        counts,
-        error_code,
-        step="daily_dbt",
-        job="daily_dbt",
+    check_sql = (
+        f"SELECT count(*) FROM {config.run_log_table} "  # noqa: S608 -- validated config table
+        f"WHERE run_id = {literal(run_id)} AND job = 'daily_dbt' "
+        f"AND step = 'daily_dbt' AND status = {literal(status)}"
     )
-    athena.execute(sql, table="run_log", check="audit", audit=True, fetch_results=False)
+    existing = athena.execute(check_sql, table="run_log", check="audit_exists")
+    already = int(existing.rows[0][0]) if getattr(existing, "rows", None) else 0
+    if already == 0:
+        sql = run_log_sql(
+            config,
+            run_id,
+            started,
+            finished,
+            window,
+            status,
+            counts,
+            error_code,
+            step="daily_dbt",
+            job="daily_dbt",
+        )
+        athena.execute(sql, table="run_log", check="audit", audit=True, fetch_results=False)
     return {
         "status": status,
         "error": error_code,
@@ -569,6 +829,7 @@ def audit_run(
         "rows_out": rows_out,
         "bytes_scanned": bytes_scanned,
         "duration_ms": duration_ms,
+        "deduplicated": already > 0,
     }
 
 
@@ -580,6 +841,7 @@ def _config_from_env() -> Config:
         staged_db=os.environ["STAGED_DB"],
         curated_db=os.environ["CURATED_DB"],
         run_log_table=os.environ["RUN_LOG_TABLE"],
+        state_table=os.environ.get("STATE_TABLE") or None,
         env_name=os.environ.get("ENV_NAME", "replay"),
         region_name=os.environ.get("AWS_REGION", "us-east-1"),
     )

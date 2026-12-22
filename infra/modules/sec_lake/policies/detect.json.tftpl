@@ -18,12 +18,17 @@
     {
       "Sid": "CuratedCatalog", "Effect": "Allow",
       "Action": ["glue:GetDatabase", "glue:GetTable", "glue:GetPartitions", "glue:BatchGetPartition"],
-      "Resource": ["${glue_arn}:catalog", "${glue_arn}:database/${curated_database}", "${glue_arn}:table/${curated_database}/v_authentication", "${glue_arn}:table/${curated_database}/v_api_activity", "${glue_arn}:table/${curated_database}/geo_ranges"]
+      "Resource": ["${glue_arn}:catalog", "${glue_arn}:database/${curated_database}", "${glue_arn}:table/${curated_database}/v_authentication", "${glue_arn}:table/${curated_database}/v_api_activity", "${glue_arn}:table/${curated_database}/geo_ranges", "${glue_arn}:table/${curated_database}/obs_principal_operation_daily", "${glue_arn}:table/${curated_database}/obs_key_location_daily"]
     },
     {
       "Sid": "CuratedGeoObjects", "Effect": "Allow",
       "Action": "s3:GetObject",
       "Resource": ["arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/geo_ranges/*", "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/geo_ranges_data/*"]
+    },
+    {
+      "Sid": "CuratedObsObjects", "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": ["arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/obs_principal_operation_daily/*", "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/obs_key_location_daily/*"]
     },
     {
       "Sid": "QueryResults", "Effect": "Allow",
@@ -33,7 +38,7 @@
     {
       "Sid": "PlatformList", "Effect": "Allow",
       "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::${platform_bucket}",
-      "Condition": {"StringLike": {"s3:prefix": ["warehouse/${staged_database}/*", "warehouse/${curated_database}/geo_ranges/*", "warehouse/${curated_database}/geo_ranges_data/*", "athena-results/writer/*"]}}
+      "Condition": {"StringLike": {"s3:prefix": ["warehouse/${staged_database}/*", "warehouse/${curated_database}/geo_ranges/*", "warehouse/${curated_database}/geo_ranges_data/*", "warehouse/${curated_database}/obs_principal_operation_daily/*", "warehouse/${curated_database}/obs_key_location_daily/*", "athena-results/writer/*"]}}
     },
     {
       "Sid": "BucketLocation", "Effect": "Allow",

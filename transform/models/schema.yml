@@ -181,3 +181,125 @@ models:
         description: "Autonomous System organization from GeoLite2 ASN."
       - name: geo_version
         description: "GeoLite2 release version used for enrichment (null when unenriched)."
+
+  - name: obs_principal_operation_daily
+    description: "Daily principal-operation rollup over staged.api_activity supporting touched-day incremental Iceberg merges (#33, docs/plan.md 6.5)."
+    columns:
+      - name: obs_date
+        description: "UTC calendar date of event_time (Iceberg partition key)."
+        data_tests:
+          - not_null
+      - name: account_id
+        description: "12-digit AWS account ID."
+        data_tests:
+          - not_null
+      - name: principal_key
+        description: "Stable identity key matching normaliser convention."
+        data_tests:
+          - not_null
+      - name: event_source
+        description: "AWS service source (e.g., sts.amazonaws.com)."
+        data_tests:
+          - not_null
+      - name: event_name
+        description: "CloudTrail API operation name."
+        data_tests:
+          - not_null
+      - name: event_count
+        description: "Total API calls matching this grain on obs_date."
+        data_tests:
+          - not_null
+      - name: success_count
+        description: "API calls with error_code IS NULL."
+        data_tests:
+          - not_null
+      - name: first_event_time
+        description: "Earliest event_time observed on obs_date."
+        data_tests:
+          - not_null
+      - name: last_event_time
+        description: "Latest event_time observed on obs_date."
+        data_tests:
+          - not_null
+      - name: max_staged_at
+        description: "Maximum _staged_at among contributing staged rows."
+        data_tests:
+          - not_null
+      - name: _run_id
+        description: "dbt invocation identifier."
+        data_tests:
+          - not_null
+      - name: _built_at
+        description: "UTC build timestamp."
+        data_tests:
+          - not_null
+      - name: _source_start_date
+        description: "Earliest obs_date processed in this build."
+        data_tests:
+          - not_null
+      - name: _source_end_date
+        description: "Latest obs_date processed in this build."
+        data_tests:
+          - not_null
+
+  - name: obs_key_location_daily
+    description: "Daily access-key location rollup (independent country and asn rows) over v_api_activity supporting touched-day incremental Iceberg merges (#33, docs/plan.md 6.5)."
+    columns:
+      - name: obs_date
+        description: "UTC calendar date of event_time (Iceberg partition key)."
+        data_tests:
+          - not_null
+      - name: account_id
+        description: "12-digit AWS account ID."
+        data_tests:
+          - not_null
+      - name: access_key_id
+        description: "IAM access key identifier."
+        data_tests:
+          - not_null
+      - name: location_kind
+        description: "Independent location dimension: country or asn."
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ["country", "asn"]
+      - name: location_value
+        description: "ISO country code (for country) or stringified ASN (for asn)."
+        data_tests:
+          - not_null
+      - name: event_count
+        description: "Total enriched API calls matching this grain on obs_date."
+        data_tests:
+          - not_null
+      - name: first_event_time
+        description: "Earliest event_time observed on obs_date."
+        data_tests:
+          - not_null
+      - name: last_event_time
+        description: "Latest event_time observed on obs_date."
+        data_tests:
+          - not_null
+      - name: max_staged_at
+        description: "Maximum _staged_at among contributing staged rows."
+        data_tests:
+          - not_null
+      - name: geo_version
+        description: "MaxMind GeoLite2 release version used for enrichment."
+        data_tests:
+          - not_null
+      - name: _run_id
+        description: "dbt invocation identifier."
+        data_tests:
+          - not_null
+      - name: _built_at
+        description: "UTC build timestamp."
+        data_tests:
+          - not_null
+      - name: _source_start_date
+        description: "Earliest obs_date processed in this build."
+        data_tests:
+          - not_null
+      - name: _source_end_date
+        description: "Latest obs_date processed in this build."
+        data_tests:
+          - not_null
