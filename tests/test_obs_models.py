@@ -201,6 +201,47 @@ def _geo_fixtures() -> list[dict]:
     ]
 
 
+def _render_delete_macro(
+    *,
+    is_incremental: bool,
+    start_var: str | None = None,
+    end_var: str | None = None,
+    touched: list[str] | None = None,
+) -> str:
+    env = jinja2.Environment(
+        autoescape=False,  # noqa: S701 -- SQL template rendering in offline test
+        extensions=["jinja2.ext.do"],
+        undefined=jinja2.StrictUndefined,
+    )
+    env.globals.update(
+        execute=True,
+        is_incremental=lambda: is_incremental,
+        should_full_refresh=lambda: False,
+        this='"curated"."obs_table"',
+    )
+    macro_src = (ROOT / "transform/macros/delete_obs_partitions.sql").read_text(encoding="utf-8")
+    tpl = env.from_string(macro_src + "{{ delete_obs_partitions(start_v, end_v, touched_v) }}")
+    return tpl.render(start_v=start_var, end_v=end_var, touched_v=touched).strip()
+
+
+def test_delete_obs_partitions_macro_covers_all_paths():
+    assert _render_delete_macro(is_incremental=False) == ""
+    assert _render_delete_macro(is_incremental=True, touched=[]) == ""
+    assert _render_delete_macro(is_incremental=True, touched=None) == (
+        'DELETE FROM "curated"."obs_table"'
+    )
+    assert _render_delete_macro(is_incremental=True, touched=["2026-12-15", "2026-12-13"]) == (
+        'DELETE FROM "curated"."obs_table" '
+        "WHERE obs_date IN (DATE '2026-12-13', DATE '2026-12-15')"
+    )
+    assert _render_delete_macro(
+        is_incremental=True, start_var="2026-12-10", end_var="2026-12-12"
+    ) == (
+        'DELETE FROM "curated"."obs_table" '
+        "WHERE obs_date >= DATE '2026-12-10' AND obs_date <= DATE '2026-12-12'"
+    )
+
+
 def test_obs_models_initial_touched_day_empty_and_bounded_builds_in_duckdb():
     events = [
         # Day 1 (2026-12-13): two calls (1 ok, 1 error) on US / AS64512.
@@ -707,12 +748,14 @@ def test_obs_marker_advancement_and_detect_gating_end_to_end(tmp_path):
     assert res_still_closed["skipped"] == ["baseline_rule"]
     assert len(sns_still_closed.messages) == 1
 
-    # 7. Next passing unbounded build reopens the gate.
+    # 6c. A passing bounded backfill must NOT reopen a gate left 'building' by a crashed run.
+    state.item["obs_build_status"] = "building"
     dbt_handler.run_dbt_step(
         {
             "step": "build",
             "select": list(dbt_handler.OBSERVATION_MODELS),
             "run_date": "2026-12-16",
+            "vars": {"start": "2026-12-10", "end": "2026-12-12"},
         },
         config=cfg,
         invoke=make_invoke([], ok=True),
@@ -721,6 +764,29 @@ def test_obs_marker_advancement_and_detect_gating_end_to_end(tmp_path):
         athena=obs_athena,
         state=state,
     )
+    assert state.item["obs_build_status"] == "building"
+    res_still_building, sns_still_building = run_detect_with(state)
+    assert res_still_building["skipped"] == ["baseline_rule"]
+    assert len(sns_still_building.messages) == 1
+
+    # 7. Next normal run after 'failed'/'building' forces a FULL rebuild (touched_dates=None)
+    #    to repair any deleted range before reopening the gate to 'ready'.
+    repair_vars: list[dict] = []
+    out_repair = dbt_handler.run_dbt_step(
+        {
+            "step": "build",
+            "select": list(dbt_handler.OBSERVATION_MODELS),
+            "run_date": "2026-12-16",
+        },
+        config=cfg,
+        invoke=make_invoke(repair_vars, ok=True),
+        glue=_FakeGlue(set(dbt_handler.OBSERVATION_MODELS)),
+        s3=SimpleNamespace(),
+        athena=obs_athena,
+        state=state,
+    )
+    assert out_repair["touched_dates"] is None
+    assert "obs_touched_dates" not in repair_vars[0]
     assert state.item["obs_build_status"] == "ready"
     res_reopen, sns_reopen = run_detect_with(state)
     assert res_reopen["skipped"] == []

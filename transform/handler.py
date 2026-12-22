@@ -520,9 +520,9 @@ def _build_observations(
                     _set_marker(state, "obs_build_status", "failed")
             raise
         if can_manage_gate:
-            _set_marker(
-                state, "obs_build_status", "failed" if prior_status == "failed" else "ready"
-            )
+            # Never reopen a gate left 'building' or 'failed' by another run.
+            restored = prior_status if prior_status not in (None, "ready") else "ready"
+            _set_marker(state, "obs_build_status", restored)
         return summary, rows_out, None, None, None
 
     markers: dict[str, Any] = {}
@@ -530,6 +530,7 @@ def _build_observations(
         markers = state.get_item(Key=merge.STATE_KEY, ConsistentRead=True).get("Item", {})
     merged_through = markers.get("merged_through")
     prev_obs_staged = markers.get("obs_staged_through")
+    prev_obs_status = markers.get("obs_build_status")
     cutoff_dt = merge.parse_time(merged_through) if isinstance(merged_through, str) else None
 
     all_exist = True
@@ -545,8 +546,11 @@ def _build_observations(
     if cutoff_dt is not None:
         obs_vars["obs_staged_cutoff"] = cutoff_dt.strftime("%Y-%m-%d %H:%M:%S.%f")
 
+    # Force a full idempotent rebuild (DELETE FROM {{ this }} + append) if the prior run
+    # left obs_build_status 'building' or 'failed', so any deleted range is repaired.
+    clean_prior = prev_obs_status in (None, "ready")
     touched_dates: list[str] | None = None
-    if all_exist and isinstance(prev_obs_staged, str) and cutoff_dt is not None:
+    if all_exist and clean_prior and isinstance(prev_obs_staged, str) and cutoff_dt is not None:
         prev_dt = merge.parse_time(prev_obs_staged)
         if prev_dt > cutoff_dt:
             touched_dates = []

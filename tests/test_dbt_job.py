@@ -561,6 +561,7 @@ def test_dbt_ci_seeds_runs_and_cleans_views_tables_and_s3():
     assert "dbt build: 1 passed, 0 failed" in text
     assert "dbt build (incremental): 1 passed, 0 failed" in text
     assert "dbt build (empty no-op): 1 passed, 0 failed" in text
+    assert "dbt build (full rebuild): 1 passed, 0 failed" in text
     assert "dbt-ci: 0 failure(s)" in text
     assert "sec-live-platform-example" not in text
 

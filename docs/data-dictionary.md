@@ -1052,15 +1052,19 @@ dimensions are tracked independently with non-null keys. Unique key:
   distinct `CAST(event_time AS DATE)` values from `staged.api_activity` with `_staged_at` in
   `[obs_staged_through, merged_through]` and passes them as `obs_touched_dates` (an empty list
   triggers a `1 = 0` no-op merge while still executing dbt tests).
-- On initial build (missing table or missing `obs_staged_through`), dbt builds full history up
-  to `obs_staged_cutoff`.
+- On initial build (missing table or missing `obs_staged_through`), or when the prior run left
+  `obs_build_status` as `'building'` or `'failed'`, dbt performs an idempotent full rebuild
+  (`DELETE FROM {{ this }}` via `delete_obs_partitions` followed by full-history append up to
+  `obs_staged_cutoff`) so no duplicate rows can ever accumulate and any deleted backfill range
+  is repaired before the gate reopens.
 - Only after both models **and** all dbt tests succeed (and only on normal un-bounded runs
   when `merged_through` is present), `obs_built_through` advances forward-only to
   `min(run_date - 1 day, merged_through.date() - 1 day)` and `obs_staged_through` advances
   forward-only to `merged_through`. Before running `dbt build` (including bounded backfills),
   `obs_build_status` is set to `'building'`; failures leave it `'failed'` (closing the gate
-  even if `obs_built_through` was previously fresh), and only a passing build + test run sets
-  it back to `'ready'`.
+  even if `obs_built_through` was previously fresh). Bounded backfills restore any prior
+  non-ready status (`'building'` or `'failed'`) on success and never reopen a closed gate;
+  only a passing unbounded run sets `obs_build_status` back to `'ready'`.
 - `sec-<env>-daily-dbt` holds least-privilege `dynamodb:GetItem` (`StateMarkerRead`) and
   attribute-scoped `dynamodb:UpdateItem` (`StateMarkerWrite`) limited strictly to
   `LeadingKeys == ["STATE"]` and attributes `PK`, `SK`, `obs_built_through`,

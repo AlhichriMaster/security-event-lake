@@ -9,9 +9,13 @@
         {%- do delete_preds.append("obs_date <= DATE '" ~ end_var ~ "'") -%}
       {%- endif -%}
 DELETE FROM {{ this }} WHERE {{ delete_preds | join(" AND ") }}
-    {%- elif touched is not none and touched | length > 0 -%}
-      {%- set sorted_touched = touched | sort -%}
+    {%- elif touched is not none -%}
+      {%- if touched | length > 0 -%}
+        {%- set sorted_touched = touched | sort -%}
 DELETE FROM {{ this }} WHERE obs_date IN (DATE '{{ sorted_touched | join("', DATE '") }}')
+      {%- endif -%}
+    {%- else -%}
+DELETE FROM {{ this }}
     {%- endif -%}
   {%- endif -%}
 {% endmacro %}

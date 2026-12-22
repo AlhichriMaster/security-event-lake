@@ -813,6 +813,26 @@ def run(
                             file=out,
                         )
                         failures += 1
+
+            if failures == 0:
+                full_vars = {
+                    **base_vars,
+                    "obs_staged_cutoff": "2026-12-16 05:00:00.000000",
+                }
+                failures += _run_dbt_build(
+                    "dbt build (full rebuild)",
+                    ["obs_principal_operation_daily", "obs_key_location_daily"],
+                    full_vars,
+                )
+                if failures == 0:
+                    p_cnt = _row_count("obs_principal_operation_daily")
+                    k_cnt = _row_count("obs_key_location_daily")
+                    if p_cnt != 5 or k_cnt != 6:
+                        print(
+                            f"dbt full rebuild count mismatch: principal={p_cnt} key={k_cnt}",
+                            file=out,
+                        )
+                        failures += 1
     finally:
         failures += cleanup(runner, glue, s3, bucket, database, created_tables, out)
     print(f"dbt-ci: {failures} failure(s)", file=out)
