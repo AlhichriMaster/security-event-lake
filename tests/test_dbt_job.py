@@ -197,10 +197,17 @@ def test_transform_handler_build_and_audit(tmp_path):
         seen_args.append(args)
         model = args[args.index("--select") + 1]
         dbt_vars = json.loads(args[args.index("--vars") + 1])
+        assert "stage_location" not in dbt_vars
+        written_profile = yaml.safe_load((cfg.profiles_dir / "profiles.yml").read_text())
+        replay_out = written_profile["security_event_lake"]["outputs"]["replay"]
+        assert replay_out["s3_data_naming"] == "unique"
+        assert replay_out["s3_data_dir"].startswith(
+            f"s3://{bucket}/warehouse/{curated}/{model}_data/"
+        )
         stage_table = f"{model}{dbt_vars['stage_suffix']}"
         glue.tables[stage_table] = {
             "Name": stage_table,
-            "StorageDescriptor": {"Location": dbt_vars["stage_location"], "Columns": []},
+            "StorageDescriptor": {"Location": f"{replay_out['s3_data_dir']}/uuid-1", "Columns": []},
             "PartitionKeys": [],
             "TableType": "EXTERNAL_TABLE",
             "Parameters": {"table_type": "ICEBERG"},
@@ -243,7 +250,7 @@ def test_transform_handler_build_and_audit(tmp_path):
     written_profile = yaml.safe_load((cfg.profiles_dir / "profiles.yml").read_text())
     replay_out = written_profile["security_event_lake"]["outputs"]["replay"]
     assert replay_out["work_group"] == "sec-replay-dbt"
-    assert replay_out["s3_data_naming"] == "schema_table_unique"
+    assert replay_out["s3_data_naming"] == "unique"
     assert "--select" in seen_args[0]
 
     # Previous live snapshot stays intact; only the two-generations-old snapshot is reclaimed.
@@ -267,10 +274,12 @@ def test_transform_handler_build_and_audit(tmp_path):
 
     def failing_invoke(args):
         dbt_vars = json.loads(args[args.index("--vars") + 1])
+        written_profile = yaml.safe_load((cfg.profiles_dir / "profiles.yml").read_text())
+        s3_dir = written_profile["security_event_lake"]["outputs"]["replay"]["s3_data_dir"]
         stage_table = f"geo_ranges{dbt_vars['stage_suffix']}"
         fail_glue.tables[stage_table] = {
             "Name": stage_table,
-            "StorageDescriptor": {"Location": dbt_vars["stage_location"], "Columns": []},
+            "StorageDescriptor": {"Location": f"{s3_dir}/uuid-fail", "Columns": []},
             "PartitionKeys": [],
             "TableType": "EXTERNAL_TABLE",
             "Parameters": {},
@@ -575,10 +584,13 @@ def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path):
         target_dir = Path(args[args.index("--target-path") + 1])
         target_dir.mkdir(parents=True, exist_ok=True)
         if "stage_suffix" in dbt_vars:
+            profiles_dir = Path(args[args.index("--profiles-dir") + 1])
+            prof = yaml.safe_load((profiles_dir / "profiles.yml").read_text())
+            s3_dir = prof["security_event_lake"]["outputs"]["replay"]["s3_data_dir"]
             st = f"{model}{dbt_vars['stage_suffix']}"
             glue.tables[st] = {
                 "Name": st,
-                "StorageDescriptor": {"Location": dbt_vars["stage_location"], "Columns": []},
+                "StorageDescriptor": {"Location": f"{s3_dir}/uuid-local", "Columns": []},
                 "PartitionKeys": [],
                 "TableType": "EXTERNAL_TABLE",
                 "Parameters": {},

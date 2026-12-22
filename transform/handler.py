@@ -81,6 +81,7 @@ def build_profile_dict(
     workgroup: str,
     s3_staging_dir: str,
     s3_data_dir: str,
+    s3_data_naming: str = "schema_table_unique",
     region_name: str = "us-east-1",
     aws_profile_name: str | None = None,
     threads: int = 2,
@@ -94,7 +95,7 @@ def build_profile_dict(
         "work_group": workgroup,
         "s3_staging_dir": s3_staging_dir,
         "s3_data_dir": s3_data_dir,
-        "s3_data_naming": "schema_table_unique",
+        "s3_data_naming": s3_data_naming,
         "region_name": region_name,
         "threads": threads,
         "num_retries": 5,
@@ -243,6 +244,8 @@ def _invoke_dbt(
     *,
     config: Config,
     runner: Any,
+    s3_data_dir: str | None = None,
+    s3_data_naming: str = "schema_table_unique",
 ) -> dict[str, Any]:
     _clean_dirs(config.target_path, config.log_path)
     profile = build_profile_dict(
@@ -250,7 +253,8 @@ def _invoke_dbt(
         schema=config.curated_db,
         workgroup=config.workgroup,
         s3_staging_dir=f"s3://{config.platform_bucket}/athena-results/dbt/",
-        s3_data_dir=f"s3://{config.platform_bucket}/warehouse/",
+        s3_data_dir=s3_data_dir or f"s3://{config.platform_bucket}/warehouse/",
+        s3_data_naming=s3_data_naming,
         region_name=config.region_name,
         s3_tmp_table_dir=f"s3://{config.platform_bucket}/athena-results/dbt/tmp/",
     )
@@ -301,16 +305,23 @@ def _build_and_promote_dimension(
     stage_suffix = f"__stage_{run_token.lower()}"
     staging_table = f"{model}{stage_suffix}"
     data_root = f"s3://{config.platform_bucket}/warehouse/{config.curated_db}/{model}_data/"
-    staging_location = f"{data_root}{run_token}"
+    staging_run_dir = f"{data_root}{run_token}"
     staged_vars = {
         **base_vars,
         "stage_suffix": stage_suffix,
-        "stage_location": staging_location,
     }
 
     promoted = False
     try:
-        summary = _invoke_dbt("build", [model], staged_vars, config=config, runner=runner)
+        summary = _invoke_dbt(
+            "build",
+            [model],
+            staged_vars,
+            config=config,
+            runner=runner,
+            s3_data_dir=staging_run_dir,
+            s3_data_naming="unique",
+        )
         count_sql = f"SELECT count(*) FROM {ident(config.curated_db)}.{ident(staging_table)}"  # noqa: S608
         count_res = athena.execute(count_sql, table=staging_table, check="row_count")
         rows_out = int(count_res.rows[0][0]) if count_res.rows else 0
@@ -318,6 +329,7 @@ def _build_and_promote_dimension(
             raise DbtJobError(f"refusing to promote empty {model} staging table")
 
         staging_meta = glue.get_table(DatabaseName=config.curated_db, Name=staging_table)["Table"]
+        staging_location = staging_meta.get("StorageDescriptor", {}).get("Location", "")
         try:
             existing_meta = glue.get_table(DatabaseName=config.curated_db, Name=model)["Table"]
         except Exception as exc:
@@ -369,7 +381,7 @@ def _build_and_promote_dimension(
             glue.delete_table(DatabaseName=config.curated_db, Name=staging_table)
         if not promoted:
             with contextlib.suppress(Exception):
-                _delete_s3_prefix(s3, config.platform_bucket, staging_location)
+                _delete_s3_prefix(s3, config.platform_bucket, staging_run_dir)
 
 
 def _should_stage_model(model: str, dbt_vars: dict[str, Any]) -> bool:

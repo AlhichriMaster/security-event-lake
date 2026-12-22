@@ -1,5 +1,4 @@
 {%- set stage_suffix = var('stage_suffix', none) -%}
-{%- set stage_location = var('stage_location', none) -%}
 {{
   config(
     materialized='table',
@@ -7,10 +6,7 @@
     format='parquet',
     write_compression='zstd',
     partitioned_by=['range_kind'],
-    alias=('geo_ranges' ~ stage_suffix if stage_suffix is not none else 'geo_ranges'),
-    external_location=(
-      stage_location if (stage_suffix is not none and stage_location is not none) else none
-    )
+    alias=('geo_ranges' ~ stage_suffix if stage_suffix is not none else 'geo_ranges')
   )
 }}
 

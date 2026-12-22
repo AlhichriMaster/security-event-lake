@@ -21,7 +21,6 @@ vars:
   ingest_date: null
   refresh_run_id: null
   stage_suffix: null
-  stage_location: null
 
 models:
   security_event_lake:
