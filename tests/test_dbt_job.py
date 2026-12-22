@@ -411,8 +411,14 @@ def test_airflow_dag_defaults_to_replay_and_builds_commands(monkeypatch):
     default_dim_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[0])
     assert "{{ data_interval_end | ds }}" in default_dim_cmd
     assert "--run-id" in default_dim_cmd
+    assert "airflow-{{ run_id | replace('+', '_') }}" in default_dim_cmd
     assert "--started-at" in default_dim_cmd
     assert "--state-dir" in default_dim_cmd
+    assert "/tmp/sec-lake-dbt/{{ run_id | replace('+', '_') }}" in default_dim_cmd  # noqa: S108
+
+    # Simulate Airflow 2.10 run_id after the Jinja replace filter runs.
+    sanitized_airflow_id = "airflow-" + "scheduled__2026-12-21T05:00:00+00:00".replace("+", "_")
+    assert dbt_handler.RUN_ID_RE.match(sanitized_airflow_id)
 
     dim_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[0], ds="2026-12-16")
     assert dim_cmd[:6] == ["python3", "-m", "tools.dbt_daily", "--env", "security-replay", "--step"]
@@ -665,12 +671,13 @@ def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path):
         )
         return True, None
 
+    airflow_run_id = "airflow-" + "scheduled__2026-12-21T05:00:00+00:00".replace("+", "_")
     dbt_daily.run_local(
         "security-replay",
         step="build",
         select=["dim_principal"],
         run_date="2026-12-16",
-        run_id="airflow-r1",
+        run_id=airflow_run_id,
         started_at="2026-12-16T05:00:00Z",
         state_dir=state_dir,
         outputs_file=outputs_file,
@@ -683,7 +690,7 @@ def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path):
         step="build",
         select=["v_authentication", "v_api_activity"],
         run_date="2026-12-16",
-        run_id="airflow-r1",
+        run_id=airflow_run_id,
         started_at="2026-12-16T05:00:00Z",
         state_dir=state_dir,
         outputs_file=outputs_file,
@@ -695,14 +702,14 @@ def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path):
         "security-replay",
         step="audit",
         run_date="2026-12-16",
-        run_id="airflow-r1",
+        run_id=airflow_run_id,
         started_at="2026-12-16T05:00:00Z",
         state_dir=state_dir,
         outputs_file=outputs_file,
         run=fail_terraform,
         session_factory=fake_session_factory,
     )
-    assert audit_res["audit"]["run_id"] == "airflow-r1"
+    assert audit_res["audit"]["run_id"] == airflow_run_id
     assert audit_res["audit"]["rows_out"] == 7
     assert audit_res["audit"]["bytes_scanned"] == 1024
     assert not state_dir.exists()

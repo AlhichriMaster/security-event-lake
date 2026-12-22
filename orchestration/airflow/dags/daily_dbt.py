@@ -1,8 +1,8 @@
-"""Local Airflow DAG mirroring orchestration/stepfunctions/daily_dbt.asl.json.tftpl (#32).
+"""Local Airflow DAG mirroring the success path of daily_dbt.asl.json.tftpl (#32).
 
 Defaults to security-replay via SEC_LAKE_DBT_ENV (never touches security-live unprompted).
 Pure step specifications (`DAILY_DBT_STEPS`, `build_dbt_command`) import without Airflow
-installed so CI can verify 1-to-1 parity with the Step Functions definition.
+installed so CI can verify parity with the Step Functions success-path states.
 """
 
 from __future__ import annotations
@@ -16,7 +16,8 @@ SCHEDULE = "0 5 * * *"
 START_DATE = datetime(2026, 12, 1)
 VALID_ENVS = frozenset({"security-replay", "security-live"})
 
-# Exact 1-to-1 mirror of orchestration/stepfunctions/daily_dbt.asl.json.tftpl.
+# Mirrors the success-path states of orchestration/stepfunctions/daily_dbt.asl.json.tftpl.
+# (Failure auditing via AuditFailure is Step Functions-only.)
 DAILY_DBT_STEPS: tuple[dict[str, Any], ...] = (
     {
         "task_id": "build_dimensions",
@@ -51,12 +52,14 @@ def build_dbt_command(
     *,
     env: str | None = None,
     ds: str = "{{ data_interval_end | ds }}",
-    run_id: str = "airflow-{{ run_id }}",
+    run_id: str = "airflow-{{ run_id | replace('+', '_') }}",
     started_at: str = (
         "{{ dag_run.start_date.isoformat() "
         "if dag_run and dag_run.start_date else data_interval_end.isoformat() }}"
     ),
-    state_dir: str = "/tmp/sec-lake-dbt/{{ run_id }}",  # noqa: S108 -- Airflow container scratch path
+    state_dir: str = (
+        "/tmp/sec-lake-dbt/{{ run_id | replace('+', '_') }}"  # noqa: S108 -- Airflow scratch path
+    ),
 ) -> list[str]:
     """Return the argv list for tools.dbt_daily for one mirroring DAG task."""
     target_env = resolve_env(env)
