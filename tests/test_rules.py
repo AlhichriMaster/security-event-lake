@@ -109,6 +109,7 @@ CASES = [
 def test_there_are_real_rules():
     assert {
         "brute_force_burst",
+        "discovery_burst",
         "impossible_travel",
         "logging_tampering",
         "root_account_use",
@@ -1293,6 +1294,293 @@ def test_unusual_api_call_gating_allow_lists_retraction_and_edge_cases():
         ).fetchall()
     )
     assert dbt_rows and fix_keys == dbt_keys
+
+
+def test_discovery_burst_allow_lists_peers_both_branches_cap_and_retraction():
+    """Verify lookback invariant, allow-lists, simultaneous branch crossings,
+    service scoping & case sensitivity, separated peer bursts, 50-UID evidence cap,
+    end-to-end retraction reusing open alerts, Stratus S58 quietness, and horizon check."""
+    rule = RULES["discovery_burst"]
+    params = rule["params"]
+    assert detect.duration(rule["lookback"]) >= 2 * timedelta(minutes=params["window_minutes"])
+
+    acct = "111111111111"
+    slot = "2026-12-20T12:15:00Z"
+    staged_at = "2026-12-20T12:12:00Z"
+    base_dt = datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC)
+
+    def fmt(dt):
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def mk(eid, etime, user, source, name, *, error_code=None):
+        item = {
+            "eventVersion": "1.11",
+            "userIdentity": {
+                "type": "IAMUser",
+                "principalId": f"AIDAEX{user.upper().replace('-', '')[:12]}",
+                "arn": f"arn:aws:iam::{acct}:user/{user}",
+                "accountId": acct,
+                "userName": user,
+            },
+            "eventTime": etime,
+            "eventSource": source,
+            "eventName": name,
+            "awsRegion": "us-east-1",
+            "sourceIPAddress": "192.0.2.30",
+            "userAgent": "aws-cli/2.0 fixture",
+            "requestParameters": None,
+            "responseElements": None,
+            "eventID": eid,
+            "readOnly": True,
+            "eventType": "AwsApiCall",
+            "managementEvent": True,
+            "recipientAccountId": acct,
+        }
+        if error_code is not None:
+            item["errorCode"] = error_code
+        return item
+
+    def eval_staged(st, target_rule=rule, target_slot=slot):
+        h, rows = duckdb_engine(target_rule, target_slot, st)
+        return fixtures.produced(target_rule, target_slot, h, rows)
+
+    # 1. allow_list.principal_key and allow_list.operations suppress bursts.
+    exact = fixtures.load_case(fixtures.case_paths("discovery_burst")["threshold_exact"])
+    no_disc_pk = rule | {
+        "allow_list": {
+            "principal_key": [f"arn:aws:iam::{acct}:user/user-te-disc"],
+            "operations": [],
+        }
+    }
+    assert [
+        g["dedup"]["burst_type"] for g in fixtures.run_case(no_disc_pk, exact, duckdb_engine)[0][1]
+    ] == ["denied"]
+    no_den_op = rule | {
+        "allow_list": {
+            "principal_key": [],
+            "operations": ["ec2.amazonaws.com:RunInstances"],
+        }
+    }
+    assert [
+        g["dedup"]["burst_type"] for g in fixtures.run_case(no_den_op, exact, duckdb_engine)[0][1]
+    ] == ["distinct_ops"]
+
+    # 2. Same event crossing BOTH distinct_ops (30th) and denied (20th) emits both.
+    both_recs = [
+        mk(
+            f"55555555-5555-4555-8555-0000000001{i:02d}",
+            fmt(base_dt + timedelta(seconds=i)),
+            "both-user",
+            "ec2.amazonaws.com",
+            f"ListItem{i:02d}",
+            error_code="AccessDenied" if i >= 10 else None,
+        )
+        for i in range(30)
+    ]
+    st_both = fixtures.Staged()
+    st_both.stage(both_recs, staged_at)
+    got_both = eval_staged(st_both)
+    assert {g["occurrence_key"] for g in got_both} == {
+        "distinct_ops:55555555-5555-4555-8555-000000000129",
+        "denied:55555555-5555-4555-8555-000000000129",
+    }
+
+    # 3. Same event_name across different services counts distinctly; lowercase list* ignored.
+    svc_recs = [
+        mk(
+            f"55555555-5555-4555-8555-0000000002{i:02d}",
+            fmt(base_dt + timedelta(seconds=i)),
+            "svc-user",
+            f"svc{i:02d}.amazonaws.com",
+            "ListItems",
+        )
+        for i in range(29)
+    ] + [
+        mk(
+            "55555555-5555-4555-8555-000000000299",
+            fmt(base_dt + timedelta(seconds=29)),
+            "svc-user",
+            "extra.amazonaws.com",
+            "listItems",  # lowercase must NOT match case-sensitive List%
+        )
+    ]
+    st_svc = fixtures.Staged()
+    st_svc.stage(svc_recs, staged_at)
+    assert eval_staged(st_svc) == []
+    st_svc.stage(
+        [
+            mk(
+                "55555555-5555-4555-8555-000000000298",
+                fmt(base_dt + timedelta(seconds=30)),
+                "svc-user",
+                "svc29.amazonaws.com",
+                "ListItems",
+            )
+        ],
+        staged_at,
+    )
+    assert len(eval_staged(st_svc)) == 1
+
+    # 4. Two timestamp-peer bursts separated by >10m (11m) both cross once; >50 caps at 50.
+    def peer_burst(prefix, when):
+        return [
+            mk(
+                f"55555555-5555-4555-8555-{prefix:04d}{i:08d}",
+                fmt(when),
+                "peer-user",
+                "ec2.amazonaws.com",
+                "RunInstances",
+                error_code="AccessDenied",
+            )
+            for i in range(20)
+        ]
+
+    st_peers = fixtures.Staged()
+    st_peers.stage(
+        peer_burst(301, base_dt) + peer_burst(302, base_dt + timedelta(minutes=11)), staged_at
+    )
+    assert len(eval_staged(st_peers)) == 2
+
+    cap_crossing_uid = "55555555-5555-4555-8555-000000000419"
+    cap_recs = [
+        mk(
+            f"55555555-5555-4555-8555-0000000004{i:02d}",
+            fmt(base_dt + timedelta(seconds=10 if i >= 19 else 0)),
+            "cap-user",
+            "ec2.amazonaws.com",
+            "RunInstances",
+            error_code="AccessDenied",
+        )
+        for i in range(60)
+    ]
+    st_cap = fixtures.Staged()
+    st_cap.stage(cap_recs, staged_at)
+    h_cap, r_cap = duckdb_engine(rule, slot, st_cap)
+    anchor_start, anchor_end = detect.horizon(slot, fixtures.CONFIG)
+    assert len(r_cap) == 1
+    occ_cap = detect.occurrence(rule, h_cap, r_cap[0], anchor_start, anchor_end)
+    assert occ_cap["event_count"] == 60
+    assert len(occ_cap["evidence_event_uids"]) == 50
+    assert cap_crossing_uid in occ_cap["evidence_event_uids"]
+
+    # 5. End-to-end retraction: Cycle 1 -> 2 alerts / 2 notices; Cycle 2 -> shifts crossings,
+    # retracts old 2 occurrences, reuses same 2 open alerts with 0 extra SNS notices.
+    class _CycleTable(FakeTable):
+        def query_table(self, **kwargs):
+            if kwargs["KeyConditionExpression"] == "PK = :pk AND SK BETWEEN :start AND :end":
+                values = kwargs["ExpressionAttributeValues"]
+                keys = sorted(
+                    key
+                    for key in self.items
+                    if key[0] == values[":pk"] and values[":start"] <= key[1] <= values[":end"]
+                )
+                return {"Items": [copy.deepcopy(self.items[key]) for key in keys]}
+            return super().query_table(**kwargs)
+
+        def check(self, kind, body):
+            if (
+                kind == "Put"
+                and body.get("ConditionExpression")
+                == "attribute_not_exists(PK) OR anchor_time = :anchor"
+            ):
+                item = body["Item"]
+                old = self.items.get((item["PK"], item["SK"]))
+                ok = (
+                    old is None
+                    or old["anchor_time"] == body["ExpressionAttributeValues"][":anchor"]
+                )
+                return (item["PK"], item["SK"]), ok, item
+            return super().check(kind, body)
+
+    retraction = fixtures.load_case(fixtures.case_paths("discovery_burst")["retraction"])
+    state = _CycleTable(owner=ALERT_ARN, page_size=50)
+    published = []
+    fake_sns = SimpleNamespace(
+        publish=lambda **kw: published.append(
+            json.loads(kw["Message"]) | {"Subject": kw["Subject"]}
+        )
+    )
+    fake_cw = SimpleNamespace(put_metric_data=lambda **_kw: None)
+    clock_ref = [datetime(2026, 12, 20, 12, 15, 10, tzinfo=UTC)]
+
+    def tick():
+        clock_ref[0] += timedelta(seconds=1)
+        return clock_ref[0]
+
+    def step_cycle(st, cur_slot):
+        ev = {"slot": cur_slot, "execution_arn": ALERT_ARN}
+        h, rows = duckdb_engine(rule, cur_slot, st)
+        rec = detect.reconcile_rule(
+            rule,
+            h,
+            rows,
+            slot=cur_slot,
+            execution_arn=ALERT_ARN,
+            config=fixtures.CONFIG,
+            state=state,
+            now=tick,
+        )
+        alerts.assign_alerts(ev, rules={rule["id"]: rule}, state=state, now=tick)
+        alerts.notify(
+            ev,
+            state=state,
+            sns=fake_sns,
+            topic_arn="arn:aws:sns:us-east-1:111111111111:t",
+            cloudwatch=fake_cw,
+            namespace="ns",
+            now=tick,
+        )
+        return rec
+
+    st_ret = fixtures.Staged()
+    st_ret.stage(retraction["cycles"][0]["records"], retraction["cycles"][0]["staged_at"])
+    assert step_cycle(st_ret, retraction["cycles"][0]["slot"]) == {
+        "created": 2,
+        "updated": 0,
+        "retracted": 0,
+        "unchanged": 0,
+    }
+    assert len(published) == 2
+    initial_alert_ids = {m["alert_id"] for m in published}
+    st_ret.stage(retraction["cycles"][1]["records"], retraction["cycles"][1]["staged_at"])
+    assert step_cycle(st_ret, retraction["cycles"][1]["slot"]) == {
+        "created": 2,
+        "updated": 0,
+        "retracted": 2,
+        "unchanged": 0,
+    }
+    assert len(published) == 2
+    active_alerts = {
+        k[0]: v for k, v in state.items.items() if k[0].startswith("ALERT#") and k[1] == "ALERT"
+    }
+    assert {v["alert_id"] for v in active_alerts.values()} == initial_alert_ids
+    assert all(v["status"] == "open" for v in active_alerts.values())
+
+    # 6. Committed Stratus capture S58 (20 distinct discovery ops, 0 denials) stays quiet.
+    s58_records = json.loads(
+        (
+            fixtures.ROOT / "tests/fixtures/cloudtrail/stratus/cloudtrail-stop/records.json"
+        ).read_text()
+    )
+    st_s58 = fixtures.Staged()
+    st_s58.stage(s58_records, "2026-12-10T22:45:00Z")
+    s58_slot = max(r["eventTime"] for r in s58_records).replace("Z", "+00:00")
+    s58_slot_iso = (
+        (datetime.fromisoformat(s58_slot) + timedelta(minutes=5))
+        .astimezone(UTC)
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
+    assert eval_staged(st_s58, target_slot=s58_slot_iso) == []
+
+    # 7. Horizon contract enforcement.
+    unbounded = rule | {
+        "sql_text": rule["sql_text"].replace(
+            "AND event_time BETWEEN $anchor_start AND $anchor_end", ""
+        )
+    }
+    boundary = fixtures.load_case(fixtures.case_paths("discovery_burst")["window_boundary"])
+    with pytest.raises(detect.DetectionError, match="outside the horizon"):
+        fixtures.run_case(unbounded, boundary, duckdb_engine)
 
 
 def test_the_contract_check_applies_to_duckdb_results():

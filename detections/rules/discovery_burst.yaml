@@ -1,0 +1,25 @@
+# Discovery burst (docs/plan.md 7.4): >= 30 distinct List*/Describe*/Get*
+# service:operation pairs or >= 20 AccessDenied-family errors per principal
+# within a 10-minute preceding range window.
+id: discovery_burst
+version: 1
+severity: medium
+attack: [T1580]
+sql: sql/discovery_burst.sql
+lookback: 20m                 # 2 * window_minutes so previous event's 10m window is complete at anchor_start
+lookahead: 0m
+suppression: 1h
+dedup_fields: [account_id, principal_key, burst_type]
+requires_baseline: false
+params:
+  min_distinct_ops: 30
+  min_denied: 20
+  window_minutes: 10
+  denied_error_codes:
+    - "AccessDenied"
+    - "AccessDeniedException"
+    - "UnauthorizedOperation"
+    - "Client.UnauthorizedOperation"
+allow_list:
+  principal_key: []
+  operations: []

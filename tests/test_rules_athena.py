@@ -266,6 +266,7 @@ def test_every_fixture_case_passes_through_the_athena_path():
     lines = out.splitlines()
     for rule_id in (
         "brute_force_burst",
+        "discovery_burst",
         "impossible_travel",
         "logging_tampering",
         "root_account_use",
@@ -277,6 +278,8 @@ def test_every_fixture_case_passes_through_the_athena_path():
             )
     assert "brute_force_burst/fires: ok (3, 3)" in lines
     assert "brute_force_burst/retraction: ok (1, 1)" in lines
+    assert "discovery_burst/fires: ok (2)" in lines
+    assert "discovery_burst/retraction: ok (2, 2)" in lines
     assert "impossible_travel/fires: ok (1)" in lines
     assert "impossible_travel/retraction: ok (1, 0)" in lines
     assert "logging_tampering/retraction: n/a" in lines
@@ -285,7 +288,7 @@ def test_every_fixture_case_passes_through_the_athena_path():
     assert "root_account_use/fires: ok (2, 6)" in lines
     assert "unusual_api_call/fires: ok (1)" in lines
     assert "unusual_api_call/retraction: ok (1, 0)" in lines
-    assert lines[-1] == "5 rule(s), 0 failure(s)"
+    assert lines[-1] == "6 rule(s), 0 failure(s)"
     # Everything is removed, and only files under the run's own prefix.
     assert athena.schemas().isdisjoint({DATABASE})
     assert s3.deleted == [f"warehouse/{DATABASE}/api_activity/data/x.parquet"]
@@ -318,13 +321,14 @@ def test_cases_do_not_see_each_others_rows():
     deletes = [sql for sql in athena.statements if sql.startswith("DELETE FROM")]
     # One reset per touched table for every applicable case across all loaded rules:
     # brute_force_burst touches authentication across 8 cases (8);
+    # discovery_burst touches api_activity across 8 cases (8);
     # impossible_travel touches authentication + geo_ranges across 8 cases (16);
     # logging_tampering touches api_activity across 7 cases (7); root_account_use touches
     # api_activity across 7 cases and authentication across 5 cases (12);
     # unusual_api_call touches api_activity + obs_principal_operation_daily across 8 cases (16).
     # Note: unusual_api_call's 2 multi-cycle cases (late_arrival, retraction) also reset
     # obs_principal_operation_daily mid-case before re-inserting the rebuilt table (+2).
-    assert len(deletes) == 61
+    assert len(deletes) == 69
     assert set(deletes) == {
         f'DELETE FROM "{DATABASE}"."api_activity"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."authentication"',  # noqa: S608 -- fixed test name
@@ -408,7 +412,7 @@ def test_a_cleanup_failure_is_a_failure():
     assert failures == len(fixtures.STAGED) + 3
     assert "cleanup: drop api_activity failed (AthenaError)" in out
     assert "cleanup: drop database failed" in out
-    assert out.splitlines()[-1] == "5 rule(s), 6 failure(s)"
+    assert out.splitlines()[-1] == "6 rule(s), 6 failure(s)"
 
 
 def test_a_hung_query_is_stopped():
