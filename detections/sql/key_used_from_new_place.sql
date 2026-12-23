@@ -1,8 +1,12 @@
 -- Key used from new place (docs/plan.md 7.4): independent country and ASN
--- novelty per (account_id, access_key_id) inside the horizon with no prior use
--- of that dimension value in exact [event_time - $param_baseline_days days,
--- event_time). Full interior days come from obs_key_location_daily; lower and
--- upper partial boundary days come from v_api_activity with exact timestamps.
+-- novelty for long-term IAM access keys (AKIA prefix) per
+-- (account_id, access_key_id) inside the horizon with no prior use of that
+-- dimension value in exact [event_time - $param_baseline_days days,
+-- event_time). Full interior days come from obs_key_location_daily when
+-- geo_version matches the candidate; mismatched interior days fall back to
+-- v_api_activity so weekly GeoLite refreshes stay version-consistent. Lower
+-- and upper partial boundary days come from v_api_activity with exact
+-- timestamps.
 WITH upper_boundary_events AS (
   SELECT
     event_uid,
@@ -22,6 +26,7 @@ WITH upper_boundary_events AS (
     AND account_id <> ''
     AND access_key_id IS NOT NULL
     AND access_key_id <> ''
+    AND access_key_id LIKE 'AKIA%'
 ),
 lower_boundary_events AS (
   SELECT
@@ -38,6 +43,7 @@ lower_boundary_events AS (
     AND account_id <> ''
     AND access_key_id IS NOT NULL
     AND access_key_id <> ''
+    AND access_key_id LIKE 'AKIA%'
 ),
 upper_boundary_locations AS (
   SELECT
@@ -137,10 +143,69 @@ obs_window AS (
     account_id,
     access_key_id,
     location_kind,
-    location_value
+    location_value,
+    geo_version
   FROM $obs_key_location_daily
   WHERE obs_date > CAST(date_add('day', -CAST($param_baseline_days AS integer), $anchor_start) AS DATE)
     AND obs_date < CAST($anchor_end AS DATE)
+),
+current_geo_versions AS (
+  SELECT DISTINCT geo_version
+  FROM first_candidates
+  WHERE geo_version IS NOT NULL
+),
+mismatched_obs_dates AS (
+  SELECT DISTINCT
+    o.obs_date,
+    cg.geo_version AS candidate_geo_version
+  FROM obs_window o
+  INNER JOIN current_geo_versions cg
+    ON o.geo_version IS NULL
+    OR o.geo_version <> cg.geo_version
+),
+stale_interior_events AS (
+  SELECT
+    v.event_time,
+    v.account_id,
+    v.access_key_id,
+    v.geo_country,
+    v.asn,
+    m.obs_date,
+    m.candidate_geo_version
+  FROM $v_api_activity v
+  INNER JOIN mismatched_obs_dates m
+    ON CAST(v.event_time AS DATE) = m.obs_date
+  WHERE v.event_time >= date_add('day', -CAST($param_baseline_days AS integer), CAST(date_trunc('day', $anchor_start) AS timestamp(6)))
+    AND v.event_time < CAST($anchor_end AS timestamp(6))
+    AND v.account_id IS NOT NULL
+    AND v.account_id <> ''
+    AND v.access_key_id IS NOT NULL
+    AND v.access_key_id <> ''
+    AND v.access_key_id LIKE 'AKIA%'
+),
+stale_interior_locations AS (
+  SELECT
+    account_id,
+    access_key_id,
+    CAST('country' AS varchar) AS location_kind,
+    geo_country AS location_value,
+    obs_date,
+    candidate_geo_version
+  FROM stale_interior_events
+  WHERE geo_country IS NOT NULL
+    AND geo_country <> ''
+
+  UNION ALL
+
+  SELECT
+    account_id,
+    access_key_id,
+    CAST('asn' AS varchar) AS location_kind,
+    CAST(asn AS varchar) AS location_value,
+    obs_date,
+    candidate_geo_version
+  FROM stale_interior_events
+  WHERE asn IS NOT NULL
 ),
 prior_from_obs AS (
   SELECT DISTINCT
@@ -152,8 +217,23 @@ prior_from_obs AS (
     AND o.access_key_id = c.access_key_id
     AND o.location_kind = c.location_kind
     AND o.location_value = c.location_value
+    AND o.geo_version = c.geo_version
     AND o.obs_date > CAST(date_add('day', -CAST($param_baseline_days AS integer), c.event_time) AS DATE)
     AND o.obs_date < CAST(c.event_time AS DATE)
+),
+prior_from_stale_interior AS (
+  SELECT DISTINCT
+    c.event_uid,
+    c.location_kind
+  FROM first_candidates c
+  JOIN stale_interior_locations p
+    ON p.account_id = c.account_id
+    AND p.access_key_id = c.access_key_id
+    AND p.location_kind = c.location_kind
+    AND p.location_value = c.location_value
+    AND p.candidate_geo_version = c.geo_version
+    AND p.obs_date > CAST(date_add('day', -CAST($param_baseline_days AS integer), c.event_time) AS DATE)
+    AND p.obs_date < CAST(c.event_time AS DATE)
 ),
 prior_from_lower AS (
   SELECT DISTINCT
@@ -184,6 +264,8 @@ prior_from_upper AS (
 prior_matched AS (
   SELECT event_uid, location_kind FROM prior_from_obs
   UNION
+  SELECT event_uid, location_kind FROM prior_from_stale_interior
+  UNION
   SELECT event_uid, location_kind FROM prior_from_lower
   UNION
   SELECT event_uid, location_kind FROM prior_from_upper
@@ -200,6 +282,7 @@ key_earliest AS (
       first_event_time
     FROM $obs_key_location_daily
     WHERE obs_date <= CAST(date_add('day', -CAST($param_baseline_days AS integer), $anchor_end) AS DATE)
+      AND access_key_id LIKE 'AKIA%'
     UNION ALL
     SELECT
       account_id,

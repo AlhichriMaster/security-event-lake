@@ -1825,7 +1825,7 @@ def test_key_used_from_new_place_dimensions_allow_lists_retraction_and_parity():
     )
     assert [e["occurrence_key"] for e in got_al_asn] == [f"new_country:{_u(105)}"]
 
-    # 3. Partial enrichment, D6 skips, missing key, and geo_version refresh.
+    # 3. Partial enrichment, D6 skips, missing key, ASIA temporary key, and geo_version refresh.
     recs_part = [
         mk(_u(201), "2026-11-19T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00003"),
         mk(_u(202), "2026-12-20T10:00:00Z", "alice", "203.0.113.4", key="AKIAEXAMPLE00003"),
@@ -1833,6 +1833,7 @@ def test_key_used_from_new_place_dimensions_allow_lists_retraction_and_parity():
         mk(_u(204), "2026-12-20T10:02:00Z", "alice", "2001:db8::1", key="AKIAEXAMPLE00003"),
         mk(_u(205), "2026-12-20T10:03:00Z", "alice", "192.0.2.250", key="AKIAEXAMPLE00003"),
         mk(_u(206), "2026-12-20T10:04:00Z", "alice", "203.0.113.3", key=None),
+        mk(_u(207), "2026-12-20T10:05:00Z", "alice", "203.0.113.3", key="ASIAEXAMPLE00001"),
     ]
     _, _, got_part = eval_rule(recs_part)
     assert [e["occurrence_key"] for e in got_part] == [
@@ -1842,6 +1843,58 @@ def test_key_used_from_new_place_dimensions_allow_lists_retraction_and_parity():
     refreshed_geo = [g | {"geo_version": "city=v2;asn=v2"} for g in base_geo]
     h_ref, rows_ref, _ = eval_rule(recs_part, geo=refreshed_geo)
     assert all(row[h_ref.index("geo_version")] == "city=v2;asn=v2" for row in rows_ref)
+
+    # 3b. Mixed geo_version (v1 obs interior vs v2 live view) re-enriches stale interior dates.
+    st_mix = fixtures.Staged()
+    st_mix.stage_geo(base_geo)
+    st_mix.stage(
+        [
+            # Key 1: history from 198.51.100.1 (US/64512 in v1 -> CA/64599 in v2).
+            mk(_u(251), "2026-11-19T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00001"),
+            mk(_u(252), "2026-12-17T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00001"),
+            mk(_u(253), "2026-12-20T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00001"),
+            # Key 2: same v1 history (198.51.100.1), then calls from 203.0.113.1 (US/64512 in v2).
+            mk(_u(254), "2026-11-19T10:00:00Z", "bob", "198.51.100.1", key="AKIAEXAMPLE00002"),
+            mk(_u(255), "2026-12-17T10:00:00Z", "bob", "198.51.100.1", key="AKIAEXAMPLE00002"),
+            mk(_u(256), "2026-12-20T10:00:00Z", "bob", "203.0.113.1", key="AKIAEXAMPLE00002"),
+        ],
+        staged_at,
+    )
+    st_mix.rebuild_obs_key_location_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    st_mix.geo_ranges = []
+    st_mix.stage_geo(
+        [
+            {
+                "network": "198.51.100.1/32",
+                "geo_country": "CA",
+                "geo_city": "Toronto",
+                "geo_lat": 43.6532,
+                "geo_lon": -79.3832,
+                "asn": 64599,
+                "asn_org": "AS-MOVED",
+                "geo_version": "city=v2;asn=v2",
+            },
+            {
+                "network": "203.0.113.1/32",
+                "geo_country": "US",
+                "geo_city": "New York",
+                "geo_lat": 40.7128,
+                "geo_lon": -74.006,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v2;asn=v2",
+            },
+        ]
+    )
+    h_mix, rows_mix = duckdb_engine(rule, slot, st_mix)
+    got_mix = fixtures.produced(rule, slot, h_mix, rows_mix)
+    assert [e["occurrence_key"] for e in got_mix] == [
+        f"new_asn:{_u(256)}",
+        f"new_country:{_u(256)}",
+    ]
+    assert all(row[h_mix.index("geo_version")] == "city=v2;asn=v2" for row in rows_mix)
 
     # 4. Exact 30d maturity boundary (t - 30d + 1s -> low/low, t - 30d -> medium/high) & brand new.
     recs_mat = [

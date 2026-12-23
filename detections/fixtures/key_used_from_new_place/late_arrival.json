@@ -1,5 +1,5 @@
 {
-  "description": "Synthetic key_new_place_late_arrival: cycle 1 stages key history at t - 31d and t - 1d (US/64512); cycle 2 stages the new-country call (DE/64512) with event time t.",
+  "description": "Synthetic key_new_place_late_arrival: cycle 1 stages key history at t - 31d and t - 1d (US/64512) while obs_built_through lags at t - 2d (2026-12-18); cycle 2 advances obs_built_through to t - 1d (2026-12-19) and stages the new-country call (DE/64512) with event time t.",
   "geo": [
     {
       "network": "198.51.100.1/32",
@@ -24,6 +24,7 @@
     {
       "slot": "2026-12-20T12:00:00Z",
       "staged_at": "2026-12-20T11:55:00Z",
+      "obs_built_through": "2026-12-18",
       "records": [
         {
           "eventVersion": "1.11",
@@ -78,6 +79,7 @@
     {
       "slot": "2026-12-20T12:05:00Z",
       "staged_at": "2026-12-20T12:02:00Z",
+      "obs_built_through": "2026-12-19",
       "records": [
         {
           "eventVersion": "1.11",
