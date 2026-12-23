@@ -1,0 +1,2048 @@
+[
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "720705b6-0a3e-48be-9c1d-7dc0c34361a1",
+    "eventName": "DescribeAccountAttributes",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:51Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "64a4998d-250f-4bd5-9604-8236bd23c966",
+    "requestParameters": {
+      "accountAttributeNameSet": {},
+      "filterSet": {}
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_a798dbd8-3cee-495d-a2e1-5523c58deea8",
+    "userIdentity": {
+      "accessKeyId": "ASIAKEP3G3JAIHOX3MRE",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:51Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDkxMDE3OlI6RkVlb2RsaGg=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "f25e7745-cb9a-4c1b-96b4-bc8164518bb3",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:51Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "2d79056c-e868-4160-8a64-122d211ae0aa",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIAKEP3G3JAIHOX3MRE",
+        "expiration": "2026-12-23T08:14:51Z",
+        "sessionToken": "DR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4JBU4GHXFZAPIIDYP2KUPBS2JSXGSNLJ2DJYKGVOVQHDDADR23JK4J"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_a798dbd8-3cee-495d-a2e1-5523c58deea8",
+    "userIdentity": {
+      "accessKeyId": "ASIAM3EYBWS6C4M5B2CN",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:50Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDk5ODI5OlI6YmZYcHo5SU8=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "721bcd8b-5feb-49d3-a381-a1c9541abb84",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:59Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "b4cb1c5a-4cb7-4679-83cc-46698d121bc4",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIARM7GUZNJ2UCVOWOC",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:59Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "b3936cf1-88dd-4a97-8e67-dffd5531eb1d",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:59Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "7d9f50dd-53ff-42c0-9f31-7661d7b7ec43",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIARM7GUZNJ2UCVOWOC",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:59Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDk5NDQwOlI6dlk3T2M0ako=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "f4d828ee-5518-40b6-be07-8009a3d963c2",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:59Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "b95dc9c4-518c-4556-b779-1f0c102fae89",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIARM7GUZNJ2UCVOWOC",
+        "expiration": "2026-12-23T08:14:59Z",
+        "sessionToken": "ZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5EJLVDTGUYMAPJBTYM367DHUQYO7KCE43MTDEPSNLPNJAZX66Y4B5"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIADV3DUDGEBMMXCZUF",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:59Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "3210607b-0532-46cb-929e-bc1051051e0c",
+    "eventName": "CreateUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:01Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "d41d44fb-850f-4bfc-b448-dff5a9265116",
+    "requestParameters": {
+      "path": "/",
+      "tags": [
+        {
+          "key": "StratusRedTeam",
+          "value": "true"
+        }
+      ],
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": {
+      "user": {
+        "arn": "arn:aws:iam::333333333333:user/stratus-red-team-backdoor-example-usr",
+        "createDate": "2026-12-23T07:15:01Z",
+        "path": "/",
+        "tags": [
+          {
+            "key": "StratusRedTeam",
+            "value": "true"
+          }
+        ],
+        "userId": "AIDAYYLTOQFK2SFL2ZNHB",
+        "userName": "stratus-red-team-backdoor-example-usr"
+      }
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIANZGC6XHOXUTWW2P3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:01Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "70130fc5-cfcf-4628-8bf0-7b861ee90cf3",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:01Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "eaa7cea8-7296-4a23-86bc-6e87cb16d476",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIANZGC6XHOXUTWW2P3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:01Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTAxMTE0OlI6ZmlvcVQyV2Q=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "a3855d5f-ef74-41b3-a4c4-8a62e661ef41",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:01Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "5c3d5a59-ab0d-45e4-8390-4ea46c4893b3",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIANZGC6XHOXUTWW2P3",
+        "expiration": "2026-12-23T08:15:01Z",
+        "sessionToken": "KYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMAMJPYZ2QG2EVENSFK7JY2Z6TYBMQQDIZFRGHL4OBCPZ2AKYJRCWMA"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAFXCYQ6W4PFYONYWM",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:00Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTAxNDgxOlI6Ynk2QUROY0k=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "e20057b8-37c9-4f93-ad3f-d6cf5f074db1",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:01Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "1f59ca6f-93ef-40ea-902c-19ea7aa8d5de",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIANZGC6XHOXUTWW2P3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:01Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "ebd7ab3b-4449-431b-86e9-76e7ea8ee657",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:01Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "10c40f0d-da2f-4bbd-a65f-93e65d2afb67",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIANZGC6XHOXUTWW2P3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:01Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTAzNDQ5OlI6OElMVHJMWW4=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "2790a6c0-9c3c-45bf-93aa-83c4a5093b5e",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:03Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "a490501c-73c7-47a5-bd8b-654dcc4a701b",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIACUBVIX5CNZT355XO",
+        "expiration": "2026-12-23T08:15:03Z",
+        "sessionToken": "JZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7FWPH5XE5HTZXMZEIUQSCAR2VXVO45JGOOYTH4YSSWQMQJZ3CC7Z7"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af",
+    "userIdentity": {
+      "accessKeyId": "ASIAB3AD7KVJJMGNXHF6",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:03Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "d0401acc-8149-4c0b-a017-c0d1ddfb7d4c",
+    "eventName": "CreateAccessKey",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:03Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "85f86ab9-1ba1-43ea-aa88-8bee72cf294c",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": {
+      "accessKey": {
+        "accessKeyId": "AKIAHQ7KOOES4K4FEBIH",
+        "createDate": "2026-12-23T07:15:03Z",
+        "status": "Active",
+        "userName": "stratus-red-team-backdoor-example-usr"
+      }
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af",
+    "userIdentity": {
+      "accessKeyId": "ASIACUBVIX5CNZT355XO",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:03Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "d0401acc-8149-4c0b-a017-c0d1ddfb7d4c",
+    "eventName": "CreateAccessKey",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:03Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "85f86ab9-1ba1-43ea-aa88-8bee72cf294c",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": {
+      "accessKey": {
+        "accessKeyId": "AKIAHQ7KOOES4K4FEBIH",
+        "createDate": "2026-12-23T07:15:03Z",
+        "status": "Active",
+        "userName": "stratus-red-team-backdoor-example-usr"
+      }
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_48ebca86-6570-4898-95e3-e8f3748f73af",
+    "userIdentity": {
+      "accessKeyId": "ASIACUBVIX5CNZT355XO",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:03Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "25ac57af-0a1f-4ea5-8d26-df84b8cd24c3",
+    "eventName": "ListAccessKeys",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:04Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "1bbfc977-c921-45a4-aee5-4a0aa57fc968",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_3bf2ad76-d540-440e-a2f7-c3cca2740e2a",
+    "userIdentity": {
+      "accessKeyId": "ASIA6J4YEBAMJJTQTHEY",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:04Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "25ac57af-0a1f-4ea5-8d26-df84b8cd24c3",
+    "eventName": "ListAccessKeys",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:04Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "1bbfc977-c921-45a4-aee5-4a0aa57fc968",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_3bf2ad76-d540-440e-a2f7-c3cca2740e2a",
+    "userIdentity": {
+      "accessKeyId": "ASIA6J4YEBAMJJTQTHEY",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:04Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTA0NTU1OlI6c3JyQnhqeUo=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "732ad7c4-09e3-4079-9fa6-e0960ca55d7b",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:04Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "c9c66fe9-82c8-45fc-b29a-540418840260",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIA6J4YEBAMJJTQTHEY",
+        "expiration": "2026-12-23T08:15:04Z",
+        "sessionToken": "3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZQGDTGXSQPUH5SJN7NAJ2YWUOWC335NCYGIBMIYQXEXJA3RVZIBDZ"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_3bf2ad76-d540-440e-a2f7-c3cca2740e2a",
+    "userIdentity": {
+      "accessKeyId": "ASIARWU33MUSAN3P2KL7",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:04Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "8c9a99bb-892a-4d4f-8c87-811fa0fc5afc",
+    "eventName": "DeleteAccessKey",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:04Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "f33f8fb8-acd2-4142-a724-7554995bad95",
+    "requestParameters": {
+      "accessKeyId": "AKIAHQ7KOOES4K4FEBIH",
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_3bf2ad76-d540-440e-a2f7-c3cca2740e2a",
+    "userIdentity": {
+      "accessKeyId": "ASIA6J4YEBAMJJTQTHEY",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:04Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "8c9a99bb-892a-4d4f-8c87-811fa0fc5afc",
+    "eventName": "DeleteAccessKey",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:04Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "f33f8fb8-acd2-4142-a724-7554995bad95",
+    "requestParameters": {
+      "accessKeyId": "AKIAHQ7KOOES4K4FEBIH",
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_3bf2ad76-d540-440e-a2f7-c3cca2740e2a",
+    "userIdentity": {
+      "accessKeyId": "ASIA6J4YEBAMJJTQTHEY",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:04Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTA3NjAzOlI6emE3UDlyTVA=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "5b20d62f-eb58-4bf6-bdb4-851559e03e4e",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:07Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "a3a9bbfe-bafa-40ef-a956-af75a4aaf9cb",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAKYUXOO45CWJXRSSV",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:07Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "8f5a64f7-244a-494e-8a18-33e4c92f8fc4",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:07Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "b0f88b89-5f3d-47b0-a087-6ae5e29494d8",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAKYUXOO45CWJXRSSV",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:07Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "e2c7273a-34dc-490e-a7f1-696f1d319865",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:07Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "1cf9fbed-9e44-43c2-a02d-9c9eb1f8493d",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAKYUXOO45CWJXRSSV",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:07Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTA3MjIzOlI6MnNKVGtmNFE=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "e593bd96-4e74-492f-ab32-d7a88b6b26aa",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:07Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "256bbec7-0195-42b7-82ff-b883c41474a5",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIAKYUXOO45CWJXRSSV",
+        "expiration": "2026-12-23T08:15:07Z",
+        "sessionToken": "2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG3BTGVBJUAYU7NBVEUZM4GDNOWIY6IUMGW4WZ4HCEUZRA2FBHCQBG"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAX3MIUVAPWS5Y6SLX",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:07Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTA5Mzc2OlI6WjhGMHBPdnc=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "06e071a1-0340-44dd-a2ac-924b5f2e5787",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:09Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "f2607828-81b2-499a-ac65-623b4e76fbe8",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA7452TLGK22WCWHA2",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:09Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "3782c710-95ec-4e7b-9f10-ef7f79847673",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:09Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "15ec5b2b-a3a6-45af-acc9-23e207f4341c",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA7452TLGK22WCWHA2",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:09Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTA4OTkwOlI6cEtPMTdHSDY=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "f728aa20-abcb-45ac-b20f-03e34f823060",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:09Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "377b213c-948d-43fa-a01e-92a62abc4b91",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIA7452TLGK22WCWHA2",
+        "expiration": "2026-12-23T08:15:09Z",
+        "sessionToken": "6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ53X763CAL6IJ4HVXQGSX7LEQ7XEQERZHY4EE7XI4YEOLA6FD4PTJ5"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAFIH4GWMA36HNY3XS",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:08Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTEwODU2OlI6N1JxTWtoVlo=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "42dde7e2-c590-4a61-9ca1-761819934c47",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:10Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "fe38af44-7116-4ccb-8c56-dc8651d15e5f",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "92b28fd6-f9dd-4c0d-a4d7-ef9e9ccbf2f6",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:10Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "bd6b314d-16c0-43cb-a552-8880c8ef91a0",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMTEwNDgwOlI6R3Z3bmxOMnI=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "ae3748d9-0214-49cb-b716-9449d0b522cf",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:10Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "be0dfc59-0468-4f1e-ab6a-61f816a52994",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+        "expiration": "2026-12-23T08:15:10Z",
+        "sessionToken": "SSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKIW3LY7V5GFVHE4WTR4D26JXHSTESEYQ464YAZ2YZO3F4QSSRNISKI"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIASWQQMFANAJPWY42E",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "NoSuchEntityException",
+    "errorMessage": "Login Profile for User stratus-red-team-backdoor-example-usr cannot be found.",
+    "eventCategory": "Management",
+    "eventID": "4f079bf9-9dcf-4bb9-89ae-158d6a865030",
+    "eventName": "DeleteLoginProfile",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "5c719b60-5f43-492e-85c1-ede119665ccf",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "8064bcdf-600d-4295-8074-530191dc05b3",
+    "eventName": "ListServiceSpecificCredentials",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "2e6ce9b0-32c3-4454-a92e-434888ed6e10",
+    "requestParameters": {
+      "allUsers": false,
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "9fe3f50e-1e69-455e-b193-f79d58950291",
+    "eventName": "ListSigningCertificates",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "ff32dca4-917b-403f-bfa3-3cf4469b72fa",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "a431d4cd-fd68-458c-bd8c-b98aeceff818",
+    "eventName": "ListSSHPublicKeys",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "02a8331a-68b4-4329-b14d-447b29674a70",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "af484c6d-7135-4c67-a30a-632bf2da1363",
+    "eventName": "ListVirtualMFADevices",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "d9ca691e-2b3c-4044-a4cd-5a9f0169768f",
+    "requestParameters": {
+      "assignmentStatus": "Assigned"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "b85d1e01-48a6-473d-9b78-8a15785c4a6c",
+    "eventName": "ListAccessKeys",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "ee591ffc-fd37-4afa-99c5-af535658496f",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "d75e999f-b369-4687-a373-e151c37ab60f",
+    "eventName": "ListMFADevices",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "7c58873d-5f4d-4428-9aac-c222582bf265",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "e20adc06-1bcf-4d47-9d5a-fc91e659acf8",
+    "eventName": "ListGroupsForUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "a3fd8ddb-47da-4f87-8b18-abd709b30478",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "e28e48a4-a077-42a1-8745-61bcebfc2d01",
+    "eventName": "DeleteUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:15:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "891e6e9f-32b4-4f2f-bc84-e5ae7f521199",
+    "requestParameters": {
+      "userName": "stratus-red-team-backdoor-example-usr"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:user/stratus-red-team-backdoor-example-usr",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::User"
+      }
+    ],
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAJYVWKW4GPMY5LQRW",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:15:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  }
+]

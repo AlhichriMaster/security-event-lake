@@ -1,0 +1,91 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DiscoverReplayRule",
+      "Effect": "Allow",
+      "Action": "events:DescribeRule",
+      "Resource": "arn:aws:events:us-east-1:111111111111:rule/sec-replay-raw-cloudtrail"
+    },
+    {
+      "Sid": "DiscoverReplayLambdas",
+      "Effect": "Allow",
+      "Action": "lambda:GetFunctionConfiguration",
+      "Resource": [
+        "arn:aws:lambda:us-east-1:111111111111:function:sec-replay-normaliser",
+        "arn:aws:lambda:us-east-1:111111111111:function:sec-replay-merge"
+      ]
+    },
+    {
+      "Sid": "ReplayRawUpload",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::sec-replay-raw-test/cloudtrail/AWSLogs/o-replay000000/000000000000/CloudTrail/us-east-1/*"
+    },
+    {
+      "Sid": "ReplayLandingReceiptsList",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::sec-replay-landing-test",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "landing/_receipts/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ReplayLandingReceiptsRead",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::sec-replay-landing-test/landing/_receipts/*"
+    },
+    {
+      "Sid": "ReplayLakeKey",
+      "Effect": "Allow",
+      "Action": [
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+      ],
+      "Resource": "arn:aws:kms:us-east-1:111111111111:key/test"
+    },
+    {
+      "Sid": "ReplayQueues",
+      "Effect": "Allow",
+      "Action": "sqs:GetQueueAttributes",
+      "Resource": [
+        "arn:aws:sqs:us-east-1:111111111111:sec-replay-raw-objects",
+        "arn:aws:sqs:us-east-1:111111111111:sec-replay-raw-objects-dlq"
+      ]
+    },
+    {
+      "Sid": "ReplayStarters",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": [
+        "arn:aws:lambda:us-east-1:111111111111:function:sec-replay-cycle-start",
+        "arn:aws:lambda:us-east-1:111111111111:function:sec-replay-daily-dbt-start"
+      ]
+    },
+    {
+      "Sid": "ReplayExecutions",
+      "Effect": "Allow",
+      "Action": "states:DescribeExecution",
+      "Resource": [
+        "arn:aws:states:us-east-1:111111111111:execution:sec-replay-cycle:*",
+        "arn:aws:states:us-east-1:111111111111:execution:sec-replay-daily-dbt:*"
+      ]
+    },
+    {
+      "Sid": "ReplayStateRead",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:Scan"
+      ],
+      "Resource": "arn:aws:dynamodb:us-east-1:111111111111:table/sec-replay-state"
+    }
+  ]
+}

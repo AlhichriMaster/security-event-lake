@@ -286,3 +286,55 @@ def test_cli_failure_and_bad_pagination(tmp_path, monkeypatch, capsys):
     assert collect.main(arguments(out)) == 1
     assert "continuation token" in capsys.readouterr().err
     assert not out.exists()
+
+
+@pytest.mark.parametrize("follow", [True, False])
+def test_follow_direct_child_once_even_when_delivered_first(tmp_path, monkeypatch, follow):
+    child = f"arn:aws:sts::{ACCOUNT}:assumed-role/child/test"
+
+    def call(uid, arn, error=None):
+        return event(uid) | {
+            "eventSource": "sts.amazonaws.com",
+            "eventName": "AssumeRole",
+            "errorCode": error,
+            "responseElements": {"assumedRoleUser": {"arn": arn}},
+        }
+
+    def activity(uid, arn):
+        return event(uid) | {"userIdentity": {"type": "AssumedRole", "arn": arn}}
+
+    foreign = child.replace(ACCOUNT, "222222222222")
+    payloads = {
+        "first": [
+            activity("child", child),
+            activity("other", child + "-other"),
+            activity("foreign", foreign),
+            activity("failed", child + "-failed"),
+        ],
+        "second": [
+            call("assume", child),
+            call("again", child),
+            call("cross", foreign),
+            call("denied", child + "-failed", "Denied"),
+            call("self", event()["userIdentity"]["arn"]),
+        ],
+    }
+    monkeypatch.setattr(
+        collect, "objects", lambda *args: [{"Key": key, "LastModified": END} for key in payloads]
+    )
+    fetched = []
+
+    def fetch(service, action, url, dest, *, binary):
+        key = url.split("/")[-1]
+        fetched.append(key)
+        return gzip.compress(json.dumps({"Records": payloads[key]}).encode())
+
+    monkeypatch.setattr(collect, "cli", fetch)
+    flags = [] if follow else ["--no-follow-assumed-roles"]
+    assert collect.main(arguments(tmp_path) + flags) == 0
+    assert fetched == ["first", "second"]
+    records = json.loads((tmp_path / "records.json").read_text())
+    deliveries = json.loads((tmp_path / "delivery.json").read_text())["records"]
+    expected = [r["eventID"] for r in payloads["second"]] + (["child"] if follow else [])
+    assert [r["eventID"] for r in records] == sorted(expected)
+    assert [r["eventID"] for r in deliveries] == sorted(expected)

@@ -1,0 +1,3612 @@
+[
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "8add1cac-3b94-4489-9860-49126d500ef4",
+    "eventName": "DescribeAccountAttributes",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:13:59Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "06c9647d-9aee-4418-9c71-fd726a213994",
+    "requestParameters": {
+      "accountAttributeNameSet": {},
+      "filterSet": {}
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_dc0c1104-044a-4680-9874-ad2befa31021",
+    "userIdentity": {
+      "accessKeyId": "ASIA76VK3AJNJHWLPHHA",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:13:59Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDM5MjQzOlI6RXFxa1dKcmg=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "9a7c124e-3bd0-4a0a-b051-b707876aafa1",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:13:59Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "0832db07-26e1-4b21-ae91-729027998730",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIA76VK3AJNJHWLPHHA",
+        "expiration": "2026-12-23T08:13:59Z",
+        "sessionToken": "CGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNEPOOQQIH42GVNDZZ7HRL765BK6WL3BAABKRFP2NUWZANACGHCCZNE"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_dc0c1104-044a-4680-9874-ad2befa31021",
+    "userIdentity": {
+      "accessKeyId": "ASIAVNCKLJCKGVDKNRGK",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:13:59Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDQ4OTkzOlI6NW9NeFVnZ3M=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "2e005bfe-85c3-42a6-a117-2a4a0fd304aa",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:09Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "54c2f3da-295d-4be9-a35f-819a693adc06",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIAF4R3WUML3XDJN6VP",
+        "expiration": "2026-12-23T08:14:09Z",
+        "sessionToken": "WAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTNTJI3SOJ3SHRLE27V2WQ3DO5HDKDVUYSVQQ4DBBTSHEVAWAVYJBTN"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIACQHQUPNZO7T57WCU",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:08Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDQ5NTgzOkc6S0NCOTFHSmg=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "global"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "5467d387-2f49-4954-a695-a7d29989a67f",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:09Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "a0e08a3a-fade-4360-bdd5-24cbb828f2b4",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAF4R3WUML3XDJN6VP",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:09Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "8f3acd9c-b6ac-4d12-841a-6a0224f55acf",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:09Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "7e01208d-66f5-4431-b78f-c2df616fff40",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAF4R3WUML3XDJN6VP",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:09Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDQ5MzY1OlI6M0M4YmREQXA=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "af5bdfa2-0773-412c-a7ec-716adc2841bc",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:09Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "74d8908b-bc54-4a0a-bb15-67391c978b97",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAF4R3WUML3XDJN6VP",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:09Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDUwODM1OlI6ZE9jM3hHTEw=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "1c54a209-beec-47a6-83fb-f3e6fa467746",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:10Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "77c85ac6-d2b1-4591-b746-300c057432ab",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIACLYYAWDYVORXDG3D",
+        "expiration": "2026-12-23T08:14:10Z",
+        "sessionToken": "7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4HGOPC5KHIP2K3MV6NQ2QXUHCR7L7WMX5IS2Z32HCC3VBQ7MWG7G4H"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIABYLFT7A4AKLME6LP",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDUxMjM1OlI6T2ZOZnVIaHc=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "042a209e-2371-462c-b395-0a83dc3ca8c6",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "41926c30-26fe-406e-97b5-e83501a57753",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIACLYYAWDYVORXDG3D",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "06479d82-2a19-4846-a7a6-6392fd358040",
+    "eventName": "GetRole",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "d4bad6df-1c59-49db-b297-0d6dd885cef1",
+    "requestParameters": {
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIACLYYAWDYVORXDG3D",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "1b6987d4-2933-462f-be3d-71ac0fc2f565",
+    "eventName": "PutRolePolicy",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "99d91e53-95c3-4d79-938d-77943beaedd9",
+    "requestParameters": {
+      "policyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"ec2:Describe*\"],\"Effect\":\"Allow\",\"Resource\":\"*\"}]}",
+      "policyName": "inline-policy",
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIACLYYAWDYVORXDG3D",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "2a604435-c2ac-4323-b2c9-e8e6466a0f35",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "94094679-a2a3-4d28-9648-964d572fc565",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIACLYYAWDYVORXDG3D",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "62516626-6c34-4f56-a2d2-9f551ae4ba40",
+    "eventName": "ListAttachedRolePolicies",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "72f9ed19-9294-460a-94c4-a7ae28f3b6b8",
+    "requestParameters": {
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIACLYYAWDYVORXDG3D",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "d313af72-4b25-4dc3-b816-bd86766e5433",
+    "eventName": "ListRolePolicies",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "663ec5a7-b95c-452c-8cae-a5944851ed4b",
+    "requestParameters": {
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIACLYYAWDYVORXDG3D",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "db134386-c3cd-4d33-bbbc-1a2219d92350",
+    "eventName": "CreateRole",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "0a890aa0-b993-4ac5-ab52-e83203645341",
+    "requestParameters": {
+      "assumeRolePolicyDocument": "{\"Statement\":[{\"Action\":[\"sts:AssumeRole\",\"sts:SetSourceIdentity\"],\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"333333333333\"},\"Sid\":\"\"}],\"Version\":\"2012-10-17\"}",
+      "maxSessionDuration": 3600,
+      "path": "/",
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role",
+      "tags": [
+        {
+          "key": "StratusRedTeam",
+          "value": "true"
+        }
+      ]
+    },
+    "responseElements": {
+      "role": {
+        "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+        "assumeRolePolicyDocument": "%7B%22Statement%22%3A%5B%7B%22Action%22%3A%5B%22sts%3AAssumeRole%22%2C%22sts%3ASetSourceIdentity%22%5D%2C%22Effect%22%3A%22Allow%22%2C%22Principal%22%3A%7B%22AWS%22%3A%22333333333333%22%7D%2C%22Sid%22%3A%22%22%7D%5D%2C%22Version%22%3A%222012-10-17%22%7D",
+        "createDate": "2026-12-23T07:14:11Z",
+        "path": "/",
+        "roleId": "AROAU7ZC5XIAH7P4I5FON",
+        "roleName": "stratus-red-team-ec2-get-pwd-example-role",
+        "tags": [
+          {
+            "key": "StratusRedTeam",
+            "value": "true"
+          }
+        ]
+      }
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIACLYYAWDYVORXDG3D",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "ef6cdb7e-807a-4181-bead-35c140097096",
+    "eventName": "GetRolePolicy",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:11Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "1e90e5d2-e0da-4399-81ff-e0801c3f1fb4",
+    "requestParameters": {
+      "policyName": "inline-policy",
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIACLYYAWDYVORXDG3D",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:10Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "AccessDenied",
+    "errorMessage": "User: arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual is not authorized to perform: sts:AssumeRole on resource: arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+    "eventCategory": "Management",
+    "eventID": "2f4c2acd-434d-4bb1-b5d3-8ab9cfbe0c94",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:13Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "06504b8f-54f2-4e13-816c-5d7783424b8e",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIACUWF2MCAWIPAM4JK",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:13Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDUzMzU2OlI6ZWVyakpPSm8=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "449c5b05-74f5-4ade-b9f2-94134c9293a9",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:13Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "24b8c8c8-4c02-41cc-909d-b7e4e5bb7b46",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIACUWF2MCAWIPAM4JK",
+        "expiration": "2026-12-23T08:14:13Z",
+        "sessionToken": "VMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AFN2CKCHWVA3VUL5DW2X5EHQXFOC67UKWOYZU7NMJWNAFQVMBVA2AF"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIANGTKMTF3M2AMG7MA",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:13Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "AccessDenied",
+    "errorMessage": "User: arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual is not authorized to perform: sts:AssumeRole on resource: arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+    "eventCategory": "Management",
+    "eventID": "5013e3d7-472e-4150-94b0-24c639c748d3",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:14Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "f5974e76-54cd-41fa-889a-adfc0f4f44fa",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIACUWF2MCAWIPAM4JK",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:13Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "AccessDenied",
+    "errorMessage": "User: arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual is not authorized to perform: sts:AssumeRole on resource: arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+    "eventCategory": "Management",
+    "eventID": "6ad12129-e797-4723-9ffe-706d0c868d3c",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:16Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "4de2bd57-645b-4c95-b1e2-88cb6268f4e0",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIACUWF2MCAWIPAM4JK",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:13Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "AccessDenied",
+    "errorMessage": "User: arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual is not authorized to perform: sts:AssumeRole on resource: arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+    "eventCategory": "Management",
+    "eventID": "69ebdac1-e0f5-4fe9-bef1-a57e0789ba3e",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:19Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "6e4d5812-4f13-4148-862d-2f168080e739",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIACUWF2MCAWIPAM4JK",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:13Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDY4ODg5OlI6UUJyeUIydGo=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "15acf976-8327-43e8-a73d-de7f111e9894",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:28Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "5aac4143-6d69-4d1f-985d-360f4d485cde",
+    "requestParameters": {
+      "durationSeconds": 900,
+      "roleArn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+      "roleSessionName": "aws-go-sdk-1798010052597913893"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+        "assumedRoleId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893"
+      },
+      "credentials": {
+        "accessKeyId": "ASIA6HKFIDDHR3TIP3NV",
+        "expiration": "2026-12-23T07:29:28Z",
+        "sessionToken": "K2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL62DHM3PTX3JOSLKCKKIWHWRFAK2XQI746JQGQETNZYEZ3WT57HGL6"
+      },
+      "packedPolicySize": 18,
+      "sessionTokenSize": 756,
+      "sessionTokenUtilization": 18
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIACUWF2MCAWIPAM4JK",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:13Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDY4OTUwOlI6ZkhMUVBQYzg=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "62835506-52e4-4056-82f5-e83aef931c52",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:28Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "8bea062e-a797-464c-a095-8e3409eb5775",
+    "requestParameters": {
+      "durationSeconds": 900,
+      "roleArn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+      "roleSessionName": "aws-go-sdk-1798010052597913893"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+        "assumedRoleId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893"
+      },
+      "credentials": {
+        "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+        "expiration": "2026-12-23T07:29:28Z",
+        "sessionToken": "LVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2NQFDOP2HOCNKNDCRJUIZAJ2QLVITHJL4L4QEHF5BCU6X5BMWZ6O2"
+      },
+      "packedPolicySize": 18,
+      "sessionTokenSize": 756,
+      "sessionTokenUtilization": 18
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "X25519MLKEM768",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIACUWF2MCAWIPAM4JK",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:13Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: TEaXs1KCpnTd_OuJ5RwCXPDwHpYBNwrrQ0BDYo5p2o3IyUHqzhbQx6VrcBuTLyNPi5h8qIoo74ezMB-lrFQE4urSK_rRyc2aPg4wzYf_Vagy8hCc0j7jXJSVjf6mWtXKKrhsxMQvj7GxCy3Ropum6Ljdi24htLzNUT1Prf6nlM2fpzagQN1TIQrWl42x2VGm8ZiSkXK7uBtG_dmYviJm5aepsSKHJvVbnly-8iMLhBhh_2U2fHyLeWGgD8gbHUFxlaPSOaIxmFf4c5di74pkyyD9GUj_TNn8EbROmCwdb1MlY1tFfGI2uGjmZ6c_0KtKsbI-NHsHjgLcOvOMkYtHbMZxfUdmokyOZkntFejEAFlVIZ1fLOZI17Fi3...",
+    "eventCategory": "Management",
+    "eventID": "041e2157-94a8-49d1-aa09-57510bbfb97d",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "f8796796-880e-424b-8e92-9fbe1d1cfcd6",
+    "requestParameters": {
+      "instanceId": "i-tipjmvkc2cwx91ez"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: xOYs7zM1_xkWrhl0Zg49YUZ4EYKth5sjcciHZM3oLFaj3WCWq54ezmBt6GjGHQuFctOGS7VWvJzDOrvzUWYHRpTiNs4SpYkKdSjpyyRfvnB9sorgCkojrwVgt0As-OaA_Px-nHNED4k3cSdh-ZIbDuRQy4tJfnILmCBL1I5n79mgj-Za-8HCK7n-aRzpuTg141m10qMh3bRCxlxoBFWyINy898LQecI9KcwHuhNkBaibXGod1qsMgURAZNKzTp1xwSNNgJY-B80V4rpq5zh0_IoNyV2J0xv1ar9qir7Zxcdm5aGTj_Q8PEG-MyOd6kY0zQKxjvLEXzRbbFPFPD0WKCVCP3i7NsHRPKezYlm7wTa2xhAMUcZAyOrwS...",
+    "eventCategory": "Management",
+    "eventID": "2315db42-9f42-4f7a-9a2f-b43b6d4acf7f",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "8efc3835-c795-46ac-ae93-2208abf42d73",
+    "requestParameters": {
+      "instanceId": "i-ruozh0axfex979y0"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: WryfTlO1Eh6d_BfRA0lw3iOs92-ElVl6qfomruVxUFtuUu2vnV2fiLSWB5wjvun_FDyr1GJN5ijjTo82fkhHBV9wC2PM7BKoOo4mrjBLGzQSWlmXtX-J1g9dVbSyJFjTwdG5vqjG9P0szVhpChCH2x6uwpRHWpCxd80JEIlElmz2NrML9f0dHfAS9xhezt6gve8ZWl_bNcHSIBBs3N49suJXzb-L44tXcwnxOGkPaAAH44LmY3BLPdYu8Pu3ci_BzxpuIrfU2UA1TwChROJh3yjU2qZPmV2CEseRGfHdxSe7Mi-7GZp8HPeOpy1r4lAYGoNALsmN2kXDwipcqHX4mZ5xGRMSxX4a4d6vdn7NEWApvLQioLA1xeLsh...",
+    "eventCategory": "Management",
+    "eventID": "42440a11-81e0-4a10-95e4-af072fe09e76",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "78c64b52-1ee8-46dd-b722-b6f72d5494e4",
+    "requestParameters": {
+      "instanceId": "i-yjdig1ldhtr0pe4s"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: B8Kch9-y1pwyRr6PVFTgBwgNOQzN9uEsyahWF6wUVV_W8KcQKTApogjiLCZAtXE_u3_byifPA1G5KImIt88sEuiGl-stht6pTFy1BKUjytcvxmvwH2h4jADfek55MynNuD5rNDul7o45PpQ_-jmMONZcD4xaucPzcyBwYsepSUbMPEOkUsbO4DEIGdXrEGqNblECQL57dkqYGwUUC6C0iPqMk-hfiXh2J-MFUF8tm3Wy-gS0GlA2paCzCIIe3xxh-G8Qwp-xIkc2Xwccz14NgywvGxj7HSmvsD3uaiU0sm82fLleBzfO4wrTdtdpQxS3ZCKDiuRwRAuoMziE4F-PN9OUEPfCz1Km_XdD79VZmB0wuOxBVrzhaHkLK...",
+    "eventCategory": "Management",
+    "eventID": "4f60e4c1-5185-4b31-b125-b2b9aadf6dc3",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "1b25f547-5cc3-47df-925d-c598b96a4a6b",
+    "requestParameters": {
+      "instanceId": "i-54ea6ngiq7yfmoyb"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: TaVHcsrlXQGIDUd4h2B2c4mrgLQKCjh2HflpjSHI7atVdrRKRuuDrRlBWFKvKIwQkHtxWlNs8yLvOKr0aILKLOnxa9TJmE8KVCD065ADmJ3P9mTGWRvgXVZGJnRGr2j5uZcrXsbWaXlbfznCy0ws0pekb5YouDCFC3odXDgAvMRHbzk-1nCcTxrqzg5Dl7de5fZLcfM-ZJkrZf-K49fuM2U-ycS_H1ePbqTiru15mk6zJL9uTxbjNv4VW2Y3MsAjMWVvE_M7WcQB453pKIIBuCWN7PjleSQszfU9QCn1yXumLg5zrVwZdatiWQXxpDdcl3q2124AHwPoLBq-YoDNOcIcX28wR65aPd9gT_f66aviaJiI5rNhWMae4...",
+    "eventCategory": "Management",
+    "eventID": "572ad11f-1c55-41a4-80da-6be2c0f24ad9",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "4fdf43b7-34b4-4801-9570-026bf5754ffb",
+    "requestParameters": {
+      "instanceId": "i-rip0bqzpetmq2r81"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: 4ajvpQccaoU47p5uURKK4uNWWA8ObXU_yrHGGLc17Dz8cQG5Wh0LCeCtQedmv55EbY3KlgZ7py6SaaYaQEYTF9VX-aOhU_Zi3FYdZdAxQ1Fb6x9RvxrtENCcps7iu1VTLXlNlkxLYtxx2qdL33W9f3-jtdaKwbtFO-2DgwoeTCGT_1e4MpQO2SBJE_ccNzKe1ozejWLJ1d4AC82lURC1-ADXvVxd3DSemye5xTo_pwy_2Y-EeiApeI1jJjU2-icn47h9HoTW491r5GnWl3Zgwek0Gi1V4PvGkgWRenJRKph_pihAMvFNWZDtjFubm8d9i328qaSSRZ7sytf3tOxidUWSkgaTgLGd6zkSBb6Niq3linOY8I9qa8qyK...",
+    "eventCategory": "Management",
+    "eventID": "63cd27e4-cda3-4af6-9f30-f162abdeb067",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "4f6b733f-6224-4568-8ce0-7a1d62d9cf99",
+    "requestParameters": {
+      "instanceId": "i-cpzt5yxcy1p5kili"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: jVhALGpqI6Jv27niEwMWDjGPQX9CQoEneVyJoAa7kE2l2hg1A37vuWzttrcHxHJJePH2bKuAOCvSU9-d4M6C41yXELzDbGPYds2OkcBQgum4nh5GFs2PMmP4njpvn0UugMmZEcsln9vsB3MJGCOOVMR1A0WSrFUnxS9X2IGqub_P_LD5RHZcQUUClHOQmT2SjBsCtAVQiVj3dFxsoI0auCwVt-qt0eQbFlGI8ieTkv5OYYouvj-QjxyUVo9dlAvp0uex6EYl_1zH6J8wzI2k8Py4F1wZvl300PrgrZQGU4vrb1Q2iuCX-h3-DMHrx52Sy0I0W-ojN8_a6DbYkK-8QJJWhvhhKHBN5SitZ9-gO3StOfeCLtS5RtYot...",
+    "eventCategory": "Management",
+    "eventID": "661730dc-5386-4685-a142-7814188a4c3b",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "6ef9a895-94bd-4882-90ac-c6576f694ade",
+    "requestParameters": {
+      "instanceId": "i-oqm5ie15unqlm868"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: nokSeXEOnNkWM7L_JPcVFHsdZjN7CvAehaAC0R7A_jIllfSnpV4YUQ8cclyqEi1W-58hzDpvE4YB3EUK9ucrkK3QjJaRZ2gxEMuRKhD0d6udSmxS2EKEok7JbEpZRCAWltSlk2Cv6xoPOzLnHL1wqKjJ-fYg_UO5jnoxKjzYh967RE1U2EMqS2BgvBuxF_Q9mn8EhNABFLlVFn48jP3dLh3X7A23USIHpWTavTp75JN0mUdmS8ZewQx4T6iYIfPlfp_jyk4wVq2W5Hs_b0Tlxrtn2Iu_EptJAg_kAiRogEm0k-lMUa0HZ9exChl9VFGxF37BABQfL-tEc4SCAIYoJDow8q-Fko-j6J8HdPGjQvzMtQP0MmWYUXCEA...",
+    "eventCategory": "Management",
+    "eventID": "736603a6-8630-4fce-a8d9-c953443063b0",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "1c6f64f8-61f7-4ce3-ac7f-566eb6834bb0",
+    "requestParameters": {
+      "instanceId": "i-stlbjhc4ij8jo8e4"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: 3Fo1jAYYoymOJkOAgWCchRZoAT37urUA08j9iOn68eBKFi_O7gK9epHIm1IbNfmePH8CmKGN7jJgAP2gOzsHbCNGI4KGB5bg2iJX-7SrD-7oJ3IVTzRLIDkeftheuibZ8uN3P1yeI2J_ww_L0GBivMm-hUc-gxJS5STJ-Ph_g6fJWivkvSH9RWcKJoqlJVquXAUxp2S-gQtgpyAsJOartHoms0bFx74WFSPEU3cSqQzkMwx35oQCYZw7EAeHnoIvshzb-buXnqNRKMYcD3oFs-XiWVpO2RT1AHhMO4oZRklv0wQmMmC6bTY0CY_NQ6cRu71ySM2BrgGqixtOaVGMJzKZjFdSL7YUSu7M2koSBqaMdk9LLxy-93cCO...",
+    "eventCategory": "Management",
+    "eventID": "81b4d5cf-e926-4e7b-ae87-3560b6562585",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "a376e985-e8d1-4f73-be98-e65ea91176c1",
+    "requestParameters": {
+      "instanceId": "i-ct10q9lcv4vk8i3d"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: r4CnoO-4Q0EbV8Zmmk7QzemARsmVwkideyxVVMhrlRwlqjEhQj6kt8HR5hDzl0gSioVxNKxKVhIHAhabyIDp8SAa40WqAu1Gucyhgr1Cx9f2KSyy7eAAfU1Xz3AR_W0axzGgrtHFcLpQouCO6wGZuk3N8Wn-M9DhKhzMlHy0l-JAyToiybO1LfuyhE24kmAcNzKXY9ffPK-ZDeoOHogVqezdJQuZ6s6UkiMh6B44Vdf4lHaO_9sMLVBzN04dS7m3JeHZPpRRwtOL7bnET0KipUydnTiXxakebkolwaaePTyVsKF5s-fAI8SzCaqwW0WJgtr0JhLxsgQyKS3nCpy5J4--tGKKrCkqqhQlU8BCEJpJcKk6yzPZmRd-p...",
+    "eventCategory": "Management",
+    "eventID": "a23a176e-e00b-49e3-a08b-b01863a0bde6",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "163cc9a1-7bec-46f5-bc02-74161576535e",
+    "requestParameters": {
+      "instanceId": "i-6k166nlonxeogog8"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: CKbPu42VnZrMyXwJFIoAp3AjLxZzUcfGVGhmdc9ZmHjIQaWGUUctYNqIhWtvGJpLZZfrLYAvV5FSnxl4roAesKVTnbJPoPjjbK3diiDIi_mmEcxQTgiy7lk4wdxRLvf10ZABGC4wBwHRHo7AVwED4CFQ_C1Lte81ey_zBbT3WV_qwMcF5i0Y34DqX_5rccE-Jlj5Bz-kjSjcxoF53-HQ72ka9cIZ_lG3BYHvUdJuv_X4XlQCAXr13UhFG0Gm8pd_1VcRyrlUVUdn8OTBm1F-evPFWcN0WlHPn30kRC-UUYxQjYj0aSY5toTTgHEAbIkRJ0IVygZLqOnuvn9EFmFnmLlXxBkFKIrEXL2IejDAGAuRelkdkXgGC8koR...",
+    "eventCategory": "Management",
+    "eventID": "a95f3dc1-7b09-49c3-bef2-e20de467dfff",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "0ffd42dd-1c4a-41a3-83eb-2b5eaeb16e90",
+    "requestParameters": {
+      "instanceId": "i-nsjtg9sae5fqgpkn"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: jX0I9qYCHR04RphKWFBEvgGiuL8KcKVsOCCDf1KhM1a2uG8VlTRjZ7s2k110zugJLkp2KD7YjakrUUyaSjNC1w95JwTtsEJJ4m2uNnrR3jVLRzEeXfyzIQVpDCkoJ1u9kWEiRTxACQX4H6irzSt2wUVE6R1aa9-rRqDOG9xZqI9NalBmRTEjrqWScdkvVhffnwDsqxttS0d2EfmILI7QAfjDehKTLQ4y8wXniJlmxbPsiolUJmsEJGIIh9m1gim-kBtKjZnYLM4JAq_czB6MWMTNkiZe9w1zm7p2lf-qbuzFUqyWwso1swuE5q1tIFxH2rtD5gP_8UPTI_t1bO5sf4q4eiIDa7UN4pIW4fa4PzqY7ko9o7PXrFZLL...",
+    "eventCategory": "Management",
+    "eventID": "ab9cdff6-bee5-425f-bef9-4545c2800014",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "3e86ff1c-2844-4708-a1ee-3c19c1ef6b0b",
+    "requestParameters": {
+      "instanceId": "i-snvt5eh9ctjbj67u"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: bE9moagLbfbUxu_i4EN6lp0KeQ6VDD75eE_Qa8IrxhhPqv0Cq_JBPL8yLaD8EnoaDs2Q2BXjAhRDiEGc7OZWcLTrusa7MBnA6D7qPtCyJE1Btjvd8gugysO562b-T6FVRKRQFNJhQVFz5jnKYYW-oHfEoBo_ZRPl7U266g6LWtxvyB4rb3egqiQ0Cvi3w6gjF_kfBEchCUroAwE7aH6Hvm3mU-BQGuf6dOWd_Xos1SadkFqijzWmYbaqPVI90fxj3STiNuko3iPixjhxmTHJ4XBqTgeeutdpevoYxFvTul4UDUUNtVfZR3YTOf2Q-Vhtde8-qGFNetW_OCGAo-tDQHmPCsW-1_HcO0idyb7tjk18bwl1z9oe96XBc...",
+    "eventCategory": "Management",
+    "eventID": "c5a2b1a3-58af-4ab6-b70d-55e1df827f32",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "d82f1572-8f51-4304-bb7a-f90d4f5c0262",
+    "requestParameters": {
+      "instanceId": "i-c2v1uhef6lp3harg"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: gg5S8WVnA727EQ9A6h-4w2kjcO2Ga3hcNbRzPszkYgtosbQDNGLBuDuYIN00nHlmNa4kOzttgEQFpxeXaweS86TsTTk1V2t7tbubrAA26Svb1PGKeTfK8B9NQgPYWCBl_-UthmLwQqj9SBsGqt_smYDaX4rN54IVLHfPP6U-Tmcu3U2CguxCodPcHLPTSVWh3YZ1AFEUi-JDkP330mJII7MgtcYJVVs2sKuYSkPVOhRuvWD8AKgrOa16WyBZCyWyKTawU2PeGFyHPY52_xbknGVYXLcreEoFR_-RzWPZv6XysO1s2ACtNHP4xuiyY-QWFi2pjaD1TmihfGKRhlhLNsrEDByoOCi8InHGqYHrCDxMopSwEfTZLXYMg...",
+    "eventCategory": "Management",
+    "eventID": "c9bfa136-5681-43c1-b746-163b0f3db930",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "0e8acf3b-0075-4560-ae5a-195e527c595c",
+    "requestParameters": {
+      "instanceId": "i-k4rxvz3p8eo2ehlb"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: yGk-VQDtzr2nNi4Jr1ysyj8aKqFLBrUabT4L1db89frJhpvlboiqATSMh2o7rJ-DinjAAcHKoJjqfrDYQ8wtFfzjkMoZAFU-V-xXUqbNxc5ZwVUfrKUAdoFccrliCuJJqFS8Ylz_FUvD6hmggk357-R-Ku3iVwpZk7KboNGchCCJGLvFNwxQaaIyXaREBzqlbOcBJ-njBsH-oCwiSUTcdeCbueTzOIXNJYQRKaLVjsLxLB5K6HJAou_snlq8tIHojElM3x5lomXMVjjan8LHAjZ_wq6g_2O4BZVrgZTXziEvf4DjsdJ_hKu8J91IHWCKNcHsZtDEsbmIm97DIhcF9WLy5_SJAZCZxE0XmCyhYKF-vJal86szhSfvC...",
+    "eventCategory": "Management",
+    "eventID": "d5e5cd1d-404b-47a6-b1dc-ba3d799b9d31",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:29Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "b2def6c1-c36f-4d7d-a016-ba95e27d5597",
+    "requestParameters": {
+      "instanceId": "i-9cz8x6sxdwgcs3fv"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: e50_74NikNQIx6R32FUzTOCZiTU25_CcqbwmxYR-aiwGJ1g9JvqCFwL4Re24Qt7M71vnXrXVUzY1nH1OBpbcF-TgghABO9tRCMDUHzUaxhwdcXjj1ka9Zwr_DsxfBM2J6JSOMm1c03hBrXmD1iwOEiuvyPGVz-8fZUSc7Gt5yoqQNzcdKz3UT_AAU00AAMLR4RHO4x8ZJJsj_ea56_H1hBJHytuBIcHdYbgJUBC3kaADXrw4rsRACB7CVg7zbbzgM90jHP7gc1O_vv8VH3jRvt75Zs6VJG8wCxjO3GbrPTLToCI8a25aP-D7o4hgdl1qKouqGVPUZQHcpTp-wb-DuP2MfkInGe9BFs-KTE6RC5n7L_culP6AQhU77...",
+    "eventCategory": "Management",
+    "eventID": "0ad6d56a-2fe2-4f51-90ca-c4779e649441",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "b4876c08-4131-4b48-b2a2-cda1146b9786",
+    "requestParameters": {
+      "instanceId": "i-2hxwdqo75r96bp1q"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: RfgnporZWsIhyhedWi4nrDwpDNKz_3nKtN0Y_Vyz5H1nWgg3gQs6QLDGMZnRT-qclLj7nB9VQZQk_uJpy28BEFTc_9CoXMxnb5xf7F-3T4emyxkoPf8Cw32SauLgSquQr4I_zmcjRWpEpVzt6Jl6wenP6JDT-igWD5O-8bLZWyaDtJQOhv3P1q7Fm3l6N9VspvPB6dQMuORnTMFmt-y0LpSR-RAmGuZqZU56Ky2ewuJWRQMnbAI-15YkkB_cJk9vbrS7PH1vUlTeE7YEw2XxomHb255C5EfKAtcqI__4CYkpFbUJfEO5K-Krh6CiyyP8Y3itmcqwijv_8ujXGWhx1P9XOy-55O5NIngEr8XV4j3RS2pEFJAlf_NII...",
+    "eventCategory": "Management",
+    "eventID": "1d260aa2-0298-41df-af38-df498880fd5e",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "7f35186a-8246-4460-b7cd-481171f14c8c",
+    "requestParameters": {
+      "instanceId": "i-42d0fzodb7wxf6bf"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: 3cuFWKUyflOUj8V5Ci9jgNh7Keo6I1ahLCcLynu1NVeDnKeZlZJgaBLhmUW6BIjKuoPlvQj_u4cpFRKtJZyv4_b24agkFqZak9fmq3L476oLIhl7NpUx_n5H3HwwFdsRsLIqPls-BArfgXO8-hQZpc_TdhtPSLEaKYrszvocZcJ-gR1IBkOfTyjT-D0RWwskqAIHsXaJsiPSYCY2TZz-H-RIqn_nUkFNZ0DWee3TRyCDKMPMS4JtnP3lW7cb7Uf6NQjefXAFmytUjsQToA5EbPplYvpkEY3B69LHxA107FrGulzFbHaKfCYaqoQiK2x-ws-ezql5aG2RyVAm_0aLAK4_bx0tgKxLXVWLSHwGHaLh8jat-1qp-FVAe...",
+    "eventCategory": "Management",
+    "eventID": "2827d503-00a8-429f-a2ce-2ccbe4263f2c",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "1b5a6f91-8640-4c1f-bcf0-4786c0f093a8",
+    "requestParameters": {
+      "instanceId": "i-mv9vwffpie1mg5an"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: h0cBAynZp5sNgBazUpG2UmN08_Nfajyh9Q5QHM2QtYsj1nOvNEEMls_2pwfg30uWUDJ8xbJDY9G_7M0c26KENtxiPtGVx9C2oNd2xCgmBrWSYVEkoZw956MQkZujJ39cIVt4s1kdZyMwHoXAASUBGmIuc6kUlDefuMlhUMNuXeXyTuYfHYOe5gFv3uMUL7p1X52Azc3C1yniEeWDFJI9_Ves42TH8R3TnF0JwuRrDZssaunPPcvEnzDa6GwyNnB0Whg8Qe8SQFx1lEucWZe5z_LglrtnV2ip-TjlX1kfKqoGLs-R5T1TP99fW_QoDt7KxOgoMv9Lkp7Yc_pGRBxXVzWW_5Zexm2hY8n5J9Yderxp4zAs2QOpRcU6D...",
+    "eventCategory": "Management",
+    "eventID": "3e52dd02-3c52-4662-9a6e-560e870ec6db",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "0cf386e4-372b-4674-8668-feef7d09d907",
+    "requestParameters": {
+      "instanceId": "i-hyya01gr6nakh5uo"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: vM_9wutBfuVWar2-AQy8VCAp56VhV9f-M3vEJ5BMXNkR1mNrFjELWQvCtZZGQI7iBE1dWMt-ixkJObwDfKs0eaVGHwV-OHoKUS0LW1V6-62xOXzh2HYo2nwPU21S2aDApaRqGjEI3_AqW7DTxEmXcjd3XG8Gl52Asi0at4gP2JzKOfpkpsn51QdVvMvRIZGhIYcMgJF32BkC3yOFzNVc8Wq3NXS4_leMsQeqLmXHqkmE8jOmj2F4YDVcx4RwuCTvBdhAZExQ51c2k9lDNqGMAh1sr4uq5PSsZO5cSc4n9XCHIp1CnQi0tRgC7tmtDrbcU8EI353Ek0ghRoeTAR-5zy4QcfbYv8J2owXhd_wh4Sgp9iTyXx5tZ0nLn...",
+    "eventCategory": "Management",
+    "eventID": "44e3aba9-22bc-422d-8adf-207638e1e7bd",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "846aaa38-82bd-4274-91d3-51506a4d70fd",
+    "requestParameters": {
+      "instanceId": "i-xeqq5wzlktthocbd"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: 5RP3jC5EARjuTcqbP8QYINta_kstzDd2owpjY2khy5vgqarwLUXqJn3ODJHMSM1y7-yfyY_0X25wfkqDWEKHX-xC6-V5GgK_KuzUz8zInULhcz3ORFYwEYXIAZD1ttKxYfux8PXGiI2kP-EJtKENovzlZK_E5rim3mXOzSlbxVCPBLGd8KdIeqpsli8hpPeo2dEcy_ybZVZRoijLL6FY0cBJ7TLBxz-UwwHasG_GEH8O3U8dUA7wt65i2RIiyXK41A4AO-XsHceg61nMXq2DkRqAZz4mUulrHdHLwjQUw3xgBHNEOfrgvmMH46kGBDvgTIH1Zp6doxrXW13Bo7DK2vf0GwTuv_ZWMi72dWaW7CKEC6MsTLAqgueeA...",
+    "eventCategory": "Management",
+    "eventID": "50482d31-11f7-4cc8-aae1-1aefea8ecd15",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "8c78bdee-6d7b-41e1-b2fb-dc44119a4a84",
+    "requestParameters": {
+      "instanceId": "i-vxi1qosis4lava48"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: 63FoXEhFm890HsQzhchT6WR90qmmeckehqceXCuM91rRrY5uDoHuMM3l86joEcfFkiCJ0WEMMwXfWP66nrZX06g7Z_2QrtNaV2S7KXZmaza_fy3rXt6bU2KMA8_W2AossP6j6Nlvhs4qfYHsQG1nTxp1piskFV-iSBWzwtgfgY6Xfq7MoE5ziPbXv9J3CaEUaA-gdgAj_fDWkrjBXLUC7M0q_ypUaGP9aN_z87FE1nvHXINDzuscxYwJW954-Fhg9Ln4WowN_psmcu22HAWzSpo4mw5MTtOSm6guuyvhAA-m8KIp57YnOG2TcCH2bsJQfkPr27mmSc6yi9MsdvsBsHXtS7jqzSB8npf9ahQ0dIuU6bhOg-ylqcp9k...",
+    "eventCategory": "Management",
+    "eventID": "6f69a0b7-f30f-48dd-b1bb-a668b9288b6a",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "47d8340a-fcce-441b-9901-5036ee35e8d1",
+    "requestParameters": {
+      "instanceId": "i-x4i5jqh33zxvog88"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: lK69QWw1nxLA6QCu0tsf2vZH7zjnhzQXR9YiMJJhYxJXd3-W63tn-LY_oVWRQ4iFf9ey1NPvmhE4S42ZNNYjLi5AXfIHPlT2IbKGFlE_K7rO6igd0b23QroJ5Z8Ycq7ERtMKbja-ex1i-JHtlrpcNmxjyb-VqudVyk_Khll076FPqIQYFLhC5wWA64eYJ0TeGxjh04Mm0X69Y8amU8njbj7EW_V4pW3WlgZ-CSJwFF65VDjtsAfQqES2N8bviz9Q7NaaX2RUcAN0a7Qtz4mHK55GrJPeOV8FLr44HSjtxbRmq3-YfGS6NBvtucN4ute3ie5Oy-I03Sgt1Qe59Fv61-RoXJQOtAGlmDH8coNcmb8umINfNJrkIA82C...",
+    "eventCategory": "Management",
+    "eventID": "826be354-dde7-479d-a5e8-77dab310a09f",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "021eda43-65d5-4f6f-aced-ba5748b0e799",
+    "requestParameters": {
+      "instanceId": "i-q5fnikklw6jyu4g5"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: zzkgsGzOo08b7_Dkr32ggYdEZMVqwoALLC5Gom91JvaEBm3hr1iOjCseu-9O4WfvbVrlUk7pip8ILxika6zpq6J3dX0VUFkrWEjnS1Ob40070WtbTj7lmXY4wkw6-XcpuBO0O3I7i8R15k3gjdGnoPPFmUuXY3dpKCgm0WfaLsBnME7pimjQofr6WrNcTii4DjEaCCxSgYwCpPOTdDN2HRIY1Od6JJTEYKDH1-6AwDGylypKOOPtRCtP2O-iSoAxThDT6fiIBLEqFbRAbmch9e04aWmELNfiphJ32keOlOZrGx2nw-2-m71pmRD6exphu01vMi5N3OCoFMef6JcQuccRV7ngDI-B5WXFULz2Hdm5UVHuhsI8pDO80...",
+    "eventCategory": "Management",
+    "eventID": "8f6ba561-d5ec-4e03-a971-dc5c1e0c2c95",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "2e2051f4-24c4-4d9a-9e5a-c880c41b10b9",
+    "requestParameters": {
+      "instanceId": "i-92qgvxl2453uewxe"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: h_AXkkIpa1-Fj5Z994XQMFrukAwaL7WzKYmHh600vwca8i2GMpL30uadUkhtAjLXyUPX0u3mVqHPZY3YJ2yc2ej3Hvla_zHB1LfwKlVIXonPVL3nb_sJxI_6ne1QWfWA_MSr8rUvvsPNjnC4Ua-tT9feaPjVUHmnoY-AuKSFn419Syh6osetXuqIa9Zxo8cUma9uXaDBmdIZakiKC5ZAf0cRCFrEN89PZDl8U_N0YX1Z0ZEix86eKLvCSS4A3RzKxXOVSHEGwgdBuq50i1WSRAOLgAA-9yH3YpBrKn8ZDwFQQoxAfKqhGbdcl0o5mQWVML6WSet3H_s300Qc4l_1l_QE9pt_L7hxwOW27-yKQ8v0qjUiXf_PPAqTp...",
+    "eventCategory": "Management",
+    "eventID": "91d6dcd5-20a1-437a-8a22-e9a3382623ca",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "26335c39-4eb3-4888-8bd4-1ec1e5480774",
+    "requestParameters": {
+      "instanceId": "i-h4frkodfnqwjdmlq"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: ijxAoAHF0VVOeMzRkO48B4sS3obs6hB1XPxs8YvE37tIEMsTYOPwJWbzwVmlf9C_1V7cu_LwBT1xEhuTo9tBuIgNFDGUC4r4T3TYkB-seFoyzwTBA1qlz79yGMEcuNx9JZG1ngtYhPePI3MFfe-pYgV1G3hA7fBrZJL-rXRFIIG1ASnv7vp2Dk4R_b3ljK6RSmbW3Ia-9xVG1bpYygJFcr8Inw-nZ1JSOWKXccToQtF6X1pW70B0ThmwyTGPddHGlg7YdzsBhkFq8Eqt2G4RB3drF9ElAoI-iR25zBW8qmH7RmRsrOX7yaFpG28nHcw7zqqmeuwsyjERYvGMAZi5AweBtpP-vwbjPTdKFpHSFGU09TuHjtgVTLBT4...",
+    "eventCategory": "Management",
+    "eventID": "ba648dba-b15f-43e1-b3e8-56356bc29605",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "3ed2c0ad-782e-4329-a51b-fc25577e0d5e",
+    "requestParameters": {
+      "instanceId": "i-aaqg4ogszuejwop8"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: 523qR8RselrwEsXdSY9fa-bigzTeqY8u-GECTb2LyDccO5weBIXqDWIUG6PwZnfVNAlWo6ZrBSFyqNq5QLuU4-U8zfTV4jg8Kun5jtV_jIjI6be01g9c935EdWejdzz2yXJCxFlvoowL2I-1EMA44xj3qk1Lat-P62AbiWmk5nSrb7hc409VAe8uZ-dTbcjXmOoMGmDdpACibHYYlNlpzIM2zMiIk21sVDrtlEQahSG3GcoI5s_pQwE_Da9nDlO-V29wlbwbXxFuYNh9MEoceS-fFBiE8pbKG9Fpru9RFTU2VJC7OKMXv1-rnLI4EerLZlBCp38bXBtghEICI1rdXD0nci8ZLA4KI8HYmNx4qMFmSRFcHL6Z-DIlY...",
+    "eventCategory": "Management",
+    "eventID": "d3680d68-5799-4921-8ad5-6bf887a765e2",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "e3952eb0-99b3-4d04-856d-6efd8926bfe6",
+    "requestParameters": {
+      "instanceId": "i-fqcyq00go01vjb31"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: olBk7Xtt8C1Om4chpCKw7Tq29UnQlqHTK4pm6WyFl5YsgZtsqF1pyPQutg5mfvZqMCPeXXwsobWsG9_scJZ1K6wE2j2BifORAGby-8xFPEY_2KoeLyG_kVrK6TClrYzshkZjEghfQ1qdt_Nu7xE_sZP8k0waU5qfvAp4AnH2sD_bx_f9YVykN0I_fxPEQt5emEqNLy7FrCOj2o3XerWbxL1fR2K8Yt07iRIMIeLJ1hT5HcTbYWjv_8sUoiHpzvmh-tbrHDuRRBWU7CjUig4r2EpvvB1jGmXHdjYgxoUIRXJvPjm6zPkEs0vKZWoaL1YvTwpjGARxo_nQpmgAg4dSbAgmfzF-u-GoJf4QelxotLyi2AmYOFg_H7QUJ...",
+    "eventCategory": "Management",
+    "eventID": "d620b06c-c00c-4c67-a28e-07e9f7cdfd16",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "07e21341-650c-4537-9016-6a68a74b5558",
+    "requestParameters": {
+      "instanceId": "i-hftnkyo9l04uuhtr"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: ujSu8lhKQsonuBL31_WIns0T0UNswL-5C9HsXCYQRhW0SY7Fh6AEoCqThgtmp4X8658fEG2F3ntMFT23qfr1Eo-KK3-3IYgi0kIgVW7uuS17lc5kxBguAHQ-6c4vMsKMAQsjhYcvqzG7RhANFKEQB_2q3hDMDrA_0qxMhMhbGzYF52ds2LYYYtS0LjzN7x_3XQIuDFC2dN4swYCCw5WMJQJTAfwQ34EESZ9I0asbF0ERqcZz711mlYoGHeyjROSQiJQPxjF_Nl4l2gL-I_S_u6CZkc8a9f1yt6yodt88UX77dtusreuL86AmCdXNz1nImOoTuzUeYMf7qJaUr6vmcKbWTyHcEUVoHMcXktPF8Mb9H84guQzOmjfvB...",
+    "eventCategory": "Management",
+    "eventID": "e63caaf2-bedb-4a6d-a79c-b48922e07033",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "a42bc77a-bc19-4446-9bdb-50dd002f8650",
+    "requestParameters": {
+      "instanceId": "i-ogh5zpl3c6ze9w1c"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "Client.UnauthorizedOperation",
+    "errorMessage": "You are not authorized to perform this operation. User: arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893 is not authorized to perform: ec2:GetPasswordData on resource: arn:aws:ec2:us-east-1:333333333333:instance/* because no identity-based policy allows the ec2:GetPasswordData action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/5wqd0rh0bn5iem08rlr3d9bxy for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 5wqd0rh0bn5iem08rlr3d9bxy. Encoded authorization failure message: 36TSTPpB1jMubjx-1_GgJMFZ75j8dK86lrGPjD6Sd8lx4D0yJMOaSDauvto74fVKqMAeuHih05KxIyfidIbKSt2ZDNS7Pz0XTZZEW4ERPhQCWm-V6eTcPiid0b0TJusBJ0jzrdIFp6UaE30XZFmJTgFQ36odbby6WnJjc_Oq39DqzvxQh_oMVQPcT5ChuzNEwukOEiSa19lGJ8tC1DmTBQVdBHgl-mKyXknsjgrvVOdSds6cjuGmtOL65KVLSPxjeEObPWBprvTzsBy3e4VWrjlLy2NLoKhLn_fvXI3pIr41c2wUfadUuWl62B-5OYhZ1-_RoCdgOJ0MODnlibDB1YesqpNIgAI_fH1OYBNLuIwACz6Eb3tF_MMqh...",
+    "eventCategory": "Management",
+    "eventID": "eb45d5a5-77d8-445d-a290-c436587b024d",
+    "eventName": "GetPasswordData",
+    "eventSource": "ec2.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:30Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "d5cecf95-d5bb-4960-9b88-886896ec6c0e",
+    "requestParameters": {
+      "instanceId": "i-rx6mpsba6l94jrkm"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "ec2.us-east-1.amazonaws.com",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "stratus-red-team_cfe8a557-dfc2-4b13-9ab5-14cb190f8a7e",
+    "userIdentity": {
+      "accessKeyId": "ASIA6D7G7XSPEZ2J5PWH",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/stratus-red-team-ec2-get-pwd-example-role/aws-go-sdk-1798010052597913893",
+      "principalId": "AROAU7ZC5XIAH7P4I5FON:aws-go-sdk-1798010052597913893",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:28Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/stratus-red-team-ec2-get-pwd-example-role",
+          "principalId": "AROAU7ZC5XIAH7P4I5FON",
+          "type": "Role",
+          "userName": "stratus-red-team-ec2-get-pwd-example-role"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDczNDcwOlI6UE5XbE0zS1U=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "799b5c86-7ca7-428d-834a-00448882cce3",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:33Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "9f8b95ec-ef77-430d-92b1-8472692c1a6f",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIAIJLPWMVAXED4WQWR",
+        "expiration": "2026-12-23T08:14:33Z",
+        "sessionToken": "CDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6TEOY5S4WWHZMQQNMB6PZL2JEQYFHHEPERWDCMN4NNYZHQCDVD4E6T"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAZMFWB7Z6UUSTJFYO",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:33Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDczODYyOlI6MEJkZWhqYXM=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "ed11fbea-8123-4d90-b82c-1a77bc2510e0",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:33Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "2ece8232-f8bf-42c0-8aad-0941ead3ed51",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAIJLPWMVAXED4WQWR",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:33Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "eeba352e-7e09-44fa-b3ed-947ed6894049",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:33Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "f50c454f-346d-45ed-aa97-b7f6f7752329",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAIJLPWMVAXED4WQWR",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:33Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "35b31fb3-eddb-442f-a441-c67b9d21a957",
+    "eventName": "GetRole",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:34Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "61ad0025-75af-4b4f-be8b-11abe4ee9e49",
+    "requestParameters": {
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAIJLPWMVAXED4WQWR",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:33Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "6d035c83-a36b-4285-a747-117be405645a",
+    "eventName": "ListAttachedRolePolicies",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:34Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "d94a97d4-8726-4664-bdd1-218fbd4d9555",
+    "requestParameters": {
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAIJLPWMVAXED4WQWR",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:33Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDc0MDQwOkc6UGlqM1VTODI=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "global"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "8b3685f0-3f6e-41e7-9ebb-f9e69b50f43a",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:34Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "482fe810-d2e4-442c-89f9-0cbab568a3e3",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAIJLPWMVAXED4WQWR",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:33Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "c1a497c1-8bef-4236-9385-5e788e25b7c4",
+    "eventName": "GetRolePolicy",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:34Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "57180774-d411-4987-a3b8-a0f6b49a415b",
+    "requestParameters": {
+      "policyName": "inline-policy",
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAIJLPWMVAXED4WQWR",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:33Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "e16907e9-6395-4b3b-b821-af6200fd2a3c",
+    "eventName": "ListRolePolicies",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:34Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "a2a3209c-0534-436e-b09b-c6166dfd2f09",
+    "requestParameters": {
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAIJLPWMVAXED4WQWR",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:33Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDc1NjE2OlI6eFRIb21YQUM=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "0f68643d-1222-40f8-b794-4ca0ea87a427",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:35Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "3dabfa49-eb73-472d-bb23-714f538d55e2",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIA6SHQD5UQ2N5MX2PI",
+        "expiration": "2026-12-23T08:14:35Z",
+        "sessionToken": "J5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG26SMFKASYCD75DY2GEHLMLFKHSWSAG7YKSAQYS7E4VC4QJ5ADXBG2"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIAX7YFSDBZUMGYNM3Q",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:35Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "7d78c384-cdc2-4625-85b0-6bd79dbb73a5",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:35Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "283847b8-c390-4137-8b54-91dd22ba8b95",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA6SHQD5UQ2N5MX2PI",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:35Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDc1OTg3OlI6M2tueVhzRzQ=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "dc454823-314d-48a3-a7a0-c7f752743449",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:35Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "df90da12-89f1-4eef-b784-a004c98f983a",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA6SHQD5UQ2N5MX2PI",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:35Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDc3MTU1OlI6ajBpWHBKckU=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "3d4e612d-8318-4805-b077-300c09158841",
+    "eventName": "AssumeRole",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:37Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "ff38f993-4ede-49e9-9d3d-786b430010b5",
+    "requestParameters": {
+      "durationSeconds": 3600,
+      "roleArn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+      "roleSessionName": "stratus-manual"
+    },
+    "resources": [
+      {
+        "ARN": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+        "accountId": "333333333333",
+        "type": "AWS::IAM::Role"
+      }
+    ],
+    "responseElements": {
+      "assumedRoleUser": {
+        "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+        "assumedRoleId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual"
+      },
+      "credentials": {
+        "accessKeyId": "ASIA5MTCOV53ESU2FOM3",
+        "expiration": "2026-12-23T08:14:37Z",
+        "sessionToken": "4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTDHR3I76R2JOSLVDD6WJYYQHMKXEXW6BOUDZY5H7UDSUUQ4HB4CZTD"
+      },
+      "packedPolicySize": 17,
+      "sessionTokenSize": 736,
+      "sessionTokenUtilization": 17
+    },
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA3KQZMSS7H3JSPZMG",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/AWSReservedSSO_AdministratorAccess_0123456789abcdef/example-user",
+      "onBehalfOf": {
+        "identityCenterInstanceArn": "arn:aws:sso:::instance/ssoins-0000000000000000",
+        "identityStoreArn": "arn:aws:identitystore::111111111111:identitystore/d-0000000000",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      },
+      "principalId": "AROAFCGDEKUQJ2W66QO6X:example-user",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:36Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_0123456789abcdef",
+          "principalId": "AROAFCGDEKUQJ2W66QO6X",
+          "type": "Role",
+          "userName": "AWSReservedSSO_AdministratorAccess_0123456789abcdef"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "4bcb5d93-76b3-4f06-b9b4-099b04525a22",
+    "eventName": "DeleteRole",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:37Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "b3bc1cc8-36f2-43e4-9ea8-32f80f7d43a9",
+    "requestParameters": {
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA5MTCOV53ESU2FOM3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:37Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "errorCode": "ValidationException",
+    "errorMessage": "Must specify userName when calling with non-User credentials",
+    "eventCategory": "Management",
+    "eventID": "4ce793a7-19f2-4a5d-94ca-bfaa24459420",
+    "eventName": "GetUser",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:37Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "44a9ecc4-588c-4d1c-8956-e9110d44ee04",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/iam/1.19.12 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA5MTCOV53ESU2FOM3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:37Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "73fed110-ddb5-42c9-aa79-8b530edeb3cb",
+    "eventName": "ListInstanceProfilesForRole",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:37Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "fc589757-4eae-4f36-8d8f-baed70a88cec",
+    "requestParameters": {
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA5MTCOV53ESU2FOM3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:37Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "9099af7d-d8ea-4845-b883-8c498a81801c",
+    "eventName": "ListRolePolicies",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:37Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "33065385-0dac-4347-ac66-66331a425b8e",
+    "requestParameters": {
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA5MTCOV53ESU2FOM3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:37Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "additionalEventData": {
+      "ExtendedRequestId": "MTp1cy1lYXN0LTE6UzoxNzk4MDEwMDc3NTQ2OlI6eVVORjN3V0I=",
+      "RequestDetails": {
+        "awsServingRegion": "us-east-1",
+        "endpointType": "regional"
+      }
+    },
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "dea9c8a3-1ae1-46de-9860-0049c854b678",
+    "eventName": "GetCallerIdentity",
+    "eventSource": "sts.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:37Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": true,
+    "recipientAccountId": "333333333333",
+    "requestID": "55c4403c-9fa0-4ad7-8f17-46b6d14d8a9e",
+    "requestParameters": null,
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "sts.us-east-1.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go-v2/1.18.0 os/linux lang/go/1.19.8 md/GOOS/linux md/GOARCH/amd64 api/sts/1.18.11 HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA5MTCOV53ESU2FOM3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:37Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  },
+  {
+    "awsRegion": "us-east-1",
+    "eventCategory": "Management",
+    "eventID": "eef78207-2ac1-48ba-9e69-015b5e6195b6",
+    "eventName": "DeleteRolePolicy",
+    "eventSource": "iam.amazonaws.com",
+    "eventTime": "2026-12-23T07:14:37Z",
+    "eventType": "AwsApiCall",
+    "eventVersion": "1.11",
+    "managementEvent": true,
+    "readOnly": false,
+    "recipientAccountId": "333333333333",
+    "requestID": "70e8246d-08dd-4c67-a292-4a996d534d80",
+    "requestParameters": {
+      "policyName": "inline-policy",
+      "roleName": "stratus-red-team-ec2-get-pwd-example-role"
+    },
+    "responseElements": null,
+    "sourceIPAddress": "203.0.113.10",
+    "tlsDetails": {
+      "cipherSuite": "TLS_AES_128_GCM_SHA256",
+      "clientProvidedHostHeader": "iam.amazonaws.com",
+      "keyExchange": "secp256r1",
+      "tlsVersion": "TLSv1.3"
+    },
+    "userAgent": "APN/1.0 HashiCorp/1.0 Terraform/1.3.10 (+https://www.terraform.io) terraform-provider-aws/4.67.0 (+https://registry.terraform.io/providers/hashicorp/aws) aws-sdk-go/1.44.261 (go1.19.8; linux; amd64) HashiCorp-terraform-exec/0.21.0",
+    "userIdentity": {
+      "accessKeyId": "ASIA5MTCOV53ESU2FOM3",
+      "accountId": "333333333333",
+      "arn": "arn:aws:sts::333333333333:assumed-role/sec-stratus-runner/stratus-manual",
+      "principalId": "AROA5H4EUEXVNDKQ64LHP:stratus-manual",
+      "sessionContext": {
+        "attributes": {
+          "creationDate": "2026-12-23T07:14:37Z",
+          "mfaAuthenticated": "false"
+        },
+        "sessionIssuer": {
+          "accountId": "333333333333",
+          "arn": "arn:aws:iam::333333333333:role/sec-stratus-runner",
+          "principalId": "AROA5H4EUEXVNDKQ64LHP",
+          "type": "Role",
+          "userName": "sec-stratus-runner"
+        }
+      },
+      "type": "AssumedRole"
+    }
+  }
+]

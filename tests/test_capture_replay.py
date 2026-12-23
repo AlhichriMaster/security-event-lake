@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tools.capture import capture as cap
 from tools.replay import replay as rep
@@ -742,3 +743,368 @@ def test_replay_default_run_id_and_alert_gsi_lag_retry(tmp_path, capsys):
     assert summary["run_id"].startswith("20261215t120000z-")
     assert summary["run_id"] in state["uploaded_key"]
     assert summary["alert_ids"] == ["d" * 64]
+
+
+@pytest.mark.parametrize("mapping", [None, ""])
+def test_default_capture_requires_mapping_before_discovery(mapping):
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected command or collection")
+
+    with pytest.raises(ValueError, match="--mapping"):
+        cap.capture(
+            name="sample",
+            start="2026-12-14T19:00:00Z",
+            end="2026-12-14T20:00:00Z",
+            mapping=mapping,
+            run=forbidden,
+            collect_fn=forbidden,
+        )
+
+
+def test_capture_private_output(tmp_path, monkeypatch):
+    out = tmp_path / "raw-private"
+    monkeypatch.setenv("OUT", str(tmp_path))
+    assert cap.build_parser().parse_args([]).out == str(tmp_path)
+    args = cap.build_parser().parse_args(["--out", str(out)])
+
+    def collect(args):
+        args.out.mkdir(exist_ok=True)
+        (args.out / "records.json").write_text(json.dumps(sample_records()))
+        (args.out / "delivery.json").write_text("private")
+        return 2
+
+    options = dict(
+        name="sample",
+        start="2026-12-14T19:00:00Z",
+        end="2026-12-14T20:00:00Z",
+        bucket="raw-test",
+        organization_id="o-exampleorg1",
+        account_id="111111111111",
+        out=args.out,
+        collect_fn=collect,
+    )
+    assert cap.capture(**options) == 0
+    assert json.loads((out / "records.json").read_text()) == sample_records()
+    assert (out / "delivery.json").read_text() == "private"
+    monkeypatch.setattr(cap, "DEFAULT_CAPTURES_ROOT", tmp_path)
+    with pytest.raises(ValueError, match="account"):
+        cap.capture(**options, force=True, technique="9" * 12)
+    assert cap.capture(**options, force=True) == 0
+    assert (out / "delivery.json").read_text() == "private"
+
+
+def test_capture_mapping_is_private_and_atomic(tmp_path, monkeypatch):
+    mapping = tmp_path / "map-private.json"
+    monkeypatch.setenv("MAPPING", str(mapping))
+    args = cap.build_parser().parse_args(["--no-follow-assumed-roles"])
+    assert args.mapping == str(mapping)
+    assert cap.build_parser().parse_args(["--mapping", "override"]).mapping == "override"
+
+    def collect(args):
+        assert not args.follow_assumed_roles
+        records = sample_records()
+        records[0]["sourceIPAddress"] = "10.0.0.1"
+        (args.out / "records.json").write_text(json.dumps(records))
+        (args.out / "delivery.json").write_text("private")
+        return len(records)
+
+    options = dict(
+        name="sample",
+        start="2026-12-14T19:00:00Z",
+        end="2026-12-14T20:00:00Z",
+        bucket="raw-test",
+        organization_id="o-exampleorg1",
+        account_id="111111111111",
+        mapping=args.mapping,
+        follow_assumed_roles=args.follow_assumed_roles,
+        captures_root=tmp_path,
+        collect_fn=collect,
+    )
+    mapping.write_text(json.dumps({"salt": "test", "replace": {}}))
+    with pytest.raises(ValueError):
+        cap.capture(**options)
+    out = tmp_path / "sample"
+    assert not out.exists()
+    mapping.write_text(json.dumps({"salt": "test", "replace": {"10.0.0.1": "203.0.113.10"}}))
+    with pytest.raises(ValueError, match="account"):
+        cap.capture(**options, expected="rule_" + "9" * 12)
+    assert not out.exists()
+    assert cap.capture(**options) == 0
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    with pytest.raises(ValueError, match="private mapping"):
+        cap.capture(**options, force=True, technique="10.0.0.1")
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before
+    assert sorted(p.name for p in out.iterdir()) == ["manifest.json", "records.json"]
+    assert json.loads((out / "records.json").read_text())[0]["sourceIPAddress"] == "203.0.113.10"
+
+
+def test_principal_isolation_preserves_paths_and_sessions():
+    role = "x" * 64
+    iam = f"arn:aws:iam::111111111111:role/path/{role}"
+    sts = f"arn:aws:sts::111111111111:assumed-role/{role}/s"
+    record = sample_records()[0] | {
+        "eventSource": "sts.amazonaws.com",
+        "eventName": "AssumeRole",
+        "userIdentity": {
+            "type": "AssumedRole",
+            "arn": sts,
+            "sessionContext": {"sessionIssuer": {"arn": iam, "userName": role}},
+        },
+        "requestParameters": {"roleArn": iam},
+        "responseElements": {"assumedRoleUser": {"arn": sts}},
+    }
+    now = datetime(2026, 12, 15, tzinfo=UTC)
+    records = [record | {"eventID": str(i)} for i in range(30)]
+    for run_id in ("first", "second"):
+        shifted, _, _ = rep.prepare_records(records, now=now, run_id=run_id)
+        suffix = hashlib.sha256(f"sec-replay-principal:{run_id}".encode()).hexdigest()[:8]
+        alias = role[:53] + "-r-" + suffix
+        for r in shifted:
+            identity = r["userIdentity"]
+            assert identity["arn"] == sts.replace(role, alias)
+            assert identity["sessionContext"]["sessionIssuer"] == {
+                "arn": iam.replace(role, alias),
+                "userName": alias,
+            }
+            assert r["requestParameters"]["roleArn"] == iam.replace(role, alias)
+            assert r["responseElements"]["assumedRoleUser"]["arn"] == sts.replace(role, alias)
+    assert record["userIdentity"]["arn"] == sts
+
+
+def test_aws_discovery_and_terraform_defaults():
+    outputs = make_replay_outputs()
+
+    def run(args, **kwargs):
+        if args[0] == "terraform":
+            data = outputs
+        elif args[4:6] == ["sts", "get-caller-identity"]:
+            data = {"Account": "111111111111"}
+        elif args[4:6] == ["events", "describe-rule"]:
+            assert args[7] == "sec-replay-raw-cloudtrail"
+            pattern = {"detail": {"bucket": {"name": [outputs["raw_bucket"]["value"]]}}}
+            data = {"EventPattern": json.dumps(pattern)}
+        else:
+            assert args[4:6] == ["lambda", "get-function-configuration"]
+            variables = {
+                "sec-replay-normaliser": {"LANDING_BUCKET": outputs["landing_bucket"]["value"]},
+                "sec-replay-merge": {"READ_SETTLE_SECONDS": "120"},
+            }
+            data = {"Environment": {"Variables": variables[args[7]]}}
+        return subprocess.CompletedProcess(args, 0, json.dumps(data))
+
+    discovered = rep.resolve_outputs(source="aws", run=run)
+    assert (
+        discovered
+        == rep.resolve_outputs(run=run)
+        == rep.resolve_outputs(source="terraform", run=run)
+    )
+    assert discovered["dbt_start_function_name"] == "sec-replay-daily-dbt-start"
+    assert discovered["dbt_state_machine_arn"].endswith(":sec-replay-daily-dbt")
+    with pytest.raises(ValueError):
+        rep.discover_aws_outputs("security-live", run=run)
+    outputs["raw_bucket"]["value"] = "sec-live-raw-test"
+    with pytest.raises(ValueError):
+        rep.discover_aws_outputs(run=run)
+
+
+@pytest.mark.parametrize("merged", [None, "2026-12-15T00:00:00Z"])
+def test_baseline_warmup_retries_duplicate_and_rechecks(monkeypatch, merged):
+    outputs = rep.validate_outputs(
+        {k: v["value"] for k, v in make_replay_outputs().items()}, rep.REPLAY_ENV
+    )
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    calls = []
+
+    def aws(args, **kwargs):
+        calls.append(args[1])
+        if args[1] == "get-item":
+            assert "--consistent-read" in args
+            assert json.loads(args[args.index("--key") + 1]) == {
+                "PK": {"S": "STATE"},
+                "SK": {"S": "STATE"},
+            }
+            if calls.count("get-item") == 1:
+                return {"Item": {"merged_through": {"S": merged}}}
+            return {"Item": {"obs_built_through": {"S": "2026-12-14"}}}
+        assert ":execution:sec-replay-daily-dbt:" in args[-1]
+        return {"status": "SUCCEEDED"}
+
+    def starter(name, **kwargs):
+        assert name == outputs["dbt_start_function_name"]
+        calls.append("start")
+        return {"started": calls.count("start") == 2, "name": "manual-20261215T120000Z"}
+
+    monkeypatch.setattr(rep, "aws_json", aws)
+    monkeypatch.setattr(rep, "invoke_cycle_start", starter)
+    monkeypatch.setattr(rep, "run_cycle", lambda **kw: calls.append(kw["require_merged_rows"]))
+    rep.ensure_baseline_ready(outputs, ["logging_tampering"], current_time=now)
+    assert not calls
+    rep.ensure_baseline_ready(outputs, ["unusual_api_call"], current_time=now, sleep=lambda _: None)
+    assert calls == [
+        "get-item",
+        *([] if merged else [False]),
+        "start",
+        "start",
+        "describe-execution",
+        "get-item",
+    ]
+    rep.ensure_baseline_ready(outputs, ["unusual_api_call"], current_time=now)
+    assert calls[-2:] == ["get-item", "get-item"]
+
+
+@pytest.mark.parametrize("fail", [True, False])
+def test_batch_replay_one_cycle_and_independent_evidence(tmp_path, monkeypatch, capsys, fail):
+    with pytest.raises(ValueError):
+        rep.discover_captures(tmp_path)
+    with pytest.raises(ValueError):
+        rep.replay("all", expected_override="logging_tampering", captures_root=tmp_path)
+    for name in ("b", "a"):
+        write_capture(tmp_path, name)
+    write_capture(tmp_path, "local-private")
+    alert_id = "abcdef" * 4 + "123456789012" + "abcd" * 7
+    (tmp_path / "incomplete").mkdir()
+    outputs = {k: v["value"] for k, v in make_replay_outputs().items()}
+    monkeypatch.setattr(rep, "resolve_outputs", lambda *a, **kw: outputs)
+    calls = []
+    monkeypatch.setattr(rep, "ensure_baseline_ready", lambda *a, **kw: calls.append("baseline"))
+    items = []
+
+    def upload(bucket, name, run_id, records, when, **kwargs):
+        assert rep.RUN_ID_RE.fullmatch(run_id)
+        calls.append(name)
+        if not fail or name == "a":
+            items.extend(
+                [
+                    {
+                        "PK": {"S": "OCC#" + name},
+                        "rule_id": {"S": "logging_tampering"},
+                        "status": {"S": "active"},
+                        "anchor_time": {"S": records[0]["eventTime"]},
+                        "evidence_event_uids": {"L": [{"S": records[0]["eventID"]}]},
+                        "alert_id": {"S": alert_id if name == "a" else name},
+                    },
+                    {
+                        "PK": {"S": "ALERT#" + name},
+                        "SK": {"S": "ALERT"},
+                        "rule_id": {"S": "logging_tampering"},
+                        "alert_id": {"S": alert_id if name == "a" else name},
+                        "status": {"S": "open"},
+                    },
+                ]
+            )
+        return "private", name
+
+    def receipt(bucket, dlq, name, **kwargs):
+        calls.append("receipt")
+        return "private", {"_ingested_at": f"2026-12-15T12:00:0{2 if name == 'a' else 1}Z"}
+
+    def cycle(**kw):
+        assert kw["require_merged_rows"]
+        calls.append("cycle")
+        return "123456789012 arn:aws:iam::123456789012:role/test", {}
+
+    monkeypatch.setattr(rep, "upload_capture", upload)
+    monkeypatch.setattr(rep, "wait_for_receipt", receipt)
+    monkeypatch.setattr(rep, "run_cycle", cycle)
+    monkeypatch.setattr(rep, "scan_state_table", lambda *a, **kw: calls.append("scan") or items)
+    assert rep.replay_all(
+        captures_root=tmp_path,
+        run_id="batch",
+        sleep=calls.append,
+        now=lambda: datetime(2026, 12, 15, 12, tzinfo=UTC),
+    ) == int(fail)
+    assert calls == ["baseline", "a", "b", "receipt", "receipt", 127, "cycle", "scan"]
+    raw = capsys.readouterr().out
+    assert all(
+        token not in raw for token in ("private", "111111111111", "arn:", "sec-replay-", "https:")
+    )
+    result = json.loads(raw)
+    assert result["captures"][0]["alert_ids"] == [alert_id]
+    assert result["execution_name"] == "[redacted] [redacted]"
+    assert result["failed_count"] == int(fail)
+    assert result["passed_count"] == 2 - int(fail)
+    assert len({c["run_id"] for c in result["captures"]}) == 2
+
+
+def test_public_error_redaction():
+    private = "arn:aws:iam::123456789012:role/test s3://bucket/key https://sqs.example/id"
+    exc = subprocess.CalledProcessError(
+        3,
+        [
+            "aws",
+            "--region",
+            "us-east-1",
+            "--no-cli-pager",
+            "s3api",
+            "put-object",
+            "--bucket",
+            "secret",
+        ],
+        stderr=private,
+    )
+    assert rep.redact_error(exc) == "command aws s3api put-object failed (exit 3)"
+    message = private + " 123456789012 sec-replay-raw-test sec-replay-landing-ab-1"
+    assert rep.redact_error(ValueError(message)).split() == ["[redacted]"] * 6
+
+
+def test_replay_workflow_contract():
+    workflow = yaml.safe_load((rep.ROOT / ".github/workflows/replay.yml").read_text())
+    triggers = workflow[True]
+    assert triggers["schedule"] == [{"cron": "19 7 * * 0"}]
+    assert triggers["workflow_dispatch"]["inputs"]["capture"]["default"] == "all"
+    assert set(triggers["pull_request"]["paths"]) == {
+        "captures/**",
+        "tools/replay/**",
+        "detections/**",
+        "pipeline/**",
+        "ingestion/normaliser/**",
+        ".github/workflows/replay.yml",
+    }
+    assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["concurrency"] == {
+        "group": "replay-security-replay",
+        "cancel-in-progress": False,
+    }
+    job = workflow["jobs"]["replay"]
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    assert job["timeout-minutes"] == 30
+    assert "github.ref == 'refs/heads/main'" in job["if"]
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in job["if"]
+    checkout, uv, sync, credentials, replay = job["steps"]
+    assert checkout["uses"] == "actions/checkout@v5" and not checkout["with"]["persist-credentials"]
+    assert uv["uses"] == "astral-sh/setup-uv@v6" and sync["run"] == "uv sync --locked"
+    assert credentials["uses"] == "aws-actions/configure-aws-credentials@v5"
+    assert credentials["with"]["role-to-assume"].endswith(":role/sec-ci-replay-security")
+    assert credentials["with"]["mask-aws-account-id"] is True
+    assert replay["env"]["CAPTURE"] == "${{ inputs.capture || 'all' }}"
+    assert (
+        replay["run"] == 'uv run --no-sync python -m tools.replay --capture "$CAPTURE" --source aws'
+    )
+
+
+@pytest.mark.parametrize("status", ["FAILED", "TIMED_OUT", "ABORTED", "SUCCEEDED", "RUNNING"])
+def test_warmup_fails_closed_on_dbt_failure_timeout_or_stale_markers(monkeypatch, status):
+    outputs = rep.validate_outputs(
+        {k: v["value"] for k, v in make_replay_outputs().items()}, rep.REPLAY_ENV
+    )
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    state = {
+        "merged_through": {"S": now.isoformat()},
+        "obs_built_through": {"S": "2026-12-14"},
+        "obs_build_status": {"S": "building"},
+    }
+    monkeypatch.setattr(rep, "aws_json", lambda args, **kw: {"Item": state, "status": status})
+    monkeypatch.setattr(
+        rep,
+        "invoke_cycle_start",
+        lambda *a, **kw: {"started": True, "name": "manual-20261215T120000Z"},
+    )
+    message = {"SUCCEEDED": "still not ready", "RUNNING": "Timed out"}.get(status, status)
+    with pytest.raises(RuntimeError, match=message):
+        rep.ensure_baseline_ready(
+            outputs,
+            ["unusual_api_call"],
+            current_time=now,
+            clock=iter([0, 1, 601]).__next__,
+            sleep=lambda _: None,
+        )

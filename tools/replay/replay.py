@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,8 +16,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import yaml
+
+from pipeline.detect import baseline_ready
 from tools.capture.capture import RULE_ID_RE, parse_expected, validate_slug
 from tools.capture.collect import utc_time
+from tools.capture.sanitize import HEX_HASH, UUID
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CAPTURES_ROOT = ROOT / "captures"
@@ -36,8 +41,39 @@ def parse_utc(value):
     return utc_time(value)
 
 
+IAM_ROLE = re.compile(r"arn:aws:iam::\d{12}:role/(?:[^/]+/)*(?P<role>[^/]+)")
+STS_ROLE = re.compile(r"arn:aws:sts::\d{12}:assumed-role/(?:[^/]+/)*(?P<role>[^/]+)/[^/]+")
+
+
+def isolate_principals(record, suffix, aliases):
+    def rename(name):
+        return aliases.setdefault(name, f"{name[:53]}-r-{suffix}")
+
+    def rewrite(obj, key):
+        arn = obj.get(key)
+        if not isinstance(arn, str):
+            return
+        # IAM paths end in the role name, STS adds one session segment.
+        pattern = STS_ROLE if arn.startswith("arn:aws:sts:") else IAM_ROLE
+        match = pattern.fullmatch(arn)
+        if match:
+            start, end = match.span("role")
+            obj[key] = arn[:start] + rename(match["role"]) + arn[end:]
+
+    identity = record.get("userIdentity") or {}
+    if identity.get("type") == "AssumedRole":
+        rewrite(identity, "arn")
+        issuer = (identity.get("sessionContext") or {}).get("sessionIssuer") or {}
+        rewrite(issuer, "arn")
+        if isinstance(issuer.get("userName"), str) and issuer["userName"]:
+            issuer["userName"] = rename(issuer["userName"])
+    if record.get("eventSource") == "sts.amazonaws.com" and record.get("eventName") == "AssumeRole":
+        rewrite(record.get("requestParameters") or {}, "roleArn")
+        rewrite((record.get("responseElements") or {}).get("assumedRoleUser") or {}, "arn")
+
+
 def prepare_records(records, *, now, run_id, horizon_hours=24):
-    """Shift eventTime rigidly near `now - 2m` and deterministically remap eventID."""
+    """Shift event times near now - 2m and isolate event IDs and role names per run."""
     if not isinstance(records, list) or not records:
         raise ValueError("records.json must be a non-empty list of CloudTrail records")
     if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
@@ -66,6 +102,8 @@ def prepare_records(records, *, now, run_id, horizon_hours=24):
     target_end = now.astimezone(UTC).replace(microsecond=0) - timedelta(minutes=2)
     delta = target_end - max_t
 
+    suffix = hashlib.sha256(f"sec-replay-principal:{run_id}".encode()).hexdigest()[:8]
+    aliases = {}
     prepared = []
     for record, event_time in zip(records, times, strict=True):
         copied = copy.deepcopy(record)
@@ -73,6 +111,7 @@ def prepare_records(records, *, now, run_id, horizon_hours=24):
         copied["eventID"] = str(
             uuid.uuid5(uuid.NAMESPACE_URL, f"sec-replay:{run_id}:{record['eventID']}")
         )
+        isolate_principals(copied, suffix, aliases)
         prepared.append(copied)
 
     return prepared, min_t + delta, max_t + delta
@@ -114,7 +153,21 @@ def terraform_outputs(env, run=subprocess.run):
     )
     raw = json.loads(result.stdout or "{}")
     values = {key: entry["value"] for key, entry in raw.items() if isinstance(entry, dict)}
+    return validate_outputs(values, env)
+
+
+def validate_outputs(values, env):
+    cycle = values.get("cycle_state_machine_arn")
+    if isinstance(cycle, str) and SFN_ARN_RE.fullmatch(cycle):
+        account = cycle.split(":")[4]
+        values.setdefault("dbt_start_function_name", "sec-replay-daily-dbt-start")
+        values.setdefault(
+            "dbt_state_machine_arn",
+            f"arn:aws:states:{REGION}:{account}:stateMachine:sec-replay-daily-dbt",
+        )
     required = {
+        "dbt_start_function_name": FUNCTION_RE,
+        "dbt_state_machine_arn": SFN_ARN_RE,
         "raw_bucket": BUCKET_RE,
         "landing_bucket": BUCKET_RE,
         "raw_queue_url": SQS_URL_RE,
@@ -129,7 +182,7 @@ def terraform_outputs(env, run=subprocess.run):
         if not isinstance(value, str) or not pattern.fullmatch(value):
             raise ValueError(f"Invalid or missing Terraform output {key!r} for {env}")
         if "-replay" not in value:
-            raise ValueError(f"Refusing non-replay resource in output {key!r}: {value!r}")
+            raise ValueError(f"Refusing non-replay resource in output {key!r}")
         outputs[key] = value
     settle = values.get("merge_read_settle_seconds")
     if isinstance(settle, bool) or not isinstance(settle, int) or settle < 0:
@@ -148,6 +201,58 @@ def aws_json(arguments, run=subprocess.run):
         text=True,
     )
     return json.loads(result.stdout or "{}")
+
+
+def discover_aws_outputs(env=REPLAY_ENV, run=subprocess.run):
+    if env != REPLAY_ENV:
+        raise ValueError("Refusing non-replay environment")
+    account = aws_json(["sts", "get-caller-identity"], run=run).get("Account")
+    if not isinstance(account, str) or not re.fullmatch("[0-9]{12}", account):
+        raise ValueError("Invalid AWS account")
+
+    def variable(function, key):
+        config = aws_json(
+            ["lambda", "get-function-configuration", "--function-name", f"sec-replay-{function}"],
+            run=run,
+        )
+        return config["Environment"]["Variables"][key]
+
+    rule = aws_json(["events", "describe-rule", "--name", "sec-replay-raw-cloudtrail"], run=run)
+    queue = f"https://sqs.{REGION}.amazonaws.com/{account}/sec-replay-raw-objects"
+    try:
+        names = json.loads(rule["EventPattern"])["detail"]["bucket"]["name"]
+        if not isinstance(names, list) or not names:
+            raise ValueError("Missing replay bucket")
+        values = {
+            "raw_bucket": names[0],
+            "landing_bucket": variable("normaliser", "LANDING_BUCKET"),
+            "merge_read_settle_seconds": int(variable("merge", "READ_SETTLE_SECONDS")),
+            "raw_queue_url": queue,
+            "raw_dlq_url": queue + "-dlq",
+            "state_table_name": "sec-replay-state",
+            "cycle_start_function_name": "sec-replay-cycle-start",
+            "cycle_state_machine_arn": (
+                f"arn:aws:states:{REGION}:{account}:stateMachine:sec-replay-cycle"
+            ),
+        }
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Invalid replay discovery response") from exc
+    return validate_outputs(values, env)
+
+
+def resolve_outputs(env=REPLAY_ENV, *, source="auto", run=subprocess.run):
+    if source == "auto":
+        initialized = (ROOT / "infra/envs" / REPLAY_ENV / ".terraform").is_dir()
+        source = (
+            "terraform"
+            if run is not subprocess.run or (initialized and shutil.which("terraform"))
+            else "aws"
+        )
+    if source == "terraform":
+        return terraform_outputs(env, run=run)
+    if source == "aws":
+        return discover_aws_outputs(env, run=run)
+    raise ValueError("Invalid replay source")
 
 
 def upload_capture(raw_bucket, capture_name, run_id, records, upload_time, run=subprocess.run):
@@ -523,6 +628,96 @@ def verify_replay_results(
     }
 
 
+def ensure_baseline_ready(
+    outputs,
+    expected_rules,
+    *,
+    current_time,
+    run=subprocess.run,
+    sleep=time.sleep,
+    clock=time.monotonic,
+    timeout_seconds=600,
+    cycle_timeout=300,
+    poll_interval=3.0,
+):
+    rules = [
+        yaml.safe_load(path.read_text()) for path in (ROOT / "detections/rules").glob("*.yaml")
+    ]
+    if not any(rule["requires_baseline"] and rule["id"] in expected_rules for rule in rules):
+        return
+
+    def read_state():
+        response = aws_json(
+            [
+                "dynamodb",
+                "get-item",
+                "--table-name",
+                outputs["state_table_name"],
+                "--key",
+                json.dumps({"PK": {"S": "STATE"}, "SK": {"S": "STATE"}}),
+                "--consistent-read",
+            ],
+            run=run,
+        )
+        item = response.get("Item", {})
+        return {key: attr_str(item, key) for key in item}
+
+    state = read_state()
+    slot = current_time.isoformat()
+    if baseline_ready(state, slot):
+        return
+    merged = state.get("merged_through")
+    if not merged or parse_utc(merged).date() < current_time.date():
+        run_cycle(
+            function_name=outputs["cycle_start_function_name"],
+            state_machine_arn=outputs["cycle_state_machine_arn"],
+            require_merged_rows=False,
+            timeout_seconds=cycle_timeout,
+            run=run,
+            sleep=sleep,
+            clock=clock,
+        )
+    deadline = clock() + timeout_seconds
+    execution = None
+    while clock() < deadline:
+        if execution is None:
+            started = invoke_cycle_start(outputs["dbt_start_function_name"], run=run)
+            if not started.get("started"):
+                sleep(poll_interval)
+                continue
+            prefix = outputs["dbt_state_machine_arn"].replace(":stateMachine:", ":execution:", 1)
+            execution = f"{prefix}:{started['name']}"
+        status = aws_json(
+            ["stepfunctions", "describe-execution", "--execution-arn", execution], run=run
+        ).get("status")
+        if status == "SUCCEEDED":
+            break
+        if status in {"FAILED", "TIMED_OUT", "ABORTED"}:
+            raise RuntimeError(f"Replay dbt execution ended with {status}")
+        sleep(poll_interval)
+    else:
+        raise RuntimeError("Timed out waiting for replay dbt")
+    if not baseline_ready(read_state(), slot):
+        raise RuntimeError("Replay baseline still not ready after dbt")
+
+
+def discover_captures(captures_root=DEFAULT_CAPTURES_ROOT):
+    names = sorted(
+        path.name
+        for path in Path(captures_root).glob("*/")
+        if not path.name.endswith("-private")
+        and (path / "manifest.json").is_file()
+        and (path / "records.json").is_file()
+    )
+    if not names:
+        raise ValueError("No complete captures found")
+    return names
+
+
+def replay_all(**kwargs):
+    return replay("all", **kwargs)
+
+
 def replay(
     capture_name,
     *,
@@ -530,6 +725,8 @@ def replay(
     expected_override="",
     captures_root=DEFAULT_CAPTURES_ROOT,
     run_id=None,
+    source="auto",
+    skip_baseline_check=False,
     receipt_timeout=180,
     cycle_timeout=300,
     horizon_hours=24,
@@ -545,110 +742,158 @@ def replay(
     current_time = now_fn().astimezone(UTC)
     effective_run_id = run_id or f"{current_time:%Y%m%dt%H%M%Sz}-{uuid.uuid4().hex[:8]}"
 
-    records, _manifest, expected_rules = load_capture(
-        capture_name, captures_root=captures_root, expected_override=expected_override
-    )
-    shifted_records, min_shifted, max_shifted = prepare_records(
-        records, now=current_time, run_id=effective_run_id, horizon_hours=horizon_hours
-    )
-    remapped_event_ids = {rec["eventID"] for rec in shifted_records}
+    batch = capture_name == "all"
+    if batch and expected_override:
+        raise ValueError("Cannot override expected rules with CAPTURE=all")
+    names = discover_captures(captures_root) if batch else [capture_name]
+    captures = []
+    for idx, name in enumerate(names):
+        records, manifest, expected = load_capture(
+            name, captures_root=captures_root, expected_override=expected_override
+        )
+        capture_id = effective_run_id
+        if batch:
+            slug_hash = hashlib.sha256(name.encode()).hexdigest()
+            capture_id = f"{effective_run_id}-{idx:02d}-{slug_hash[:6]}"
+        shifted, start, end = prepare_records(
+            records, now=current_time, run_id=capture_id, horizon_hours=horizon_hours
+        )
+        count = manifest.get("record_count", len(shifted))
+        if manifest.get("name", name) != name or count != len(shifted):
+            raise ValueError(f"Capture manifest mismatch for {name}")
+        captures.append(
+            (
+                name,
+                capture_id,
+                shifted,
+                dict(
+                    expected_rules=expected,
+                    min_shifted=start,
+                    max_shifted=end,
+                    remapped_event_ids={r["eventID"] for r in shifted},
+                ),
+            )
+        )
 
-    outputs = terraform_outputs(env, run=run)
-    s3_key, object_hash = upload_capture(
-        outputs["raw_bucket"],
-        capture_name,
-        effective_run_id,
-        shifted_records,
-        current_time,
-        run=run,
-    )
-    receipt_key, receipt = wait_for_receipt(
-        outputs["landing_bucket"],
-        outputs["raw_dlq_url"],
-        object_hash,
-        upload_time=current_time,
-        raw_queue_url=outputs["raw_queue_url"],
-        timeout_seconds=receipt_timeout,
-        run=run,
-        now=now_fn,
-        sleep=sleep,
-        clock=clock,
-    )
-    wait_for_merge_settle(
-        receipt,
-        outputs["merge_read_settle_seconds"],
-        now=now_fn,
-        sleep=sleep,
-    )
-    exec_name, _cycle_output = run_cycle(
-        function_name=outputs["cycle_start_function_name"],
-        state_machine_arn=outputs["cycle_state_machine_arn"],
-        timeout_seconds=cycle_timeout,
-        run=run,
-        sleep=sleep,
-        clock=clock,
-    )
-    items = scan_state_table(outputs["state_table_name"], run=run)
-    verification = verify_replay_results(
-        items,
-        expected_rules=expected_rules,
-        min_shifted=min_shifted,
-        max_shifted=max_shifted,
-        remapped_event_ids=remapped_event_ids,
-    )
-    # AssignAlerts reads the eventually consistent assign_pending GSI; if rules
-    # fired but alerts lag behind by a cycle, run up to two follow-up cycles.
-    for _ in range(2):
-        if (
-            verification["passed"]
-            or verification["missing_rules"]
-            or verification["unexpected_rules"]
-            or not verification["missing_alerts"]
-        ):
-            break
-        sleep(2.0)
-        exec_name, _cycle_output = run_cycle(
+    outputs = resolve_outputs(env, source=source, run=run)
+    runtime = dict(run=run, sleep=sleep, clock=clock)
+    if not skip_baseline_check:
+        expected_rules = {rule for *_, check in captures for rule in check["expected_rules"]}
+        ensure_baseline_ready(
+            outputs,
+            expected_rules,
+            current_time=current_time,
+            cycle_timeout=cycle_timeout,
+            **runtime,
+        )
+    uploads = [
+        upload_capture(outputs["raw_bucket"], name, capture_id, shifted, current_time, run=run)
+        for name, capture_id, shifted, _ in captures
+    ]
+    receipts = [
+        wait_for_receipt(
+            outputs["landing_bucket"],
+            outputs["raw_dlq_url"],
+            object_hash,
+            upload_time=current_time,
+            raw_queue_url=outputs["raw_queue_url"],
+            timeout_seconds=receipt_timeout,
+            now=now_fn,
+            **runtime,
+        )
+        for _, object_hash in uploads
+    ]
+    latest = max((r for _, r in receipts), key=lambda r: parse_utc(r["_ingested_at"]))
+    wait_for_merge_settle(latest, outputs["merge_read_settle_seconds"], now=now_fn, sleep=sleep)
+    # AssignAlerts uses an eventually consistent GSI. Retry only for alert lag.
+    for attempt in range(3):
+        if attempt:
+            sleep(2.0)
+        exec_name, _ = run_cycle(
             function_name=outputs["cycle_start_function_name"],
             state_machine_arn=outputs["cycle_state_machine_arn"],
             timeout_seconds=cycle_timeout,
-            require_merged_rows=False,
-            run=run,
-            sleep=sleep,
-            clock=clock,
+            require_merged_rows=attempt == 0,
+            **runtime,
         )
         items = scan_state_table(outputs["state_table_name"], run=run)
-        verification = verify_replay_results(
-            items,
-            expected_rules=expected_rules,
-            min_shifted=min_shifted,
-            max_shifted=max_shifted,
-            remapped_event_ids=remapped_event_ids,
+        results = [
+            {"capture": name, "run_id": capture_id, **verify_replay_results(items, **check)}
+            for name, capture_id, _, check in captures
+        ]
+        if not any(
+            r["missing_alerts"] and not r["missing_rules"] and not r["unexpected_rules"]
+            for r in results
+        ):
+            break
+    passed_count = sum(r["passed"] for r in results)
+    summary = {"env": env, "execution_name": exec_name}
+    if batch:
+        summary.update(
+            batch_run_id=effective_run_id,
+            passed=passed_count == len(results),
+            capture_count=len(results),
+            passed_count=passed_count,
+            failed_count=len(results) - passed_count,
+            captures=results,
         )
-    summary = {
-        "env": env,
-        "capture": capture_name,
-        "run_id": effective_run_id,
-        "s3_key": s3_key,
-        "object_hash": object_hash,
-        "receipt_key": receipt_key,
-        "execution_name": exec_name,
-        **verification,
-    }
-    print(json.dumps(summary, sort_keys=True))
-    if not verification["passed"]:
-        print(
-            "replay assertion failed: "
-            f"missing_rules={verification['missing_rules']} "
-            f"unexpected_rules={verification['unexpected_rules']} "
-            f"missing_alerts={verification['missing_alerts']}",
-            file=sys.stderr,
+    else:
+        summary.update(
+            results[0], s3_key=uploads[0][0], object_hash=uploads[0][1], receipt_key=receipts[0][0]
         )
-        return 1
-    return 0
+    public = json.dumps(summary, sort_keys=True)
+    if batch:
+        for key in ("raw_bucket", "landing_bucket", "raw_queue_url", "raw_dlq_url"):
+            public = public.replace(outputs[key], "[redacted]")
+        public = redact_text(public)
+    print(public)
+    return 0 if summary["passed"] else 1
+
+
+def redact_error(exc):
+    if isinstance(exc, subprocess.CalledProcessError):
+        args = exc.cmd.split() if isinstance(exc.cmd, str) else exc.cmd
+        head = Path(args[0]).name if args else "unknown"
+        if head == "aws":
+            # Only emit service and operation names used by this harness.
+            for service, operation in zip(args[1:], args[2:], strict=False):
+                if service in {
+                    "s3api",
+                    "s3",
+                    "sqs",
+                    "lambda",
+                    "stepfunctions",
+                    "dynamodb",
+                    "events",
+                    "sts",
+                } and re.fullmatch("[a-z][a-z0-9-]*", operation):
+                    head = f"aws {service} {operation}"
+                    break
+        elif head == "terraform":
+            head = "terraform output"
+        else:
+            head = "unknown"
+        return f"command {head} failed (exit {exc.returncode})"
+    return redact_text(str(exc))
+
+
+def redact_text(message):
+    return re.sub(
+        rf"(?P<identifier>{UUID.pattern}|{HEX_HASH.pattern})|"
+        r"""(?:arn:aws:|s3://|https://sqs)[^\s'"]+|sec-replay-(?:raw|landing)-[a-z0-9-]+|\d{12}""",
+        lambda match: match["identifier"] or "[redacted]",
+        message,
+    )
 
 
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--source",
+        choices=("auto", "terraform", "aws"),
+        default=os.environ.get("REPLAY_SOURCE") or "auto",
+    )
+    parser.add_argument("--skip-baseline-check", action="store_true")
     parser.add_argument("--capture", default=os.environ.get("CAPTURE", ""))
     parser.add_argument("--expected", default=os.environ.get("EXPECTED", ""))
     parser.add_argument("--receipt-timeout", type=int, default=180)
@@ -664,17 +909,21 @@ def main(argv=None):
         return replay(
             args.capture,
             expected_override=args.expected,
+            source=args.source,
+            skip_baseline_check=args.skip_baseline_check,
             receipt_timeout=args.receipt_timeout,
             cycle_timeout=args.cycle_timeout,
         )
     except (
         OSError,
+        KeyError,
+        TypeError,
         ValueError,
         RuntimeError,
         json.JSONDecodeError,
         subprocess.CalledProcessError,
     ) as exc:
-        print(f"replay failed: {exc}", file=sys.stderr)
+        print(f"replay failed: {redact_error(exc)}", file=sys.stderr)
         return 1
 
 

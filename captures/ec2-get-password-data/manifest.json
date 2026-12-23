@@ -1,0 +1,14 @@
+{
+  "name": "ec2-get-password-data",
+  "technique": "aws.credential-access.ec2-get-password-data",
+  "expected_rules": [
+    "discovery_burst",
+    "unusual_api_call"
+  ],
+  "start": "2026-12-23T07:13:50Z",
+  "end": "2026-12-23T07:14:44Z",
+  "record_count": 70,
+  "role_name": "sec-stratus-runner",
+  "session_prefix": "stratus-",
+  "captured_at": "2026-12-23T07:14:44Z"
+}

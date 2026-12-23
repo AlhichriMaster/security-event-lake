@@ -1,0 +1,13 @@
+{
+  "name": "iam-backdoor-user",
+  "technique": "aws.persistence.iam-backdoor-user",
+  "expected_rules": [
+    "unusual_api_call"
+  ],
+  "start": "2026-12-23T07:14:45Z",
+  "end": "2026-12-23T07:15:18Z",
+  "record_count": 37,
+  "role_name": "sec-stratus-runner",
+  "session_prefix": "stratus-",
+  "captured_at": "2026-12-23T07:15:18Z"
+}
