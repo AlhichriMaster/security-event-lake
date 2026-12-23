@@ -1602,7 +1602,25 @@ def test_discovery_burst_allow_lists_peers_both_branches_cap_and_retraction():
     )
     assert eval_staged(st_s58, target_slot=s58_slot_iso) == []
 
-    # 7. Horizon contract enforcement.
+    # 7. Periodic poller volume check: 20 distinct ops every 15m over 12h (960 events,
+    # 960 separate runs) stays quiet and evaluates quickly via bucketed equi-join.
+    poll_start = datetime(2026, 12, 20, 0, 0, 0, tzinfo=UTC)
+    poll_recs = [
+        mk(
+            f"66666666-6666-4666-8666-{tick:04d}{op:08d}",
+            fmt(poll_start + timedelta(minutes=15 * tick, seconds=op)),
+            "poller-role",
+            "ec2.amazonaws.com",
+            f"DescribeItem{op:02d}",
+        )
+        for tick in range(48)
+        for op in range(20)
+    ]
+    st_poll = fixtures.Staged()
+    st_poll.stage(poll_recs, staged_at)
+    assert eval_staged(st_poll) == []
+
+    # 8. Horizon contract enforcement.
     unbounded = rule | {
         "sql_text": rule["sql_text"].replace(
             "AND event_time BETWEEN $anchor_start AND $anchor_end", ""

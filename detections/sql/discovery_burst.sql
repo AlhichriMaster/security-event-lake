@@ -4,9 +4,12 @@
 -- preceding range window. Columns follow docs/data-dictionary.md.
 --
 -- Distinct-op counting coalesces each (account_id, principal_key, operation)
--- into maximal runs whose consecutive event gaps are <= window_minutes; an
+-- into maximal runs (consecutive gaps <= window_minutes), expands each run into
+-- window-sized time buckets [start_b, end_b + 1], and hash-equi-joins anchors
+-- on (account_id, principal_key, bucket) with exact range filtering. An
 -- operation appears in [t - window, t] iff some run satisfies
--- run_start <= t <= run_end + window (exact, avoiding event-to-event blowup).
+-- run_start <= t <= run_end + window (exact, bounding work to one window per
+-- bucket for both continuous callers and periodic pollers).
 WITH scoped_api AS (
   SELECT
     event_uid,
@@ -91,9 +94,22 @@ discovery_op_runs AS (
     principal_key,
     operation,
     min(event_time) AS run_start,
-    max(event_time) AS run_end
+    max(event_time) AS run_end,
+    CAST(floor(to_unixtime(min(event_time)) / (60.0 * $param_window_minutes)) AS bigint) AS start_bucket,
+    CAST(floor(to_unixtime(max(event_time)) / (60.0 * $param_window_minutes)) AS bigint) AS end_bucket
   FROM discovery_op_run_ids
   GROUP BY account_id, principal_key, operation, run_id
+),
+discovery_op_buckets AS (
+  SELECT
+    r.account_id,
+    r.principal_key,
+    r.operation,
+    r.run_start,
+    r.run_end,
+    b AS bucket
+  FROM discovery_op_runs AS r
+  CROSS JOIN UNNEST(sequence(r.start_bucket, r.end_bucket + 1)) AS t(b)
 ),
 discovery_event_stats AS (
   SELECT
@@ -101,6 +117,7 @@ discovery_event_stats AS (
     principal_key,
     event_uid,
     event_time,
+    CAST(floor(to_unixtime(event_time) / (60.0 * $param_window_minutes)) AS bigint) AS bucket,
     count(*) OVER (
       PARTITION BY account_id, principal_key
       ORDER BY event_time ASC
@@ -124,9 +141,10 @@ discovery_windowed AS (
     e.window_event_count,
     e.window_max_staged_at
   FROM discovery_event_stats AS e
-  INNER JOIN discovery_op_runs AS r
+  INNER JOIN discovery_op_buckets AS r
     ON r.account_id = e.account_id
     AND r.principal_key = e.principal_key
+    AND r.bucket = e.bucket
     AND r.run_start <= e.event_time
     AND e.event_time <= r.run_end + INTERVAL '1' MINUTE * $param_window_minutes
   WHERE e.event_time >= $anchor_start - INTERVAL '1' MINUTE * $param_window_minutes
