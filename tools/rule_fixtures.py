@@ -10,7 +10,7 @@ and the produced occurrences must equal the case's `expect` for that cycle.
 
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import yaml
@@ -66,9 +66,26 @@ GEO_RANGES_COLUMNS = (
     {"name": "_run_id", "type": "string"},
     {"name": "_built_at", "type": "timestamp"},
 )
+OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS = (
+    {"name": "obs_date", "type": "date"},
+    {"name": "account_id", "type": "string"},
+    {"name": "principal_key", "type": "string"},
+    {"name": "event_source", "type": "string"},
+    {"name": "event_name", "type": "string"},
+    {"name": "event_count", "type": "bigint"},
+    {"name": "success_count", "type": "bigint"},
+    {"name": "first_event_time", "type": "timestamp"},
+    {"name": "last_event_time", "type": "timestamp"},
+    {"name": "max_staged_at", "type": "timestamp"},
+    {"name": "_run_id", "type": "string"},
+    {"name": "_built_at", "type": "timestamp"},
+    {"name": "_source_start_date", "type": "date"},
+    {"name": "_source_end_date", "type": "date"},
+)
 NOT_APPLICABLE_KEYS = {"description", "not_applicable"}
-CYCLE_KEYS = {"slot", "staged_at", "records", "records_from", "event_names"}
+CYCLE_KEYS = {"slot", "staged_at", "records", "records_from", "event_names", "obs_built_through"}
 EXPECT_KEYS = {"occurrence_key", "anchor_time", "severity", "event_count", "dedup"}
+OPTIONAL_EXPECT_KEYS = {"baseline_confidence"}
 
 
 class FixtureError(ValueError):
@@ -110,10 +127,21 @@ def load_case(path):
             raise FixtureError(f"{path}: unknown or missing cycle keys")
         if ("records" in cycle) == ("records_from" in cycle):
             raise FixtureError(f"{path}: give exactly one of records and records_from")
+        if "obs_built_through" in cycle:
+            obs_date = cycle["obs_built_through"]
+            if not isinstance(obs_date, str) or not detect.ISO_DATE_RE.fullmatch(obs_date):
+                raise FixtureError(f"{path}: invalid obs_built_through {obs_date!r}")
+            try:
+                date.fromisoformat(obs_date)
+            except ValueError:
+                raise FixtureError(f"{path}: invalid obs_built_through {obs_date!r}") from None
     for expected in case["expect"]:
         for entry in expected:
-            if set(entry) != EXPECT_KEYS:
-                raise FixtureError(f"{path}: expect entries have exactly {sorted(EXPECT_KEYS)}")
+            if not (EXPECT_KEYS <= set(entry) <= (EXPECT_KEYS | OPTIONAL_EXPECT_KEYS)):
+                raise FixtureError(
+                    f"{path}: expect entries have {sorted(EXPECT_KEYS)} "
+                    f"(+ optional {sorted(OPTIONAL_EXPECT_KEYS)})"
+                )
     return case
 
 
@@ -139,6 +167,7 @@ class Staged:
     def __init__(self):
         self.tables = {name: {} for name in STAGED}
         self.geo_ranges = []
+        self.obs_principal_operation_daily = []
 
     def stage_geo(self, entries, *, built_at="2026-12-10T00:00:00Z"):
         built = utc(built_at)
@@ -215,25 +244,96 @@ class Staged:
             )
             self.tables[name][row["event_uid"]] = full
 
+    def rebuild_obs_principal_operation_daily(self, *, built_through, built_at):
+        """Aggregate staged api_activity matching obs_principal_operation_daily.sql."""
+        groups = {}
+        for row in self.tables["api_activity"].values():
+            event_time = row.get("event_time")
+            account_id = row.get("account_id")
+            principal_key = row.get("principal_key")
+            event_source = row.get("event_source")
+            event_name = row.get("event_name")
+            if (
+                event_time is None
+                or not account_id
+                or not principal_key
+                or not event_source
+                or not event_name
+            ):
+                continue
+            obs_date = event_time.astimezone(UTC).date()
+            if obs_date > built_through:
+                continue
+            key = (obs_date, account_id, principal_key, event_source, event_name)
+            entry = groups.get(key)
+            success = 1 if row.get("error_code") is None else 0
+            staged_at = row.get("_staged_at")
+            if entry is None:
+                groups[key] = {
+                    "event_count": 1,
+                    "success_count": success,
+                    "first_event_time": event_time,
+                    "last_event_time": event_time,
+                    "max_staged_at": staged_at,
+                }
+            else:
+                entry["event_count"] += 1
+                entry["success_count"] += success
+                if event_time < entry["first_event_time"]:
+                    entry["first_event_time"] = event_time
+                if event_time > entry["last_event_time"]:
+                    entry["last_event_time"] = event_time
+                if staged_at is not None and (
+                    entry["max_staged_at"] is None or staged_at > entry["max_staged_at"]
+                ):
+                    entry["max_staged_at"] = staged_at
+        if not groups:
+            self.obs_principal_operation_daily = []
+            return
+        min_date = min(key[0] for key in groups)
+        max_date = max(key[0] for key in groups)
+        self.obs_principal_operation_daily = [
+            {
+                "obs_date": obs_date,
+                "account_id": account_id,
+                "principal_key": principal_key,
+                "event_source": event_source,
+                "event_name": event_name,
+                "event_count": stats["event_count"],
+                "success_count": stats["success_count"],
+                "first_event_time": stats["first_event_time"],
+                "last_event_time": stats["last_event_time"],
+                "max_staged_at": stats["max_staged_at"],
+                "_run_id": "fixture",
+                "_built_at": built_at,
+                "_source_start_date": min_date,
+                "_source_end_date": max_date,
+            }
+            for (obs_date, account_id, principal_key, event_source, event_name), stats in sorted(
+                groups.items()
+            )
+        ]
+
 
 def produced(rule, slot, header, rows):
     """Result rows read as Reconcile reads them, reduced to the expect shape."""
     # As detect.reconcile_rule: the header is checked even when no row comes back.
-    if header != detect.expected_columns(rule):
+    if header not in detect.accepted_headers(rule):
         raise detect.DetectionError(f"{rule['id']}: result columns do not match the contract")
     anchor_start, anchor_end = detect.horizon(slot, CONFIG)
     found = []
     for row in rows:
         item = detect.occurrence(rule, header, row, anchor_start, anchor_end)
-        found.append(
-            {
-                "occurrence_key": item["occurrence_key"],
-                "anchor_time": item["anchor_time"],
-                "severity": item["severity"],
-                "event_count": item["event_count"],
-                "dedup": item["dedup_values"],
-            }
-        )
+        entry = {
+            "occurrence_key": item["occurrence_key"],
+            "anchor_time": item["anchor_time"],
+            "severity": item["severity"],
+            "event_count": item["event_count"],
+            "dedup": item["dedup_values"],
+        }
+        if "baseline_confidence" in item:
+            entry["baseline_confidence"] = item["baseline_confidence"]
+        found.append(entry)
     keys = [entry["occurrence_key"] for entry in found]
     if len(keys) != len(set(keys)):
         raise detect.DetectionError(f"{rule['id']}: duplicate occurrence_key")
@@ -251,6 +351,15 @@ def run_case(rule, case, engine):
         staged.stage_geo(case["geo"])
     for index, (cycle, expected) in enumerate(zip(case["cycles"], case["expect"], strict=True)):
         staged.stage(cycle_records(cycle), cycle["staged_at"])
+        if rule.get("requires_baseline"):
+            built_through = (
+                date.fromisoformat(cycle["obs_built_through"])
+                if "obs_built_through" in cycle
+                else detect.parse_time(cycle["slot"]).date() - timedelta(days=1)
+            )
+            staged.rebuild_obs_principal_operation_daily(
+                built_through=built_through, built_at=utc(cycle["staged_at"])
+            )
         for entry in expected:
             dedup = entry["dedup"]
             if not isinstance(dedup, dict) or list(dedup) != rule["dedup_fields"]:
@@ -272,6 +381,8 @@ def cell(value):
         return None
     if isinstance(value, datetime):
         return value.strftime("%Y-%m-%d %H:%M:%S.%f")
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, bool):
         return "true" if value else "false"
     return str(value)

@@ -1,0 +1,104 @@
+{
+  "description": "Synthetic unusual_api_retraction: cycle 1 fires on a novel call at t; cycle 2 stages an identical prior call at t - 1d and rebuilds obs_principal_operation_daily, retracting the occurrence.",
+  "cycles": [
+    {
+      "slot": "2026-12-20T12:00:00Z",
+      "staged_at": "2026-12-20T11:55:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEALICE",
+            "arn": "arn:aws:iam::111111111111:user/alice",
+            "accountId": "111111111111",
+            "userName": "alice"
+          },
+          "eventTime": "2026-11-19T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000801",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEALICE",
+            "arn": "arn:aws:iam::111111111111:user/alice",
+            "accountId": "111111111111",
+            "userName": "alice"
+          },
+          "eventTime": "2026-12-20T10:00:00Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000802",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    },
+    {
+      "slot": "2026-12-20T12:05:00Z",
+      "staged_at": "2026-12-20T12:02:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEALICE",
+            "arn": "arn:aws:iam::111111111111:user/alice",
+            "accountId": "111111111111",
+            "userName": "alice"
+          },
+          "eventTime": "2026-12-19T10:00:00Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000803",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "22222222-2222-4222-8222-000000000802",
+        "anchor_time": "2026-12-20T10:00:00.000000Z",
+        "severity": "medium",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:user/alice",
+          "event_source": "ec2.amazonaws.com",
+          "event_name": "DescribeInstances"
+        },
+        "baseline_confidence": "high"
+      }
+    ],
+    []
+  ]
+}

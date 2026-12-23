@@ -6,7 +6,7 @@ import copy
 import hashlib
 import io
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import duckdb
@@ -30,6 +30,13 @@ CREATE = re.compile(
 CREATE_GEO = re.compile(
     r"^CREATE TABLE `(ci_[a-z0-9_]+)`\.`geo_ranges` \((.*)\) PARTITIONED BY \(range_kind\) "
     r"LOCATION 's3://([^/]+)/warehouse/(ci_[a-z0-9_]+)/geo_ranges/' "
+    r"TBLPROPERTIES \('table_type'='ICEBERG'\)$",
+    re.S,
+)
+CREATE_OBS = re.compile(
+    r"^CREATE TABLE `(ci_[a-z0-9_]+)`\.`obs_principal_operation_daily` \((.*)\) "
+    r"PARTITIONED BY \(obs_date\) "
+    r"LOCATION 's3://([^/]+)/warehouse/(ci_[a-z0-9_]+)/obs_principal_operation_daily/' "
     r"TBLPROPERTIES \('table_type'='ICEBERG'\)$",
     re.S,
 )
@@ -129,6 +136,21 @@ class FakeAthena:
                 f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}' for c in fixtures.GEO_RANGES_COLUMNS
             )
             self.db.execute(f'CREATE TABLE "{database}"."geo_ranges" ({definition})')
+            return None
+        if match := CREATE_OBS.fullmatch(sql):
+            database, columns, bucket, location_db = match.groups()
+            assert (bucket, location_db) == (BUCKET, database)
+            expected = ", ".join(
+                f"`{c['name']}` {c['type']}" for c in fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS
+            )
+            assert columns == expected
+            definition = ", ".join(
+                f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}'
+                for c in fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS
+            )
+            self.db.execute(
+                f'CREATE TABLE "{database}"."obs_principal_operation_daily" ({definition})'
+            )
             return None
         if match := CREATE_VIEW.fullmatch(sql):
             database, view_name, body = match.groups()
@@ -247,6 +269,7 @@ def test_every_fixture_case_passes_through_the_athena_path():
         "impossible_travel",
         "logging_tampering",
         "root_account_use",
+        "unusual_api_call",
     ):
         for case in fixtures.CASES:
             assert any(line.startswith(f"{rule_id}/{case}: ") for line in lines), (
@@ -260,7 +283,9 @@ def test_every_fixture_case_passes_through_the_athena_path():
     assert "logging_tampering/fires: ok (2, 3, 7)" in lines
     assert "root_account_use/retraction: n/a" in lines
     assert "root_account_use/fires: ok (2, 6)" in lines
-    assert lines[-1] == "4 rule(s), 0 failure(s)"
+    assert "unusual_api_call/fires: ok (1)" in lines
+    assert "unusual_api_call/retraction: ok (1, 0)" in lines
+    assert lines[-1] == "5 rule(s), 0 failure(s)"
     # Everything is removed, and only files under the run's own prefix.
     assert athena.schemas().isdisjoint({DATABASE})
     assert s3.deleted == [f"warehouse/{DATABASE}/api_activity/data/x.parquet"]
@@ -295,12 +320,16 @@ def test_cases_do_not_see_each_others_rows():
     # brute_force_burst touches authentication across 8 cases (8);
     # impossible_travel touches authentication + geo_ranges across 8 cases (16);
     # logging_tampering touches api_activity across 7 cases (7); root_account_use touches
-    # api_activity across 7 cases and authentication across 5 cases (12).
-    assert len(deletes) == 43
+    # api_activity across 7 cases and authentication across 5 cases (12);
+    # unusual_api_call touches api_activity + obs_principal_operation_daily across 8 cases (16).
+    # Note: unusual_api_call's 2 multi-cycle cases (late_arrival, retraction) also reset
+    # obs_principal_operation_daily mid-case before re-inserting the rebuilt table (+2).
+    assert len(deletes) == 61
     assert set(deletes) == {
         f'DELETE FROM "{DATABASE}"."api_activity"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."authentication"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."geo_ranges"',  # noqa: S608 -- fixed test name
+        f'DELETE FROM "{DATABASE}"."obs_principal_operation_daily"',  # noqa: S608 -- fixed test name
     }
 
 
@@ -375,11 +404,11 @@ def test_a_failed_create_drops_what_was_created_and_raises():
 def test_a_cleanup_failure_is_a_failure():
     athena = FakeAthena(fail=lambda sql: sql.startswith("DROP TABLE"))
     failures, out = run(athena)
-    # Each table (staged + geo_ranges), then the database, which still holds them.
-    assert failures == len(fixtures.STAGED) + 2
+    # Each table (staged + geo_ranges + obs_principal_operation_daily), then the database.
+    assert failures == len(fixtures.STAGED) + 3
     assert "cleanup: drop api_activity failed (AthenaError)" in out
     assert "cleanup: drop database failed" in out
-    assert out.splitlines()[-1] == "4 rule(s), 5 failure(s)"
+    assert out.splitlines()[-1] == "5 rule(s), 6 failure(s)"
 
 
 def test_a_hung_query_is_stopped():
@@ -403,6 +432,8 @@ def test_a_hung_query_is_stopped():
         (7, "int", "CAST(7 AS integer)"),
         (2**40, "bigint", "CAST(1099511627776 AS bigint)"),
         (1.5, "double", "CAST(1.5 AS double)"),
+        (date(2026, 12, 10), "date", "DATE '2026-12-10'"),
+        (None, "date", "CAST(NULL AS date)"),
         (
             datetime(2026, 12, 10, 22, 25, 27, 1, tzinfo=UTC),
             "timestamp",
@@ -423,6 +454,8 @@ def test_values_are_typed_and_escaped(value, kind, sql):
         (float("nan"), "double"),
         (float("inf"), "double"),
         ("true", "boolean"),
+        ("2026-12-10", "date"),
+        (datetime(2026, 12, 10, tzinfo=UTC), "date"),
         (datetime(2026, 12, 10), "timestamp"),  # noqa: DTZ001 -- naive on purpose
     ],
 )

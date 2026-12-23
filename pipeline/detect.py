@@ -37,7 +37,9 @@ TRAILING_COLUMNS = (
     "event_count",
     "geo_version",
 )
-RESERVED_COLUMNS = set(LEADING_COLUMNS) | set(TRAILING_COLUMNS)
+OPTIONAL_TRAILING_COLUMNS = ("baseline_confidence",)
+BASELINE_CONFIDENCES = ("low", "high")
+RESERVED_COLUMNS = set(LEADING_COLUMNS) | set(TRAILING_COLUMNS) | set(OPTIONAL_TRAILING_COLUMNS)
 SEVERITIES = ("low", "medium", "high", "critical")
 # Set on every occurrence write so AssignAlerts (#19) and Project (#20) find
 # exactly what changed; each clears its own flag once its work is done.
@@ -58,6 +60,7 @@ CONTENT = (
     "evidence_event_uids",
     "event_count",
     "geo_version",
+    "baseline_confidence",
 )
 
 
@@ -324,6 +327,13 @@ def expected_columns(rule):
     return [*LEADING_COLUMNS, *rule["dedup_fields"], *TRAILING_COLUMNS]
 
 
+def accepted_headers(rule):
+    base = expected_columns(rule)
+    if rule.get("requires_baseline"):
+        return (base, [*base, *OPTIONAL_TRAILING_COLUMNS])
+    return (base,)
+
+
 def occurrence(rule, header, row, anchor_start, anchor_end):
     values = dict(zip(header, row, strict=True))
     rule_id = rule["id"]
@@ -345,7 +355,7 @@ def occurrence(rule, header, row, anchor_start, anchor_end):
         raise DetectionError(f"{rule_id}: evidence_event_uids must be a JSON string array")
     dedup_values = {field: values[field] for field in rule["dedup_fields"]}
     occurrence_id = digest(rule_id, rule["version"], values["occurrence_key"])
-    return {
+    item = {
         "PK": f"OCC#{rule_id}",
         "SK": f"{iso(anchor)}#{occurrence_id}",
         "rule_id": rule_id,
@@ -367,6 +377,12 @@ def occurrence(rule, header, row, anchor_start, anchor_end):
         "event_count": event_count,
         "geo_version": values["geo_version"],
     }
+    if "baseline_confidence" in values:
+        confidence = values["baseline_confidence"]
+        if confidence not in BASELINE_CONFIDENCES:
+            raise DetectionError(f"{rule_id}: bad baseline_confidence")
+        item["baseline_confidence"] = confidence
+    return item
 
 
 def stored(state, rule_id, anchor_start, anchor_end):
@@ -463,7 +479,7 @@ def fenced_write(state, execution_arn, operations):
 
 def reconcile_rule(rule, header, rows, *, slot, execution_arn, config, state, now):
     rule_id = rule["id"]
-    if header != expected_columns(rule):
+    if header not in accepted_headers(rule):
         raise DetectionError(f"{rule_id}: result columns do not match the contract")
     anchor_start, anchor_end = horizon(slot, config)
     produced = {}
@@ -492,7 +508,11 @@ def reconcile_rule(rule, header, rows, *, slot, execution_arn, config, state, no
             raise DetectionError(f"{rule_id}: anchor_time changed for an existing occurrence")
         if (old["dedup_key"], old["dedup_values"]) != (item["dedup_key"], item["dedup_values"]):
             raise DetectionError(f"{rule_id}: dedup values changed for an existing occurrence")
-        changes = {field: item[field] for field in CONTENT if old.get(field) != item[field]}
+        changes = {
+            field: item[field]
+            for field in CONTENT
+            if field in item and old.get(field) != item[field]
+        }
         if changes:
             # alert_id (#19) and created_at are never in CONTENT, so they are preserved.
             updates.append((old, changes | {"last_produced_slot": slot}))

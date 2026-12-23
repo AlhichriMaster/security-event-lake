@@ -544,6 +544,7 @@ day; otherwise they are skipped and one ops message lists the skipped rule ids.
 | `evidence_event_uids` | varchar | JSON string array: `json_format(CAST(slice(arr, 1, 50) AS JSON))` |
 | `event_count` | integer | |
 | `geo_version` | varchar | Nullable |
+| `baseline_confidence` | varchar | Optional trailing column accepted only for `requires_baseline: true` rules: `low` or `high`. Stored in DynamoDB occurrence items (not added to Iceberg `curated.detections` to preserve live table schema). |
 
 Timestamps are read as UTC (an Athena ` UTC` suffix is accepted). A column
 mismatch, a duplicate `occurrence_key`, an anchor outside the horizon or a bad
@@ -614,6 +615,7 @@ fails the step; the next cycle repeats it.
 | `impossible_travel` v1 | One per consecutive `ConsoleLogin` success pair per `(account_id, principal_key)` within `24h` where distance `>= 500 km` and speed `> 900 km/h` (or `gap_ms = 0`): `occurrence_key` = `<prev_event_uid>:<event_uid>`, `anchor_time` = second login `event_time`, evidence `[prev_event_uid, event_uid]`, `event_count` 2, `geo_version` populated | `high` | `account_id`, `principal_key`; suppression 1 h |
 | `logging_tampering` v1 | One per matching CloudTrail event: `occurrence_key` = the event's `event_uid`, `anchor_time` = its `event_time`, evidence `[event_uid]`, `event_count` 1, `geo_version` NULL | `critical`: successful `StopLogging`, `DeleteTrail`, `DeleteDetector`; `high`: otherwise | `account_id`, `principal_key`; suppression 1 h |
 | `root_account_use` v1 | One per non-allow-listed root CloudTrail event (`principal_key LIKE 'root:%'` across `api_activity` and `authentication`): `occurrence_key` = `event_uid`, `anchor_time` = `event_time`, evidence `[event_uid]`, `event_count` 1, `geo_version` NULL | `high` | `account_id`, `principal_key`; suppression 1 h |
+| `unusual_api_call` v1 | First novel `(account_id, principal_key, event_source, event_name)` in `[anchor_start, anchor_end]` absent from exact `[event_time - 30d, event_time)` (`obs_principal_operation_daily` interior days + staged `api_activity` boundary days; `requires_baseline: true`): `occurrence_key` = `event_uid`, `anchor_time` = `event_time`, evidence `[event_uid]`, `event_count` 1, `geo_version` NULL, `baseline_confidence` = `high` (history `>= 30d`) or `low` (`< 30d`) | `high`: sensitive op (`CreateAccessKey`, `AttachUserPolicy`, `PutBucketPolicy`, `GetSecretValue`); `medium`: mature baseline; `low`: `< 30d` history | `account_id`, `principal_key`, `event_source`, `event_name`; suppression 1 h |
 
 The matched operations, critical subset, and `allow_list.operations` exclusions
 (`event_source:event_name`) are configured per rule; see

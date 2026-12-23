@@ -37,6 +37,7 @@ CI. Write `$$` for a literal `$` (for example `"$$path"`).
 | `$day_start`, `$day_end` | Midnight bounds for partition pruning (`>= $day_start AND < $day_end`) |
 | `$api_activity`, `$authentication`, `$detection_finding` | Quoted staged table names |
 | `$v_authentication`, `$v_api_activity` | Quoted curated geo-enriched views |
+| `$obs_principal_operation_daily`, `$obs_key_location_daily` | Quoted curated daily observation tables |
 | `$rule_id`, `$rule_version` | String literals |
 | `$param_<name>` | Typed literal: number, `'string'`, `TRUE`/`FALSE` or `ARRAY[...]` |
 | `$allow_<field>` | `ARRAY['…']` of strings, or an empty `array(varchar)` |
@@ -53,6 +54,7 @@ horizon fails the cycle. A row's `anchor_time` must be determined by its
 | [`impossible_travel`](rules/impossible_travel.yaml) | `high` | Consecutive successful logins per `(account_id, principal_key)` within `24h` where geo coordinates are present, both logins do not share an allow-listed ASN, Haversine distance `>= 500 km`, and speed `> 900 km/h` (or zero-second gap -> infinite speed), with `occurrence_key = <prev_event_uid>:<event_uid>`; retracts when a late intermediate login splits the pair; alerts group by account and principal for 1 hour |
 | [`logging_tampering`](rules/logging_tampering.yaml) | `critical` for a successful `StopLogging`, `DeleteTrail` or GuardDuty `DeleteDetector`; `high` for a successful `UpdateTrail` or `PutEventSelectors` and for any denied or failed attempt | One occurrence per matching CloudTrail event (`occurrence_key` = `event_uid`); alerts group by account and principal for 1 hour |
 | [`root_account_use`](rules/root_account_use.yaml) | `high` | One occurrence per CloudTrail event in `api_activity` or `authentication` (including successful and failed `ConsoleLogin`) whose `principal_key` starts with `root:`, excluding allow-listed `allow_list.operations` (`sts.amazonaws.com:GetCallerIdentity`); alerts group by account and principal for 1 hour |
+| [`unusual_api_call`](rules/unusual_api_call.yaml) | `high` (sensitive op), `medium` (mature baseline), or `low` (`< 30d` principal history) | First novel `(account_id, principal_key, event_source, event_name)` inside `[anchor_start, anchor_end]` absent from exact `[event_time - 30d, event_time)` using `obs_principal_operation_daily` for interior full days and staged `api_activity` for boundary days; gated on `requires_baseline: true`; emits optional `baseline_confidence` (`high`/`low`); alerts group by account, principal, service, and operation for 1 hour |
 
 `logging_tampering` matches `event_source:event_name` pairs from `params.events`,
 so a `StopLogging` under another service does not match. Left out for now:
@@ -74,12 +76,14 @@ under `fixtures/<rule_id>/<case>.json`:
       "staged_at": "2026-12-10T23:59:30Z",
       "records": ["raw CloudTrail records"],
       "records_from": "or a repo path to a JSON array of records",
-      "event_names": ["optional filter for records_from"]
+      "event_names": ["optional filter for records_from"],
+      "obs_built_through": "optional YYYY-MM-DD override for baseline fixtures"
     }
   ],
   "expect": [
     [{"occurrence_key": "…", "anchor_time": "…", "severity": "high",
-      "event_count": 1, "dedup": {"account_id": "…", "principal_key": "…"}}]
+      "event_count": 1, "dedup": {"account_id": "…", "principal_key": "…"},
+      "baseline_confidence": "optional high|low for requires_baseline rules"}]
   ]
 }
 ```

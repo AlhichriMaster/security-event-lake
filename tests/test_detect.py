@@ -229,7 +229,13 @@ def test_loader_rejects_duplicate_ids_and_reserved_dedup_fields(tmp_path):
 def test_repo_rules_load_as_detect_loads_rules_json(tmp_path):
     # Real rules ship from #21 onward; Detect loads whatever detect.tf packages.
     rules = load_directory(ROOT / "detections")
-    expected = ["brute_force_burst", "impossible_travel", "logging_tampering", "root_account_use"]
+    expected = [
+        "brute_force_burst",
+        "impossible_travel",
+        "logging_tampering",
+        "root_account_use",
+        "unusual_api_call",
+    ]
     assert [rule["id"] for rule in rules] == expected
     path = tmp_path / "rules.json"
     path.write_text(json.dumps(rules))
@@ -1145,3 +1151,75 @@ def test_duration_parsing():
 
 def test_fixture_paths_are_test_only():
     assert not list(Path(ROOT / "detections/rules").glob("fixture_*"))
+
+
+def test_optional_baseline_confidence_contract(tmp_path):
+    base_rule = load_directory(FIXTURES)[0]
+    baseline_rule = base_rule | {"id": "fixture_baseline", "requires_baseline": True}
+    base_header = detect.expected_columns(baseline_rule)
+    ext_header = [*base_header, "baseline_confidence"]
+    assert detect.accepted_headers(base_rule) == (detect.expected_columns(base_rule),)
+    assert detect.accepted_headers(baseline_rule) == (base_header, ext_header)
+
+    # baseline_confidence is reserved and rejected in dedup_fields.
+    bad_path = tmp_path / "rules.json"
+    bad_path.write_text(
+        json.dumps([baseline_rule | {"dedup_fields": ["account_id", "baseline_confidence"]}])
+    )
+    with pytest.raises(detect.DetectionError, match="collides"):
+        detect.load_rules(bad_path)
+
+    anchor_start, anchor_end = detect.horizon(SLOT, CONFIG)
+    # Non-baseline rule rejects trailing baseline_confidence header.
+    with pytest.raises(detect.DetectionError, match="result columns"):
+        detect.reconcile_rule(
+            base_rule,
+            [*detect.expected_columns(base_rule), "baseline_confidence"],
+            [],
+            slot=SLOT,
+            execution_arn=ARN,
+            config=CONFIG,
+            state=FakeTable(),
+            now=Clock(),
+        )
+
+    # Invalid baseline_confidence value fails validation.
+    with pytest.raises(detect.DetectionError, match="bad baseline_confidence"):
+        detect.occurrence(
+            baseline_rule,
+            ext_header,
+            [*row("evt-1"), "medium"],
+            anchor_start,
+            anchor_end,
+        )
+
+    # Valid baseline_confidence persists and updates cleanly in reconcile_rule.
+    state, clock = FakeTable({"active_execution": ARN}), Clock()
+    res1 = detect.reconcile_rule(
+        baseline_rule,
+        ext_header,
+        [[*row("evt-1", severity="low"), "low"]],
+        slot=SLOT,
+        execution_arn=ARN,
+        config=CONFIG,
+        state=state,
+        now=clock,
+    )
+    assert res1 == {"created": 1, "updated": 0, "retracted": 0, "unchanged": 0}
+    (stored_item,) = occurrences(state).values()
+    assert stored_item["baseline_confidence"] == "low"
+
+    res2 = detect.reconcile_rule(
+        baseline_rule,
+        ext_header,
+        [[*row("evt-1", severity="medium"), "high"]],
+        slot=SLOT,
+        execution_arn=ARN,
+        config=CONFIG,
+        state=state,
+        now=clock,
+    )
+    assert res2 == {"created": 0, "updated": 1, "retracted": 0, "unchanged": 0}
+    (stored_after,) = occurrences(state).values()
+    assert stored_after["baseline_confidence"] == "high"
+    assert stored_after["severity"] == "medium"

@@ -1,0 +1,445 @@
+{
+  "description": "Synthetic unusual_api_window_boundary: exact [t - 30d, t) lower boundary vs t - 30d - 1s on the same UTC day, plus inclusive horizon bounds [anchor_start, anchor_end].",
+  "cycles": [
+    {
+      "slot": "2026-12-20T12:00:00Z",
+      "staged_at": "2026-12-20T11:55:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER30DEXA",
+            "arn": "arn:aws:iam::111111111111:user/user-30d-exact",
+            "accountId": "111111111111",
+            "userName": "user-30d-exact"
+          },
+          "eventTime": "2026-11-15T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000601",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER30DEXA",
+            "arn": "arn:aws:iam::111111111111:user/user-30d-exact",
+            "accountId": "111111111111",
+            "userName": "user-30d-exact"
+          },
+          "eventTime": "2026-12-05T10:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000602",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER30DEXA",
+            "arn": "arn:aws:iam::111111111111:user/user-30d-exact",
+            "accountId": "111111111111",
+            "userName": "user-30d-exact"
+          },
+          "eventTime": "2026-11-20T10:00:00Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000603",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER30DEXA",
+            "arn": "arn:aws:iam::111111111111:user/user-30d-exact",
+            "accountId": "111111111111",
+            "userName": "user-30d-exact"
+          },
+          "eventTime": "2026-12-20T10:00:00Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000604",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER30DPLU",
+            "arn": "arn:aws:iam::111111111111:user/user-30d-plus-1s",
+            "accountId": "111111111111",
+            "userName": "user-30d-plus-1s"
+          },
+          "eventTime": "2026-11-15T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000611",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER30DPLU",
+            "arn": "arn:aws:iam::111111111111:user/user-30d-plus-1s",
+            "accountId": "111111111111",
+            "userName": "user-30d-plus-1s"
+          },
+          "eventTime": "2026-12-05T10:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000612",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER30DPLU",
+            "arn": "arn:aws:iam::111111111111:user/user-30d-plus-1s",
+            "accountId": "111111111111",
+            "userName": "user-30d-plus-1s"
+          },
+          "eventTime": "2026-11-20T09:59:59Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000613",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSER30DPLU",
+            "arn": "arn:aws:iam::111111111111:user/user-30d-plus-1s",
+            "accountId": "111111111111",
+            "userName": "user-30d-plus-1s"
+          },
+          "eventTime": "2026-12-20T10:00:00Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000614",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSERHORIZO",
+            "arn": "arn:aws:iam::111111111111:user/user-horizon-start",
+            "accountId": "111111111111",
+            "userName": "user-horizon-start"
+          },
+          "eventTime": "2026-11-15T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000621",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSERHORIZO",
+            "arn": "arn:aws:iam::111111111111:user/user-horizon-start",
+            "accountId": "111111111111",
+            "userName": "user-horizon-start"
+          },
+          "eventTime": "2026-12-05T10:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000622",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSERHORIZO",
+            "arn": "arn:aws:iam::111111111111:user/user-horizon-start",
+            "accountId": "111111111111",
+            "userName": "user-horizon-start"
+          },
+          "eventTime": "2026-12-19T12:00:00Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000623",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSERBEFORE",
+            "arn": "arn:aws:iam::111111111111:user/user-before-horizon",
+            "accountId": "111111111111",
+            "userName": "user-before-horizon"
+          },
+          "eventTime": "2026-11-15T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000631",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSERBEFORE",
+            "arn": "arn:aws:iam::111111111111:user/user-before-horizon",
+            "accountId": "111111111111",
+            "userName": "user-before-horizon"
+          },
+          "eventTime": "2026-12-05T10:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000632",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSERBEFORE",
+            "arn": "arn:aws:iam::111111111111:user/user-before-horizon",
+            "accountId": "111111111111",
+            "userName": "user-before-horizon"
+          },
+          "eventTime": "2026-12-19T11:59:59Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000633",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSERHORIZO",
+            "arn": "arn:aws:iam::111111111111:user/user-horizon-end",
+            "accountId": "111111111111",
+            "userName": "user-horizon-end"
+          },
+          "eventTime": "2026-11-15T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000641",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSERHORIZO",
+            "arn": "arn:aws:iam::111111111111:user/user-horizon-end",
+            "accountId": "111111111111",
+            "userName": "user-horizon-end"
+          },
+          "eventTime": "2026-12-05T10:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000642",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEUSERHORIZO",
+            "arn": "arn:aws:iam::111111111111:user/user-horizon-end",
+            "accountId": "111111111111",
+            "userName": "user-horizon-end"
+          },
+          "eventTime": "2026-12-20T12:00:00Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000643",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "22222222-2222-4222-8222-000000000614",
+        "anchor_time": "2026-12-20T10:00:00.000000Z",
+        "severity": "medium",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:user/user-30d-plus-1s",
+          "event_source": "ec2.amazonaws.com",
+          "event_name": "DescribeInstances"
+        },
+        "baseline_confidence": "high"
+      },
+      {
+        "occurrence_key": "22222222-2222-4222-8222-000000000623",
+        "anchor_time": "2026-12-19T12:00:00.000000Z",
+        "severity": "medium",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:user/user-horizon-start",
+          "event_source": "ec2.amazonaws.com",
+          "event_name": "DescribeInstances"
+        },
+        "baseline_confidence": "high"
+      },
+      {
+        "occurrence_key": "22222222-2222-4222-8222-000000000643",
+        "anchor_time": "2026-12-20T12:00:00.000000Z",
+        "severity": "medium",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:user/user-horizon-end",
+          "event_source": "ec2.amazonaws.com",
+          "event_name": "DescribeInstances"
+        },
+        "baseline_confidence": "high"
+      }
+    ]
+  ]
+}

@@ -1,0 +1,22 @@
+# Unusual API call (docs/plan.md 7.4): novel (principal_key, event_source, event_name)
+# absent from the principal's exact [event_time - 30d, event_time) window.
+id: unusual_api_call
+version: 1
+severity: medium
+attack: [T1098]
+sql: sql/unusual_api_call.sql
+lookback: 30d
+lookahead: 0m
+suppression: 1h
+dedup_fields: [account_id, principal_key, event_source, event_name]
+requires_baseline: true
+params:
+  baseline_days: 30
+  sensitive_operations:
+    - "iam.amazonaws.com:CreateAccessKey"
+    - "iam.amazonaws.com:AttachUserPolicy"
+    - "s3.amazonaws.com:PutBucketPolicy"
+    - "secretsmanager.amazonaws.com:GetSecretValue"
+allow_list:
+  principal_key: []
+  operations: []

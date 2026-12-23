@@ -52,6 +52,7 @@ DUCKDB_TYPES = {
     "int": "INTEGER",
     "bigint": "BIGINT",
     "double": "DOUBLE",
+    "date": "DATE",
     "timestamp": "TIMESTAMP",
 }
 PROJECTION_TYPES = {
@@ -241,6 +242,13 @@ class DuckDBAthenaClient:
             f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}' for c in fixtures.GEO_RANGES_COLUMNS
         )
         self.con.execute(f'CREATE TABLE "sec_test_curated"."geo_ranges" ({geo_cols})')
+        obs_cols = ", ".join(
+            f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}'
+            for c in fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS
+        )
+        self.con.execute(
+            f'CREATE TABLE "sec_test_curated"."obs_principal_operation_daily" ({obs_cols})'
+        )
         for view_name in detect.CURATED_VIEWS:
             view_sql = sqlglot.transpile(
                 geo_enrichment.render_view_sql(
