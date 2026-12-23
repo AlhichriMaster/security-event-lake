@@ -81,8 +81,8 @@ def test_sql_properties_and_metrics():
     assert props.startswith("ALTER TABLE `staged`.`api_activity` SET TBLPROPERTIES (")
     for key, value in asdict(POLICY).items():
         assert f"'{key}' = '{value}'" in props
-    assert sql.optimize_sql(TABLE) == 'OPTIMIZE "staged"."api_activity" REWRITE DATA USING BIN_PACK'
-    assert sql.vacuum_sql(TABLE) == 'VACUUM "staged"."api_activity"'
+    assert sql.optimize_sql(TABLE) == "OPTIMIZE staged.api_activity REWRITE DATA USING BIN_PACK"
+    assert sql.vacuum_sql(TABLE) == "VACUUM staged.api_activity"
     files = sql.files_stats_sql(TABLE)
     assert '"staged"."api_activity$files"' in files
     assert "count_if(content <> 0)" in files
@@ -409,6 +409,18 @@ def test_unsuccessful_or_busy_cycle(status):
     functions.invoke.return_value = response({"started": True, "name": "manual-1"})
     states.describe_execution.return_value = {"status": status, "output": "{}"}
     with pytest.raises(RuntimeError, match="Busy" if status == "SUCCEEDED" else status):
+        cli.run_cycle(OUTPUTS, states=states, functions=functions)
+
+
+def test_cycle_reports_caught_maintain_error():
+    states, functions = Mock(), Mock()
+    states.list_executions.return_value = {"executions": []}
+    functions.invoke.return_value = response({"started": True, "name": "manual-1"})
+    states.describe_execution.return_value = {
+        "status": "SUCCEEDED",
+        "output": json.dumps({"maintain_error": {"Error": "MergeFailure"}}),
+    }
+    with pytest.raises(RuntimeError, match="cycle maintenance failed: MergeFailure"):
         cli.run_cycle(OUTPUTS, states=states, functions=functions)
 
 

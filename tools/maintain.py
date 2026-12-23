@@ -104,6 +104,9 @@ def run_cycle(outputs, *, states, functions, force_optimize=False, sleep=time.sl
     if status != "SUCCEEDED":
         raise RuntimeError(f"cycle {arn} ended with {status}")
     output = json.loads(execution["output"])
+    if "maintain_error" in output:
+        err = output["maintain_error"]
+        raise RuntimeError(f"cycle maintenance failed: {err.get('Error', 'unknown')}")
     if "maintain_result" not in output:
         raise RuntimeError("Busy or maintenance skipped")
     return output["maintain_result"]["value"]

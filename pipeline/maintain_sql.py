@@ -20,10 +20,14 @@ class RetentionPolicy:
                 raise ValueError(f"invalid {key}: {value!r}")
 
 
-def _table(qualified_table, suffix=""):
+def _bare_table(qualified_table):
     if not re.fullmatch(r"[A-Za-z_]\w*\.[A-Za-z_]\w*", qualified_table, re.ASCII):
         raise ValueError(f"invalid qualified table: {qualified_table!r}")
-    db, name = qualified_table.split(".")
+    return qualified_table
+
+
+def _table(qualified_table, suffix=""):
+    db, name = _bare_table(qualified_table).split(".")
     return table(db, name + suffix)
 
 
@@ -35,11 +39,13 @@ def set_properties_sql(qualified_table: str, policy: RetentionPolicy) -> str:
 
 
 def optimize_sql(qualified_table: str) -> str:
-    return f"OPTIMIZE {_table(qualified_table)} REWRITE DATA USING BIN_PACK"
+    # Athena Engine 3 requires unquoted db.table (rejects double quotes; backticks are literal).
+    return f"OPTIMIZE {_bare_table(qualified_table)} REWRITE DATA USING BIN_PACK"
 
 
 def vacuum_sql(qualified_table: str) -> str:
-    return f"VACUUM {_table(qualified_table)}"
+    # Athena Engine 3 requires unquoted db.table (rejects double quotes; backticks are literal).
+    return f"VACUUM {_bare_table(qualified_table)}"
 
 
 def files_stats_sql(qualified_table: str) -> str:
