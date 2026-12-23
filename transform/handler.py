@@ -795,7 +795,7 @@ def maintain_curated(event, *, config, athena, glue=None, remaining_ms=None, now
         config=config,
         athena=athena,
         now=clock,
-        audit_step="maintain",
+        audit_step="dbt_maintain",
     )
     return result | {key: audit[key] for key in ("status", "run_id", "deduplicated")}
 
@@ -841,12 +841,9 @@ def _audit_run(
         + int(obs_res.get("passed", 0))
     )
     rows_out = int(dim_res.get("rows_out", 0)) + int(obs_res.get("rows_out", 0))
-    bytes_scanned = (
-        int(dim_res.get("bytes_scanned", 0))
-        + int(view_res.get("bytes_scanned", 0))
-        + int(obs_res.get("bytes_scanned", 0))
-        + int(maintain_res.get("bytes_scanned", 0))
-    )
+    # The dedicated maintenance row owns its scans, even when the daily audit sees the result.
+    scan_results = (maintain_res,) if audit_step == "dbt_maintain" else (dim_res, view_res, obs_res)
+    bytes_scanned = sum(int(result.get("bytes_scanned", 0)) for result in scan_results)
     duration_ms = max(0, int((finished - started).total_seconds() * 1000))
 
     counts = {

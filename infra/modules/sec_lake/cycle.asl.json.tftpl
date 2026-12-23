@@ -292,6 +292,13 @@
           "MaxAttempts": 8
         }
       ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.maintain_error",
+          "Next": "Notify"
+        }
+      ],
       "Next": "Notify"
     },
     "Notify": {

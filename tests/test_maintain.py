@@ -17,7 +17,7 @@ from test_sec_lake_policies import LAKE, ROOT, resources
 from pipeline import cycle, maintain
 from pipeline import maintain_sql as sql
 from pipeline.detect import DetectionError
-from pipeline.merge import QueryResult
+from pipeline.merge import MergeFailure, QueryResult
 from tools import maintain as cli
 from transform import handler
 
@@ -115,7 +115,7 @@ def test_sql_properties_and_metrics():
 def test_statement_order_and_scan_deltas(data, deletes, snaps, force, optimize, vacuum):
     athena = Athena(data, deletes, snaps)
     result = maintain.maintain_tables(
-        [TABLE], athena=athena, policy=POLICY, remaining_ms=lambda: 45_000, force_optimize=force
+        [TABLE], athena=athena, policy=POLICY, remaining_ms=lambda: 60_000, force_optimize=force
     )
     expected = ["files", "snapshots", "properties"]
     if optimize:
@@ -134,7 +134,7 @@ def test_statement_order_and_scan_deltas(data, deletes, snaps, force, optimize, 
 
 def test_budget_defers_whole_tail_and_legacy_fake_has_no_counter():
     athena = Athena()
-    budget = iter([45000, 45000, 44999])
+    budget = iter([60_000] * 14 + [59_999])
     result = maintain.maintain_tables(
         maintain.dbt_tables("curated"),
         athena=athena,
@@ -151,6 +151,29 @@ def test_budget_defers_whole_tail_and_legacy_fake_has_no_counter():
     assert maintain.inspect_table(Legacy(), TABLE)["bytes_scanned"] == 0
 
 
+@pytest.mark.parametrize("completed_queries", range(1, 7))
+def test_mid_table_budget_preserves_progress_and_defers_tail(completed_queries):
+    athena = Athena()
+    budget = iter([60_000] * completed_queries + [59_999])
+    result = maintain.maintain_tables(
+        [TABLE, "curated.alerts"], athena=athena, policy=POLICY, remaining_ms=budget.__next__
+    )
+    row = result["tables"][TABLE]
+    assert row["status"] == "deferred_budget"
+    assert (
+        row["completed_steps"]
+        == ["inspect_before", "properties", "optimize", "vacuum"][: completed_queries - 1]
+    )
+    assert row["optimized"] is (completed_queries >= 4)
+    assert row["vacuumed"] is (completed_queries >= 5)
+    assert row["duration_ms"] >= 0
+    assert len(athena.calls) == completed_queries
+    assert row["bytes_scanned"] == result["bytes_scanned"] == completed_queries * 11
+    assert result["tables"]["curated.alerts"] == {"status": "deferred_budget"}
+    assert result["tables_deferred"] == 2
+    assert result["tables_maintained"] == 0
+
+
 def cycle_run(state, athena, sns):
     return maintain.maintain_cycle(
         EVENT | {"step": "maintain"},
@@ -161,6 +184,40 @@ def cycle_run(state, athena, sns):
         now=lambda: NOW,
         remaining_ms=lambda: 300000,
     )
+
+
+def test_mid_table_query_timeout_still_audits_cycle():
+    state, athena, sns = State(active_execution="self"), Athena(), Mock()
+    execute = athena.execute
+
+    def timeout_on_vacuum(statement, **kwargs):
+        if kwargs["check"] == "vacuum":
+            raise MergeFailure("query_timeout", TABLE)
+        return execute(statement, **kwargs)
+
+    athena.execute = timeout_on_vacuum
+    result = cycle_run(state, athena, sns)
+    row = result["tables"][TABLE]
+    assert row["status"] == "deferred_budget"
+    assert row["completed_steps"] == ["inspect_before", "properties", "optimize"]
+    assert row["optimized"] and not row["vacuumed"]
+    assert row["duration_ms"] >= 0
+    assert row["bytes_scanned"] == result["bytes_scanned"] == 44
+    assert result["tables_deferred"] == 6
+    assert result["tables_optimized"] == 1
+    assert result["tables_vacuumed"] == 0
+    assert len(athena.calls) == 5
+    assert "'cycle_maintain', 'succeeded'" in athena.calls[-1][0]
+    assert ", 44, 0," in athena.calls[-1][0]
+    assert state.receipts["AUDIT#self#cycle_maintain"]["completed_at"]
+    sns.publish.assert_not_called()
+
+
+def test_other_merge_failures_propagate():
+    athena = Athena()
+    athena.execute = Mock(side_effect=MergeFailure("files:athena_failed", TABLE))
+    with pytest.raises(MergeFailure, match="files:athena_failed"):
+        maintain.maintain_tables([TABLE], athena=athena, policy=POLICY, remaining_ms=lambda: 90_000)
 
 
 def test_claim_failure_before_queries_and_safe_ops_alert():
@@ -188,10 +245,10 @@ def test_cycle_owner_and_receipt():
         "ops.run_log",
     ]
     assert out["bytes_scanned"] == 6 * 7 * 11
-    assert state.receipts["AUDIT#self#maintain"]["completed_at"]
+    assert state.receipts["AUDIT#self#cycle_maintain"]["completed_at"]
     assert cycle_run(state, athena, sns) == out
     assert len(athena.calls) == 43
-    assert "'self', 'cycle', 'maintain', 'succeeded'" in athena.calls[-1][0]
+    assert "'self', 'cycle', 'cycle_maintain', 'succeeded'" in athena.calls[-1][0]
     assert ", 462, 0," in athena.calls[-1][0]
     sns.publish.assert_not_called()
 
@@ -214,14 +271,19 @@ def test_dbt_handler_owner_dedup_and_audit_total(monkeypatch):
     assert first["bytes_scanned"] == 231
     assert handler.lambda_handler(event, None)["deduplicated"]
     inserts = [s for s, _, check in athena.calls if check == "audit"]
-    assert len(inserts) == 1 and "'daily_dbt', 'maintain', 'succeeded'" in inserts[0]
+    assert len(inserts) == 1 and "'daily_dbt', 'dbt_maintain', 'succeeded'" in inserts[0]
+    assert ", 231," in inserts[0]
+    assert "step = 'dbt_maintain'" in athena.calls[-1][0]
+    athena.audited = False  # The daily step has no receipt yet.
     out = handler.audit_run(
         event | {"observations_result": {"bytes_scanned": 9}, "maintain_result": first},
         config=DBT,
         athena=athena,
     )
-    assert out["bytes_scanned"] == 240
-    assert "step = 'daily_dbt'" in athena.calls[-1][0]
+    assert out["bytes_scanned"] == 9
+    assert "step = 'daily_dbt'" in athena.calls[-2][0]
+    assert "'daily_dbt', 'daily_dbt', 'succeeded'" in athena.calls[-1][0]
+    assert ", 9, 0," in athena.calls[-1][0]
 
 
 def test_manual_override_and_strict_validation():

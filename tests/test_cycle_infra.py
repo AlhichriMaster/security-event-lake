@@ -199,7 +199,12 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         }
         assert task["ResultSelector"] == {"value.$": "$.Payload"}
         assert task["ResultPath"] == paths[name]
-        assert "Catch" not in task  # all task function errors propagate, including merge quality
+        if name == "Maintain":
+            assert task["Catch"] == [
+                {"ErrorEquals": ["States.ALL"], "ResultPath": "$.maintain_error", "Next": "Notify"}
+            ]
+        else:
+            assert "Catch" not in task
         expected_retries = [
             {
                 "ErrorEquals": [
@@ -255,16 +260,19 @@ def read_path(data, path):
 
 
 @pytest.mark.parametrize(
-    "busy,skip,hourly",
+    "busy,skip,hourly,maintain_fails",
     [
-        (True, False, False),
-        (False, False, False),
-        (False, False, True),
-        (False, True, False),
-        (False, True, True),
+        (True, False, False, False),
+        (False, False, False, False),
+        (False, False, True, False),
+        (False, True, False, False),
+        (False, True, True, False),
+        pytest.param(False, False, True, True, id="maintain-failure"),
     ],
 )
-def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, hourly):
+def test_rendered_state_paths_preserve_data_and_order(
+    definition, busy, skip, hourly, maintain_fails
+):
     # Walk the actual ASL choice/result paths and evaluate the real pure decision.
     data = {
         "slot": "2026-12-13T14:00:00Z" if hourly else "2026-12-13T14:05:00Z",
@@ -308,9 +316,20 @@ def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, ho
             value = {"rules": {}}
         elif name == "AssignAlerts":
             value = {"assigned": 0}
+        elif name == "Maintain":
+            if maintain_fails:
+                catch = task["Catch"][0]
+                data[catch["ResultPath"].removeprefix("$.")] = {"Error": "MaintenanceFailure"}
+                name = catch["Next"]
+                continue
+            value = {"tables_maintained": 6}
         elif name == "Notify":
             value = {"sent": 0}
         elif name == "MarkSuccess":
+            if maintain_fails:
+                assert data["maintain_error"]["Error"] == "MaintenanceFailure"
+                assert "maintain_result" not in data
+                assert data["notify_result"]["value"] == {"sent": 0}
             assert data["decision_result"]["value"]["detection_ran"] is not skip
             value = {"status": "succeeded"}
         if task["Type"] == "Task":

@@ -6,10 +6,11 @@ import os
 import time
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from functools import partial
 
 from pipeline import maintain_sql as sql
 from pipeline.maintain_sql import RetentionPolicy
-from pipeline.merge import Athena
+from pipeline.merge import Athena, MergeFailure
 
 DEFAULT_CYCLE_POLICY = RetentionPolicy(259200, 5, 50, 5, 2)
 DEFAULT_DBT_POLICY = RetentionPolicy(604800, 3, 50, 5, 2)
@@ -62,12 +63,12 @@ def _execute(athena, name, statement, check, *, read=False):
 
 
 def inspect_table(athena, qualified_table) -> dict:
-    files, scanned = _execute(
-        athena, qualified_table, sql.files_stats_sql(qualified_table), "files", read=True
-    )
-    snapshots, extra = _execute(
-        athena, qualified_table, sql.snapshots_stats_sql(qualified_table), "snapshots", read=True
-    )
+    return _inspect_table(qualified_table, partial(_execute, athena, qualified_table))
+
+
+def _inspect_table(name, execute):
+    files, scanned = execute(sql.files_stats_sql(name), "files", read=True)
+    snapshots, extra = execute(sql.snapshots_stats_sql(name), "snapshots", read=True)
     keys = (
         "data_file_count",
         "delete_file_count",
@@ -97,14 +98,18 @@ def maintain_tables(
     athena,
     policy,
     remaining_ms,
-    min_remaining_ms=45_000,
+    min_remaining_ms=60_000,
     existing_tables=None,
     force_optimize=False,
 ) -> dict:
+    def execute(name, statement, check, *, read=False):
+        if remaining_ms() < min_remaining_ms:
+            raise MergeFailure("query_timeout", name)
+        return _execute(athena, name, statement, check, read=read)
+
     results = {}
     deferred = False
     for name in tables:
-        deferred = deferred or remaining_ms() < min_remaining_ms
         if deferred:
             results[name] = {"status": "deferred_budget"}
             continue
@@ -112,29 +117,36 @@ def maintain_tables(
             results[name] = {"status": "skipped_missing"}
             continue
         started = time.monotonic()
-        before = inspect_table(athena, name)
-        optimize = (
-            before["data_file_count"] >= policy.optimize_rewrite_data_file_threshold
-            or before["delete_file_count"] >= policy.optimize_rewrite_delete_file_threshold
-            or (force_optimize and before["data_file_count"] > 0)
-        )
-        vacuum = before["snapshot_count"] > 0
-        statements = {"properties": sql.set_properties_sql(name, policy)}
-        if optimize:
-            statements["optimize"] = sql.optimize_sql(name)
-        if vacuum:
-            statements["vacuum"] = sql.vacuum_sql(name)
-        scanned = sum(
-            _execute(athena, name, query, check)[1] for check, query in statements.items()
-        )
-        after = inspect_table(athena, name)
-        results[name] = {
-            "status": "maintained",
-            "before": before,
-            "after": after,
-            "optimized": optimize,
-            "vacuumed": vacuum,
-            "bytes_scanned": scanned + before["bytes_scanned"] + after["bytes_scanned"],
+        initial_bytes = getattr(athena, "bytes_scanned", 0)
+        completed = []
+        row = {}
+        run = partial(execute, name)
+        try:
+            before = row["before"] = _inspect_table(name, run)
+            completed.append("inspect_before")
+            run(sql.set_properties_sql(name, policy), "properties")
+            completed.append("properties")
+            if (
+                before["data_file_count"] >= policy.optimize_rewrite_data_file_threshold
+                or before["delete_file_count"] >= policy.optimize_rewrite_delete_file_threshold
+                or (force_optimize and before["data_file_count"] > 0)
+            ):
+                run(sql.optimize_sql(name), "optimize")
+                completed.append("optimize")
+            if before["snapshot_count"] > 0:
+                run(sql.vacuum_sql(name), "vacuum")
+                completed.append("vacuum")
+            row["after"] = _inspect_table(name, run)
+            row["status"] = "maintained"
+        except MergeFailure as exc:
+            if exc.check != "query_timeout":
+                raise
+            deferred = True
+            row.update(status="deferred_budget", completed_steps=completed)
+        results[name] = row | {
+            "optimized": "optimize" in completed,
+            "vacuumed": "vacuum" in completed,
+            "bytes_scanned": getattr(athena, "bytes_scanned", 0) - initial_bytes,
             "duration_ms": int((time.monotonic() - started) * 1000),
         }
     rows = results.values()
@@ -160,7 +172,7 @@ def maintain_cycle(event, *, config, athena, state, sns, now, remaining_ms) -> d
         if not isinstance(event.get("execution_arn"), str) or not event["execution_arn"]:
             raise ValueError("missing execution ARN")
         check_claim(state, event["execution_arn"])
-        receipt = read_audit(state, event, "maintain")
+        receipt = read_audit(state, event, "cycle_maintain")
         if receipt:
             return json.loads(receipt["guard_result"])
         started = now()
@@ -180,7 +192,7 @@ def maintain_cycle(event, *, config, athena, state, sns, now, remaining_ms) -> d
             "succeeded",
             summary,
             state=state,
-            step="maintain",
+            step="cycle_maintain",
             merge=result,
             result=json.dumps(result, separators=(",", ":")),
         )

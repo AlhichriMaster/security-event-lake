@@ -380,6 +380,7 @@ def test_transform_handler_build_and_audit(tmp_path):
         },
         config=cfg,
         athena=audit_athena,
+        maintain_result={"bytes_scanned": 123},
         now=lambda: datetime(2026, 12, 16, 5, 1, 5, tzinfo=UTC),
     )
     assert audit_out["status"] == "succeeded"
@@ -772,7 +773,7 @@ def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path, m
     )
     assert audit_res["audit"]["run_id"] == airflow_run_id
     assert audit_res["audit"]["rows_out"] == 7
-    assert audit_res["audit"]["bytes_scanned"] == 1024 + 123
+    assert audit_res["audit"]["bytes_scanned"] == 1024
     assert not state_dir.exists()
 
 
