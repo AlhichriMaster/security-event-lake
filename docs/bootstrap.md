@@ -342,3 +342,19 @@ Terraform state, uploads only to the replay CloudTrail prefix, reads receipts
 and detection state, and starts and monitors the cycle and daily dbt jobs.
 Baseline-dependent rules trigger a warm-up when needed. Review the JSON summary
 for missing or unexpected rules and missing alerts.
+
+## Real AWS recovery checks in security-replay
+
+After deploying the replay stack, run `make recovery PROFILE=<security-profile>`
+with no other replay writers running. This uses real AWS resources, sends test
+alerts and deliberately aborts executions. It may build the dbt baseline first.
+Use `SCENARIO=baseline`, `abort-detect`, `abort-project` or `orphan-fence` to
+select one case. Every recovery case first runs an uninterrupted baseline
+and compares DynamoDB state and reader-visible Iceberg projections against it.
+
+The replay-only `sec-replay-orphan-probe` Lambda starts a fixed read-only
+Athena query and times out after 10 seconds. The suite checks that the guard
+initially reports a busy writer, then cancels the aged query and logs the
+fence. Allow at least six minutes for this case. If the query finishes early,
+retry with `uv run python -m tools.recovery --scenario orphan-fence --iterations 9000`
+(up to 10000, default 4500). The default `--orphan-margin` is 10 seconds.

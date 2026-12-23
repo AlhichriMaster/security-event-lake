@@ -16,6 +16,7 @@ help:
 	@echo "make project-requeue ENV=<security-live|security-replay> [KIND=alerts|detections]  re-project items"
 	@echo "make capture NAME=… START=… END=… MAPPING=…|OUT=… [TECHNIQUE=… EXPECTED=… FORCE=1]  capture Stratus CloudTrail events"
 	@echo "make replay CAPTURE=<name|all> [EXPECTED=…]  replay a capture into security-replay"
+	@echo "make recovery [SCENARIO=all] [PROFILE=...]  exercise real AWS recovery in security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
 	@echo "make measure ENV=<security-live|security-replay> [HOURS=24] [PROFILE=...] [MARKDOWN=1]  measure Athena bytes, SFN transitions, and durations"
 	@echo "make iam-snapshot ENV=security-live [PROFILE=...]  invoke cross-account IAM inventory snapshot"
@@ -142,6 +143,10 @@ capture: export ACCOUNT_ID := $(ACCOUNT_ID)
 capture: export FORCE := $(FORCE)
 capture:
 	@uv run --no-sync python -m tools.capture
+
+.PHONY: recovery
+recovery:
+	@uv run --no-sync python -m tools.recovery
 
 .PHONY: replay
 replay: export REPLAY_SOURCE := $(REPLAY_SOURCE)

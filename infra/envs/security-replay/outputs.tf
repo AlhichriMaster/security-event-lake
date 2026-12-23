@@ -157,3 +157,8 @@ output "ci_replay_role_arn" {
   description = "GitHub OIDC role for the weekly replay and capture assertions."
   value       = aws_iam_role.ci_replay.arn
 }
+
+output "orphan_probe_function_name" {
+  description = "Replay-only Lambda for testing the writer query fence."
+  value       = aws_lambda_function.orphan_probe.function_name
+}
