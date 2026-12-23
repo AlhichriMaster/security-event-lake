@@ -1,0 +1,35 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AthenaWriterStart",
+      "Effect": "Allow",
+      "Action": ["athena:StartQueryExecution", "athena:GetQueryExecution"],
+      "Resource": "arn:aws:athena:us-east-1:111111111111:workgroup/sec-replay-writer"
+    },
+    {
+      "Sid": "AthenaResultsObjects",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject"],
+      "Resource": "arn:aws:s3:::sec-replay-platform-abcd1234/athena-results/writer/*"
+    },
+    {
+      "Sid": "AthenaResultsBucketLocation",
+      "Effect": "Allow",
+      "Action": ["s3:GetBucketLocation"],
+      "Resource": "arn:aws:s3:::sec-replay-platform-abcd1234"
+    },
+    {
+      "Sid": "ReplayLakeKey",
+      "Effect": "Allow",
+      "Action": ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"],
+      "Resource": "arn:aws:kms:us-east-1:111111111111:key/replay-key"
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-orphan-probe:log-stream:*"
+    }
+  ]
+}
