@@ -51,7 +51,7 @@ scenario totals are authored scenario specifications.
 | Unusual API call | None | [S3](#s3), [S12](#s12), [S13](#s13), [S14](#s14), [S15](#s15), [S19](#s19), [S35](#s35), [S57](#s57) | 8 | synthetic only |
 | Logging tampering | [S43](#s43), [S44](#s44), [S46](#s46), [S47](#s47), [S58](#s58), [S59](#s59) | None | 4 | partly covered |
 | Root account use | [S1](#s1), [S20](#s20), [S21](#s21), [S38](#s38), [S54](#s54), [S55](#s55), [S56](#s56) (allow-list applies) | None | 6 | partly covered |
-| Discovery burst | [S30](#s30), [S36](#s36), [S51](#s51), [S53](#s53) | [S39](#s39), [S50](#s50), [S58](#s58) | 6 | partly covered |
+| Discovery burst | [S30](#s30), [S36](#s36), [S51](#s51), [S53](#s53) | [S39](#s39), [S50](#s50), [S58](#s58) | 8 | partly covered |
 | Key used from new place | None | [S3](#s3), [S53](#s53), [S57](#s57) | 9 | synthetic only |
 | GuardDuty correlation | None | [S3](#s3), [S26](#s26), [S47](#s47), [S58](#s58) | 10 | synthetic only |
 
@@ -222,8 +222,8 @@ Use these real root events, including failed ConsoleLogin attempts. The report p
 
 | Case | Coverage and event-time / staging recipe |
 | --- | --- |
-| `fires` | [S30](#s30), [S36](#s36), [S51](#s51) and [S53](#s53) meet at least one branch. |
-| `quiet` | [S39](#s39), [S50](#s50) and [S58](#s58) are below both thresholds. |
+| `fires` | Synthetic `discovery_burst_fires`: modelled on [S30](#s30), [S36](#s36), [S51](#s51) and [S53](#s53) (uncommitted); exercises 30 distinct discovery operations and 20 denied calls across all four error codes. |
+| `quiet` | Synthetic `discovery_burst_quiet`: modelled on [S39](#s39), [S50](#s50) and [S58](#s58) (29 distinct discovery ops, 19 denied calls, and 35 repeated calls to a single op). Real near-miss [S58](#s58) is verified directly in `tests/test_rules.py`. |
 | `threshold_minus_1` | Synthetic `discovery_burst_threshold_minus_1`: independent principal streams at t + i seconds contain 29 distinct successful discovery operations or 19 denied non-discovery calls; both quiet. Real denied-window evidence: [S51](#s51) and [S53](#s53) each report a 19-count window for a principal. |
 | `threshold_exact` | Synthetic `discovery_burst_threshold_exact`: independent streams at t + i seconds contain 30 distinct successful discovery operations or 20 denied non-discovery calls; one crossing each. Real evidence: [S30](#s30) has one 30-operation window; [S51](#s51) has one 20-denial window for a principal. |
 | `threshold_plus_1` | Synthetic `discovery_burst_threshold_plus_1`: independent streams at t + i seconds contain 31 distinct successful discovery operations or 21 denied non-discovery calls; one crossing each. [S30](#s30) reports one 31-operation window and one distinct-operation crossing; no cited source proves a 21-denial window. |
@@ -351,6 +351,8 @@ inside the recomputation horizon and baseline models fresh before assertions.
 
 ### Discovery burst
 
+- `discovery_burst_fires`
+- `discovery_burst_quiet`
 - `discovery_burst_threshold_minus_1`
 - `discovery_burst_threshold_exact`
 - `discovery_burst_threshold_plus_1`

@@ -2,6 +2,11 @@
 -- List, Describe, or Get service:operation pairs or >= $param_min_denied
 -- AccessDenied-family errors per principal within a $param_window_minutes-minute
 -- preceding range window. Columns follow docs/data-dictionary.md.
+--
+-- Distinct-op counting coalesces each (account_id, principal_key, operation)
+-- into maximal runs whose consecutive event gaps are <= window_minutes; an
+-- operation appears in [t - window, t] iff some run satisfies
+-- run_start <= t <= run_end + window (exact, avoiding event-to-event blowup).
 WITH scoped_api AS (
   SELECT
     event_uid,
@@ -39,6 +44,75 @@ discovery_events AS (
     OR event_name LIKE 'Describe%'
     OR event_name LIKE 'Get%'
 ),
+discovery_op_times AS (
+  SELECT DISTINCT
+    account_id,
+    principal_key,
+    operation,
+    event_time
+  FROM discovery_events
+),
+discovery_op_gaps AS (
+  SELECT
+    account_id,
+    principal_key,
+    operation,
+    event_time,
+    CASE
+      WHEN lag(event_time) OVER (
+        PARTITION BY account_id, principal_key, operation
+        ORDER BY event_time ASC
+      ) IS NULL
+      OR lag(event_time) OVER (
+        PARTITION BY account_id, principal_key, operation
+        ORDER BY event_time ASC
+      ) < event_time - INTERVAL '1' MINUTE * $param_window_minutes
+      THEN 1
+      ELSE 0
+    END AS is_new_run
+  FROM discovery_op_times
+),
+discovery_op_run_ids AS (
+  SELECT
+    account_id,
+    principal_key,
+    operation,
+    event_time,
+    sum(is_new_run) OVER (
+      PARTITION BY account_id, principal_key, operation
+      ORDER BY event_time ASC
+      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+    ) AS run_id
+  FROM discovery_op_gaps
+),
+discovery_op_runs AS (
+  SELECT
+    account_id,
+    principal_key,
+    operation,
+    min(event_time) AS run_start,
+    max(event_time) AS run_end
+  FROM discovery_op_run_ids
+  GROUP BY account_id, principal_key, operation, run_id
+),
+discovery_event_stats AS (
+  SELECT
+    account_id,
+    principal_key,
+    event_uid,
+    event_time,
+    count(*) OVER (
+      PARTITION BY account_id, principal_key
+      ORDER BY event_time ASC
+      RANGE BETWEEN INTERVAL '1' MINUTE * $param_window_minutes PRECEDING AND CURRENT ROW
+    ) AS window_event_count,
+    max(_staged_at) OVER (
+      PARTITION BY account_id, principal_key
+      ORDER BY event_time ASC
+      RANGE BETWEEN INTERVAL '1' MINUTE * $param_window_minutes PRECEDING AND CURRENT ROW
+    ) AS window_max_staged_at
+  FROM discovery_events
+),
 discovery_windowed AS (
   SELECT
     e.account_id,
@@ -46,17 +120,23 @@ discovery_windowed AS (
     CAST('distinct_ops' AS varchar) AS burst_type,
     e.event_uid,
     e.event_time,
-    count(DISTINCT p.operation) AS window_count,
-    count(*) AS window_event_count,
-    max(p._staged_at) AS window_max_staged_at
-  FROM discovery_events AS e
-  INNER JOIN discovery_events AS p
-    ON p.account_id = e.account_id
-    AND p.principal_key = e.principal_key
-    AND p.event_time >= e.event_time - INTERVAL '1' MINUTE * $param_window_minutes
-    AND p.event_time <= e.event_time
+    count(DISTINCT r.operation) AS window_count,
+    e.window_event_count,
+    e.window_max_staged_at
+  FROM discovery_event_stats AS e
+  INNER JOIN discovery_op_runs AS r
+    ON r.account_id = e.account_id
+    AND r.principal_key = e.principal_key
+    AND r.run_start <= e.event_time
+    AND e.event_time <= r.run_end + INTERVAL '1' MINUTE * $param_window_minutes
   WHERE e.event_time >= $anchor_start - INTERVAL '1' MINUTE * $param_window_minutes
-  GROUP BY e.account_id, e.principal_key, e.event_uid, e.event_time
+  GROUP BY
+    e.account_id,
+    e.principal_key,
+    e.event_uid,
+    e.event_time,
+    e.window_event_count,
+    e.window_max_staged_at
 ),
 discovery_with_prev AS (
   SELECT
@@ -98,6 +178,7 @@ denied_events AS (
     event_time,
     account_id,
     principal_key,
+    concat(event_source, ':', event_name) AS operation,
     _staged_at
   FROM scoped_api
   WHERE error_code IS NOT NULL
@@ -171,6 +252,7 @@ branch_events AS (
     account_id,
     principal_key,
     CAST('distinct_ops' AS varchar) AS burst_type,
+    operation,
     event_uid,
     event_time
   FROM discovery_events
@@ -179,11 +261,12 @@ branch_events AS (
     account_id,
     principal_key,
     CAST('denied' AS varchar) AS burst_type,
+    operation,
     event_uid,
     event_time
   FROM denied_events
 ),
-crossing_evidence_ranked AS (
+crossing_evidence_deduped AS (
   SELECT
     c.account_id,
     c.principal_key,
@@ -193,13 +276,14 @@ crossing_evidence_ranked AS (
     c.window_event_count,
     c.window_max_staged_at,
     f.event_uid AS evidence_uid,
+    f.event_time AS evidence_time,
     row_number() OVER (
-      PARTITION BY c.account_id, c.principal_key, c.burst_type, c.event_uid
+      PARTITION BY c.account_id, c.principal_key, c.burst_type, c.event_uid, f.operation
       ORDER BY
         CASE WHEN f.event_uid = c.event_uid THEN 0 ELSE 1 END ASC,
         f.event_time DESC,
         f.event_uid ASC
-    ) AS ev_rn
+    ) AS op_rn
   FROM crossings AS c
   INNER JOIN branch_events AS f
     ON c.account_id = f.account_id
@@ -207,6 +291,26 @@ crossing_evidence_ranked AS (
     AND c.burst_type = f.burst_type
     AND f.event_time >= c.event_time - INTERVAL '1' MINUTE * $param_window_minutes
     AND f.event_time <= c.event_time
+),
+crossing_evidence_ranked AS (
+  SELECT
+    account_id,
+    principal_key,
+    burst_type,
+    event_uid,
+    event_time,
+    window_event_count,
+    window_max_staged_at,
+    evidence_uid,
+    row_number() OVER (
+      PARTITION BY account_id, principal_key, burst_type, event_uid
+      ORDER BY
+        CASE WHEN evidence_uid = event_uid THEN 0 ELSE 1 END ASC,
+        CASE WHEN burst_type = 'distinct_ops' AND op_rn = 1 THEN 0 ELSE 1 END ASC,
+        evidence_time DESC,
+        evidence_uid ASC
+    ) AS ev_rn
+  FROM crossing_evidence_deduped
 ),
 crossing_evidence AS (
   SELECT

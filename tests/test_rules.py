@@ -1441,23 +1441,53 @@ def test_discovery_burst_allow_lists_peers_both_branches_cap_and_retraction():
     )
     assert len(eval_staged(st_peers)) == 2
 
-    cap_crossing_uid = "55555555-5555-4555-8555-000000000419"
-    cap_recs = [
-        mk(
-            f"55555555-5555-4555-8555-0000000004{i:02d}",
-            fmt(base_dt + timedelta(seconds=10 if i >= 19 else 0)),
-            "cap-user",
-            "ec2.amazonaws.com",
-            "RunInstances",
-            error_code="AccessDenied",
-        )
-        for i in range(60)
-    ]
+    cap_crossing_uid = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+    # 29 distinct ops at t=0s + 30 repeated calls to List00 at t=5s (still 29 distinct -> no cross),
+    # then the 30th distinct op at t=10s with a lexically largest UID (sorts past index 50).
+    # Proves raw SQL caps at 50 AND crossing-first + distinct-op-first ranking keeps all 30 ops.
+    cap_recs = (
+        [
+            mk(
+                f"11111111-1111-4111-8111-0000000000{i:02d}",
+                fmt(base_dt),
+                "cap-user",
+                "ec2.amazonaws.com",
+                f"List{i:02d}",
+            )
+            for i in range(29)
+        ]
+        + [
+            mk(
+                f"22222222-2222-4222-8222-0000000000{i:02d}",
+                fmt(base_dt + timedelta(seconds=5)),
+                "cap-user",
+                "ec2.amazonaws.com",
+                "List00",
+            )
+            for i in range(30)
+        ]
+        + [
+            mk(
+                cap_crossing_uid,
+                fmt(base_dt + timedelta(seconds=10)),
+                "cap-user",
+                "ec2.amazonaws.com",
+                "List29",
+            )
+        ]
+    )
     st_cap = fixtures.Staged()
     st_cap.stage(cap_recs, staged_at)
     h_cap, r_cap = duckdb_engine(rule, slot, st_cap)
     anchor_start, anchor_end = detect.horizon(slot, fixtures.CONFIG)
     assert len(r_cap) == 1
+    raw_evidence = json.loads(r_cap[0][h_cap.index("evidence_event_uids")])
+    assert len(raw_evidence) == 50
+    assert cap_crossing_uid in raw_evidence
+    # Distinct-op-first ranking guarantees all 29 earlier distinct ops appear in evidence
+    # despite 30 more-recent duplicate List00 calls.
+    distinct_first_uids = {f"11111111-1111-4111-8111-0000000000{i:02d}" for i in range(1, 29)}
+    assert distinct_first_uids <= set(raw_evidence)
     occ_cap = detect.occurrence(rule, h_cap, r_cap[0], anchor_start, anchor_end)
     assert occ_cap["event_count"] == 60
     assert len(occ_cap["evidence_event_uids"]) == 50
