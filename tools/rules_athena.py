@@ -150,6 +150,19 @@ def create_obs_principal_operation_daily_sql(database, bucket):
     )
 
 
+def create_obs_key_location_daily_sql(database, bucket):
+    columns = ", ".join(
+        f"`{column['name']}` {DDL_TYPES[column['type']]}"
+        for column in fixtures.OBS_KEY_LOCATION_DAILY_COLUMNS
+    )
+    return (
+        f"CREATE TABLE `{database}`.`obs_key_location_daily` ({columns}) "
+        "PARTITIONED BY (obs_date) "
+        f"LOCATION 's3://{bucket}/warehouse/{database}/obs_key_location_daily/' "
+        "TBLPROPERTIES ('table_type'='ICEBERG')"
+    )
+
+
 def create_view_sql(database, view_name):
     body = geo_enrichment.render_view_sql(view_name, staged_db=database, curated_db=database)
     return f"CREATE OR REPLACE VIEW {table(database, view_name)} AS\n{body}"
@@ -177,6 +190,14 @@ def insert_obs_principal_operation_daily_sql(database, rows):
         "(" + ", ".join(value_sql(row[c["name"]], c["type"]) for c in columns) + ")" for row in rows
     )
     return f"INSERT INTO {table(database, 'obs_principal_operation_daily')} VALUES\n{values}"
+
+
+def insert_obs_key_location_daily_sql(database, rows):
+    columns = fixtures.OBS_KEY_LOCATION_DAILY_COLUMNS
+    values = ",\n".join(
+        "(" + ", ".join(value_sql(row[c["name"]], c["type"]) for c in columns) + ")" for row in rows
+    )
+    return f"INSERT INTO {table(database, 'obs_key_location_daily')} VALUES\n{values}"
 
 
 class Runner:
@@ -284,10 +305,11 @@ def athena_engine(runner, config):
     inserted = {name: set() for name in fixtures.STAGED}
     geo_inserted = False
     prev_obs = None
+    prev_obs_key = None
     touched = set()
 
     def engine(rule, slot, staged):
-        nonlocal geo_inserted, prev_obs
+        nonlocal geo_inserted, prev_obs, prev_obs_key
         if staged.geo_ranges and not geo_inserted:
             for start in range(0, len(staged.geo_ranges), INSERT_BATCH):
                 batch = staged.geo_ranges[start : start + INSERT_BATCH]
@@ -313,6 +335,22 @@ def athena_engine(runner, config):
                     "insert obs_principal_operation_daily",
                 )
             prev_obs = list(staged.obs_principal_operation_daily)
+        if staged.obs_key_location_daily != prev_obs_key:
+            obs_db = config.curated_db or config.staged_db
+            if prev_obs_key:
+                touched.add("obs_key_location_daily")
+                runner.query(
+                    f"DELETE FROM {table(obs_db, 'obs_key_location_daily')}",
+                    "reset obs_key_location_daily",
+                )
+            for start in range(0, len(staged.obs_key_location_daily), INSERT_BATCH):
+                batch = staged.obs_key_location_daily[start : start + INSERT_BATCH]
+                touched.add("obs_key_location_daily")
+                runner.query(
+                    insert_obs_key_location_daily_sql(obs_db, batch),
+                    "insert obs_key_location_daily",
+                )
+            prev_obs_key = list(staged.obs_key_location_daily)
         for name, rows in staged.tables.items():
             new = [(key, row) for key, row in rows.items() if key not in inserted[name]]
             for start in range(0, len(new), INSERT_BATCH):
@@ -396,6 +434,11 @@ def run(athena, s3, workgroup, database, rules, out=sys.stdout):
         runner.query(
             create_obs_principal_operation_daily_sql(database, bucket),
             "create obs_principal_operation_daily",
+        )
+        created.append("obs_key_location_daily")
+        runner.query(
+            create_obs_key_location_daily_sql(database, bucket),
+            "create obs_key_location_daily",
         )
         for view_name in detect.CURATED_VIEWS:
             created_views.append(view_name)
@@ -488,7 +531,13 @@ def cleanup_only(athena, s3, workgroup, database, out=sys.stdout):
         s3,
         bucket_of(output),
         database,
-        [None, *fixtures.STAGED, "geo_ranges", "obs_principal_operation_daily"],
+        [
+            None,
+            *fixtures.STAGED,
+            "geo_ranges",
+            "obs_principal_operation_daily",
+            "obs_key_location_daily",
+        ],
         out,
         views=detect.CURATED_VIEWS,
     )

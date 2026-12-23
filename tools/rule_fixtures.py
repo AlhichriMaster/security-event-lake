@@ -9,6 +9,7 @@ and the produced occurrences must equal the case's `expect` for that cycle.
 """
 
 import hashlib
+import ipaddress
 import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -77,6 +78,22 @@ OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS = (
     {"name": "first_event_time", "type": "timestamp"},
     {"name": "last_event_time", "type": "timestamp"},
     {"name": "max_staged_at", "type": "timestamp"},
+    {"name": "_run_id", "type": "string"},
+    {"name": "_built_at", "type": "timestamp"},
+    {"name": "_source_start_date", "type": "date"},
+    {"name": "_source_end_date", "type": "date"},
+)
+OBS_KEY_LOCATION_DAILY_COLUMNS = (
+    {"name": "obs_date", "type": "date"},
+    {"name": "account_id", "type": "string"},
+    {"name": "access_key_id", "type": "string"},
+    {"name": "location_kind", "type": "string"},
+    {"name": "location_value", "type": "string"},
+    {"name": "event_count", "type": "bigint"},
+    {"name": "first_event_time", "type": "timestamp"},
+    {"name": "last_event_time", "type": "timestamp"},
+    {"name": "max_staged_at", "type": "timestamp"},
+    {"name": "geo_version", "type": "string"},
     {"name": "_run_id", "type": "string"},
     {"name": "_built_at", "type": "timestamp"},
     {"name": "_source_start_date", "type": "date"},
@@ -168,6 +185,7 @@ class Staged:
         self.tables = {name: {} for name in STAGED}
         self.geo_ranges = []
         self.obs_principal_operation_daily = []
+        self.obs_key_location_daily = []
 
     def stage_geo(self, entries, *, built_at="2026-12-10T00:00:00Z"):
         built = utc(built_at)
@@ -178,7 +196,9 @@ class Staged:
                 raise FixtureError(f"invalid CIDR network in geo entry: {entry['network']!r}")
             network, start_int, end_int, start_b16, end_b16 = parsed
             version = entry.get("geo_version", "city=fixture-v1;asn=fixture-v1")
-            if entry.get("geo_lat") is not None and entry.get("geo_lon") is not None:
+            if entry.get("geo_country") is not None or (
+                entry.get("geo_lat") is not None and entry.get("geo_lon") is not None
+            ):
                 for b16 in range(start_b16, end_b16 + 1):
                     self.geo_ranges.append(
                         {
@@ -189,8 +209,16 @@ class Staged:
                             "network": network,
                             "geo_country": entry.get("geo_country"),
                             "geo_city": entry.get("geo_city"),
-                            "geo_lat": float(entry["geo_lat"]),
-                            "geo_lon": float(entry["geo_lon"]),
+                            "geo_lat": (
+                                float(entry["geo_lat"])
+                                if entry.get("geo_lat") is not None
+                                else None
+                            ),
+                            "geo_lon": (
+                                float(entry["geo_lon"])
+                                if entry.get("geo_lon") is not None
+                                else None
+                            ),
                             "asn": None,
                             "asn_org": None,
                             "geo_version": version,
@@ -314,6 +342,114 @@ class Staged:
             )
         ]
 
+    def rebuild_obs_key_location_daily(self, *, built_through, built_at):
+        """Aggregate geo-enriched staged api_activity matching obs_key_location_daily.sql."""
+        city_by_bucket = {}
+        asn_by_bucket = {}
+        for geo in self.geo_ranges:
+            target = city_by_bucket if geo["range_kind"] == "city" else asn_by_bucket
+            target.setdefault(geo["ip_bucket_16"], []).append(geo)
+        groups = {}
+        for row in self.tables["api_activity"].values():
+            event_time = row.get("event_time")
+            account_id = row.get("account_id")
+            access_key_id = row.get("access_key_id")
+            if event_time is None or not account_id or not access_key_id:
+                continue
+            obs_date = event_time.astimezone(UTC).date()
+            if obs_date > built_through:
+                continue
+            src_ip = row.get("src_ip")
+            city_matches = [None]
+            asn_matches = [None]
+            if isinstance(src_ip, str):
+                try:
+                    ip_int = int(ipaddress.IPv4Address(src_ip))
+                except ipaddress.AddressValueError:
+                    ip_int = None
+                if ip_int is not None:
+                    b16 = ip_int >> 16
+                    matched_cities = [
+                        g
+                        for g in city_by_bucket.get(b16, ())
+                        if g["ip_start_int"] <= ip_int <= g["ip_end_int"]
+                    ]
+                    matched_asns = [
+                        g
+                        for g in asn_by_bucket.get(b16, ())
+                        if g["ip_start_int"] <= ip_int <= g["ip_end_int"]
+                    ]
+                    if matched_cities:
+                        city_matches = matched_cities
+                    if matched_asns:
+                        asn_matches = matched_asns
+            staged_at = row.get("_staged_at")
+            for g_city in city_matches:
+                for g_asn in asn_matches:
+                    geo_country = g_city["geo_country"] if g_city is not None else None
+                    asn = g_asn["asn"] if g_asn is not None else None
+                    geo_version = (
+                        g_city["geo_version"]
+                        if g_city is not None and g_city.get("geo_version") is not None
+                        else (g_asn["geo_version"] if g_asn is not None else None)
+                    )
+                    pairs = []
+                    if geo_country:
+                        pairs.append(("country", geo_country))
+                    if asn is not None:
+                        pairs.append(("asn", str(asn)))
+                    for kind, value in pairs:
+                        key = (obs_date, account_id, access_key_id, kind, value)
+                        entry = groups.get(key)
+                        if entry is None:
+                            groups[key] = {
+                                "event_count": 1,
+                                "first_event_time": event_time,
+                                "last_event_time": event_time,
+                                "max_staged_at": staged_at,
+                                "geo_version": geo_version,
+                            }
+                        else:
+                            entry["event_count"] += 1
+                            if event_time < entry["first_event_time"]:
+                                entry["first_event_time"] = event_time
+                            if event_time > entry["last_event_time"]:
+                                entry["last_event_time"] = event_time
+                            if staged_at is not None and (
+                                entry["max_staged_at"] is None or staged_at > entry["max_staged_at"]
+                            ):
+                                entry["max_staged_at"] = staged_at
+                            if geo_version is not None and (
+                                entry["geo_version"] is None or geo_version > entry["geo_version"]
+                            ):
+                                entry["geo_version"] = geo_version
+        if not groups:
+            self.obs_key_location_daily = []
+            return
+        min_date = min(key[0] for key in groups)
+        max_date = max(key[0] for key in groups)
+        self.obs_key_location_daily = [
+            {
+                "obs_date": obs_date,
+                "account_id": account_id,
+                "access_key_id": access_key_id,
+                "location_kind": location_kind,
+                "location_value": location_value,
+                "event_count": stats["event_count"],
+                "first_event_time": stats["first_event_time"],
+                "last_event_time": stats["last_event_time"],
+                "max_staged_at": stats["max_staged_at"],
+                "geo_version": stats["geo_version"],
+                "_run_id": "fixture",
+                "_built_at": built_at,
+                "_source_start_date": min_date,
+                "_source_end_date": max_date,
+            }
+            for (obs_date, account_id, access_key_id, location_kind, location_value), stats in (
+                sorted(groups.items())
+            )
+        ]
+
 
 def produced(rule, slot, header, rows):
     """Result rows read as Reconcile reads them, reduced to the expect shape."""
@@ -357,9 +493,14 @@ def run_case(rule, case, engine):
                 if "obs_built_through" in cycle
                 else detect.parse_time(cycle["slot"]).date() - timedelta(days=1)
             )
-            staged.rebuild_obs_principal_operation_daily(
-                built_through=built_through, built_at=utc(cycle["staged_at"])
-            )
+            if "$obs_principal_operation_daily" in rule["sql_text"]:
+                staged.rebuild_obs_principal_operation_daily(
+                    built_through=built_through, built_at=utc(cycle["staged_at"])
+                )
+            if "$obs_key_location_daily" in rule["sql_text"]:
+                staged.rebuild_obs_key_location_daily(
+                    built_through=built_through, built_at=utc(cycle["staged_at"])
+                )
         for entry in expected:
             dedup = entry["dedup"]
             if not isinstance(dedup, dict) or list(dedup) != rule["dedup_fields"]:

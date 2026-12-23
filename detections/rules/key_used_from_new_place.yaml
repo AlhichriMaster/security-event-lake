@@ -1,0 +1,19 @@
+# Key used from new place (docs/plan.md 7.4): independent country and ASN
+# novelty per (account_id, access_key_id) over exact [event_time - 30d, event_time).
+id: key_used_from_new_place
+version: 1
+severity: medium
+attack: [T1078.004]
+sql: sql/key_used_from_new_place.sql
+lookback: 30d
+lookahead: 0m
+suppression: 1h
+dedup_fields: [account_id, access_key_id, dimension]
+requires_baseline: true
+params:
+  baseline_days: 30
+allow_list:
+  access_key_id: []
+  principal_key: []
+  geo_country: []
+  asn: []

@@ -233,6 +233,7 @@ def test_repo_rules_load_as_detect_loads_rules_json(tmp_path):
         "brute_force_burst",
         "discovery_burst",
         "impossible_travel",
+        "key_used_from_new_place",
         "logging_tampering",
         "root_account_use",
         "unusual_api_call",
