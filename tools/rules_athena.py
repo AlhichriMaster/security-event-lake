@@ -22,7 +22,7 @@ import re
 import secrets
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from pipeline import detect
 from pipeline.merge_sql import literal, table, timestamp
@@ -40,6 +40,7 @@ DDL_TYPES = {
     "int": "int",
     "bigint": "bigint",
     "double": "double",
+    "date": "date",
     "timestamp": "timestamp",
 }
 DML_TYPES = {
@@ -48,6 +49,7 @@ DML_TYPES = {
     "int": "integer",
     "bigint": "bigint",
     "double": "double",
+    "date": "date",
     "timestamp": "timestamp(6)",
 }
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
@@ -83,6 +85,10 @@ def value_sql(value, kind):
     athena_type = DML_TYPES[kind]
     if value is None:
         return f"CAST(NULL AS {athena_type})"
+    if kind == "date":
+        if not isinstance(value, date) or isinstance(value, datetime):
+            raise ValueError("date column with a non-date value")
+        return f"DATE '{value.isoformat()}'"
     if kind == "timestamp":
         if not isinstance(value, datetime) or value.tzinfo is None:
             raise ValueError("timestamps must be zone-aware")
@@ -131,6 +137,19 @@ def create_geo_ranges_sql(database, bucket):
     )
 
 
+def create_obs_principal_operation_daily_sql(database, bucket):
+    columns = ", ".join(
+        f"`{column['name']}` {DDL_TYPES[column['type']]}"
+        for column in fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS
+    )
+    return (
+        f"CREATE TABLE `{database}`.`obs_principal_operation_daily` ({columns}) "
+        "PARTITIONED BY (obs_date) "
+        f"LOCATION 's3://{bucket}/warehouse/{database}/obs_principal_operation_daily/' "
+        "TBLPROPERTIES ('table_type'='ICEBERG')"
+    )
+
+
 def create_view_sql(database, view_name):
     body = geo_enrichment.render_view_sql(view_name, staged_db=database, curated_db=database)
     return f"CREATE OR REPLACE VIEW {table(database, view_name)} AS\n{body}"
@@ -150,6 +169,14 @@ def insert_geo_ranges_sql(database, rows):
         "(" + ", ".join(value_sql(row[c["name"]], c["type"]) for c in columns) + ")" for row in rows
     )
     return f"INSERT INTO {table(database, 'geo_ranges')} VALUES\n{values}"
+
+
+def insert_obs_principal_operation_daily_sql(database, rows):
+    columns = fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS
+    values = ",\n".join(
+        "(" + ", ".join(value_sql(row[c["name"]], c["type"]) for c in columns) + ")" for row in rows
+    )
+    return f"INSERT INTO {table(database, 'obs_principal_operation_daily')} VALUES\n{values}"
 
 
 class Runner:
@@ -256,10 +283,11 @@ def athena_engine(runner, config):
     submission: an INSERT can commit even when its status poll fails."""
     inserted = {name: set() for name in fixtures.STAGED}
     geo_inserted = False
+    prev_obs = None
     touched = set()
 
     def engine(rule, slot, staged):
-        nonlocal geo_inserted
+        nonlocal geo_inserted, prev_obs
         if staged.geo_ranges and not geo_inserted:
             for start in range(0, len(staged.geo_ranges), INSERT_BATCH):
                 batch = staged.geo_ranges[start : start + INSERT_BATCH]
@@ -269,6 +297,22 @@ def athena_engine(runner, config):
                     "insert geo_ranges",
                 )
             geo_inserted = True
+        if staged.obs_principal_operation_daily != prev_obs:
+            obs_db = config.curated_db or config.staged_db
+            if prev_obs:
+                touched.add("obs_principal_operation_daily")
+                runner.query(
+                    f"DELETE FROM {table(obs_db, 'obs_principal_operation_daily')}",
+                    "reset obs_principal_operation_daily",
+                )
+            for start in range(0, len(staged.obs_principal_operation_daily), INSERT_BATCH):
+                batch = staged.obs_principal_operation_daily[start : start + INSERT_BATCH]
+                touched.add("obs_principal_operation_daily")
+                runner.query(
+                    insert_obs_principal_operation_daily_sql(obs_db, batch),
+                    "insert obs_principal_operation_daily",
+                )
+            prev_obs = list(staged.obs_principal_operation_daily)
         for name, rows in staged.tables.items():
             new = [(key, row) for key, row in rows.items() if key not in inserted[name]]
             for start in range(0, len(new), INSERT_BATCH):
@@ -348,6 +392,11 @@ def run(athena, s3, workgroup, database, rules, out=sys.stdout):
             runner.query(create_table_sql(database, name, bucket), f"create {name}")
         created.append("geo_ranges")
         runner.query(create_geo_ranges_sql(database, bucket), "create geo_ranges")
+        created.append("obs_principal_operation_daily")
+        runner.query(
+            create_obs_principal_operation_daily_sql(database, bucket),
+            "create obs_principal_operation_daily",
+        )
         for view_name in detect.CURATED_VIEWS:
             created_views.append(view_name)
             runner.query(create_view_sql(database, view_name), f"create {view_name}")
@@ -439,7 +488,7 @@ def cleanup_only(athena, s3, workgroup, database, out=sys.stdout):
         s3,
         bucket_of(output),
         database,
-        [None, *fixtures.STAGED, "geo_ranges"],
+        [None, *fixtures.STAGED, "geo_ranges", "obs_principal_operation_daily"],
         out,
         views=detect.CURATED_VIEWS,
     )

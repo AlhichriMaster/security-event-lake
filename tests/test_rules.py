@@ -6,7 +6,7 @@ on real Athena through tools/rules_athena.py ("Rules (truth)").
 
 import copy
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
 import duckdb
@@ -25,6 +25,7 @@ DUCKDB_TYPES = {
     "int": "INTEGER",
     "bigint": "BIGINT",
     "double": "DOUBLE",
+    "date": "DATE",
     "timestamp": "TIMESTAMP",
 }
 RULES = fixtures.load_rules()
@@ -62,6 +63,21 @@ def _setup_duckdb(staged):
             f'INSERT INTO "staged"."geo_ranges" VALUES ({marks})',  # noqa: S608 -- fixed schema names
             [[naive(row[column]) for column in geo_names] for row in staged.geo_ranges],
         )
+    obs_def = ", ".join(
+        f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}'
+        for c in fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS
+    )
+    connection.execute(f'CREATE TABLE "staged"."obs_principal_operation_daily" ({obs_def})')
+    if staged.obs_principal_operation_daily:
+        obs_names = [column["name"] for column in fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS]
+        marks = ", ".join("?" for _ in obs_names)
+        connection.executemany(
+            f'INSERT INTO "staged"."obs_principal_operation_daily" VALUES ({marks})',  # noqa: S608
+            [
+                [naive(row[column]) for column in obs_names]
+                for row in staged.obs_principal_operation_daily
+            ],
+        )
     for view_name in detect.CURATED_VIEWS:
         view_sql = sqlglot.transpile(
             geo_enrichment.render_view_sql(view_name, staged_db="staged", curated_db="staged"),
@@ -96,6 +112,7 @@ def test_there_are_real_rules():
         "impossible_travel",
         "logging_tampering",
         "root_account_use",
+        "unusual_api_call",
     } <= set(RULES)
 
 
@@ -750,6 +767,532 @@ def test_impossible_travel_retraction_allow_lists_geo_and_edge_cases():
         )[0][1]
         == []
     )
+
+
+def test_unusual_api_call_gating_allow_lists_retraction_and_edge_cases():
+    """Verify lookback invariant, allow-lists, brand-new/sensitive/wrong-service ops,
+    exact maturity boundary, interior-day retraction E2E, late maturity upgrade,
+    baseline gating, horizon contract, and fixture/dbt parity."""
+    from pathlib import Path  # noqa: PLC0415
+
+    import jinja2  # noqa: PLC0415
+
+    rule = RULES["unusual_api_call"]
+    params = rule["params"]
+    assert detect.duration(rule["lookback"]) >= timedelta(days=params["baseline_days"])
+
+    acct = "111111111111"
+    slot = "2026-12-20T12:00:00Z"
+    staged_at = "2026-12-20T11:55:00Z"
+    built_through = date(2026, 12, 19)
+
+    def mk(eid, etime, user, source, name, *, error_code=None):
+        item = {
+            "eventVersion": "1.11",
+            "userIdentity": {
+                "type": "IAMUser",
+                "principalId": f"AIDAEXAMPLE{user.upper().replace('-', '')[:10]}",
+                "arn": f"arn:aws:iam::{acct}:user/{user}",
+                "accountId": acct,
+                "userName": user,
+            },
+            "eventTime": etime,
+            "eventSource": source,
+            "eventName": name,
+            "awsRegion": "us-east-1",
+            "sourceIPAddress": "192.0.2.10",
+            "userAgent": "aws-cli/2.0 fixture",
+            "requestParameters": None,
+            "responseElements": None,
+            "eventID": eid,
+            "readOnly": True,
+            "eventType": "AwsApiCall",
+            "managementEvent": True,
+            "recipientAccountId": acct,
+        }
+        if error_code is not None:
+            item["errorCode"] = error_code
+        return item
+
+    def eval_staged(st, target_rule=rule, target_slot=slot):
+        h, rows = duckdb_engine(target_rule, target_slot, st)
+        return fixtures.produced(target_rule, target_slot, h, rows)
+
+    # 1. allow_list.principal_key and allow_list.operations suppress candidates while
+    # allow-listed historic calls still establish 30-day maturity.
+    st_allow = fixtures.Staged()
+    st_allow.stage(
+        [
+            mk(
+                "33333333-3333-4333-8333-000000000101",
+                "2026-11-19T10:00:00Z",
+                "alice",
+                "sts.amazonaws.com",
+                "GetCallerIdentity",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000102",
+                "2026-12-20T10:00:00Z",
+                "alice",
+                "ec2.amazonaws.com",
+                "DescribeInstances",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000103",
+                "2026-12-20T10:01:00Z",
+                "bob",
+                "ec2.amazonaws.com",
+                "DescribeVpcs",
+            ),
+        ],
+        staged_at,
+    )
+    st_allow.rebuild_obs_principal_operation_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    allow_ops = rule | {
+        "allow_list": {
+            "principal_key": [],
+            "operations": [
+                "sts.amazonaws.com:GetCallerIdentity",
+                "ec2.amazonaws.com:DescribeInstances",
+            ],
+        }
+    }
+    got_ops = eval_staged(st_allow, target_rule=allow_ops)
+    assert [(g["dedup"]["principal_key"], g["dedup"]["event_name"]) for g in got_ops] == [
+        (f"arn:aws:iam::{acct}:user/bob", "DescribeVpcs")
+    ]
+    # Historic allow-listed call still matures alice for non-allow-listed ops.
+    allow_hist_only = rule | {
+        "allow_list": {"principal_key": [], "operations": ["sts.amazonaws.com:GetCallerIdentity"]}
+    }
+    got_hist = {
+        g["dedup"]["principal_key"]: g for g in eval_staged(st_allow, target_rule=allow_hist_only)
+    }
+    assert got_hist[f"arn:aws:iam::{acct}:user/alice"]["severity"] == "medium"
+    assert got_hist[f"arn:aws:iam::{acct}:user/alice"]["baseline_confidence"] == "high"
+    allow_pk = rule | {
+        "allow_list": {"principal_key": [f"arn:aws:iam::{acct}:user/alice"], "operations": []}
+    }
+    assert [g["dedup"]["principal_key"] for g in eval_staged(st_allow, target_rule=allow_pk)] == [
+        f"arn:aws:iam::{acct}:user/bob"
+    ]
+
+    # 2. Brand-new principal: non-sensitive -> low/low, all 4 sensitive ops -> high/low,
+    # wrong-service ec2.amazonaws.com:CreateAccessKey -> low/low.
+    st_new = fixtures.Staged()
+    st_new.stage(
+        [
+            mk(
+                "33333333-3333-4333-8333-000000000201",
+                "2026-12-20T10:00:00Z",
+                "brandnew",
+                "ec2.amazonaws.com",
+                "DescribeInstances",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000202",
+                "2026-12-20T10:01:00Z",
+                "brandnew",
+                "iam.amazonaws.com",
+                "CreateAccessKey",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000203",
+                "2026-12-20T10:02:00Z",
+                "brandnew",
+                "iam.amazonaws.com",
+                "AttachUserPolicy",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000204",
+                "2026-12-20T10:03:00Z",
+                "brandnew",
+                "s3.amazonaws.com",
+                "PutBucketPolicy",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000205",
+                "2026-12-20T10:04:00Z",
+                "brandnew",
+                "secretsmanager.amazonaws.com",
+                "GetSecretValue",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000206",
+                "2026-12-20T10:05:00Z",
+                "brandnew",
+                "ec2.amazonaws.com",
+                "CreateAccessKey",
+            ),
+        ],
+        staged_at,
+    )
+    st_new.rebuild_obs_principal_operation_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    by_op = {
+        (g["dedup"]["event_source"], g["dedup"]["event_name"]): (
+            g["severity"],
+            g["baseline_confidence"],
+        )
+        for g in eval_staged(st_new)
+    }
+    assert by_op == {
+        ("ec2.amazonaws.com", "DescribeInstances"): ("low", "low"),
+        ("iam.amazonaws.com", "CreateAccessKey"): ("high", "low"),
+        ("iam.amazonaws.com", "AttachUserPolicy"): ("high", "low"),
+        ("s3.amazonaws.com", "PutBucketPolicy"): ("high", "low"),
+        ("secretsmanager.amazonaws.com", "GetSecretValue"): ("high", "low"),
+        ("ec2.amazonaws.com", "CreateAccessKey"): ("low", "low"),
+    }
+
+    # 3. Exact maturity timestamp boundary: t - 30d -> medium/high; t - 30d + 1s -> low/low.
+    st_mat = fixtures.Staged()
+    st_mat.stage(
+        [
+            mk(
+                "33333333-3333-4333-8333-000000000301",
+                "2026-11-20T10:00:00Z",
+                "exact",
+                "s3.amazonaws.com",
+                "ListBuckets",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000302",
+                "2026-12-20T10:00:00Z",
+                "exact",
+                "ec2.amazonaws.com",
+                "DescribeInstances",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000303",
+                "2026-11-20T10:00:01Z",
+                "minus1s",
+                "s3.amazonaws.com",
+                "ListBuckets",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000304",
+                "2026-12-20T10:00:00Z",
+                "minus1s",
+                "ec2.amazonaws.com",
+                "DescribeInstances",
+            ),
+        ],
+        staged_at,
+    )
+    st_mat.rebuild_obs_principal_operation_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    by_user = {
+        g["dedup"]["principal_key"].rsplit("/", 1)[1]: (g["severity"], g["baseline_confidence"])
+        for g in eval_staged(st_mat)
+    }
+    assert by_user == {"exact": ("medium", "high"), "minus1s": ("low", "low")}
+
+    # 4 & 5. Interior-day (t - 5d) retraction E2E + late maturity upgrade (low -> high).
+    class _CycleTable(FakeTable):
+        def query_table(self, **kwargs):
+            if kwargs["KeyConditionExpression"] == "PK = :pk AND SK BETWEEN :start AND :end":
+                values = kwargs["ExpressionAttributeValues"]
+                keys = sorted(
+                    key
+                    for key in self.items
+                    if key[0] == values[":pk"] and values[":start"] <= key[1] <= values[":end"]
+                )
+                return {"Items": [copy.deepcopy(self.items[key]) for key in keys]}
+            return super().query_table(**kwargs)
+
+        def check(self, kind, body):
+            if (
+                kind == "Put"
+                and body.get("ConditionExpression")
+                == "attribute_not_exists(PK) OR anchor_time = :anchor"
+            ):
+                item = body["Item"]
+                old = self.items.get((item["PK"], item["SK"]))
+                ok = (
+                    old is None
+                    or old["anchor_time"] == body["ExpressionAttributeValues"][":anchor"]
+                )
+                return (item["PK"], item["SK"]), ok, item
+            return super().check(kind, body)
+
+    def make_step(state_tbl, published_list, clock_ref):
+        fake_sns = SimpleNamespace(
+            publish=lambda **kw: published_list.append(
+                json.loads(kw["Message"]) | {"Subject": kw["Subject"]}
+            )
+        )
+        fake_cw = SimpleNamespace(put_metric_data=lambda **_kw: None)
+
+        def tick():
+            clock_ref[0] += timedelta(seconds=1)
+            return clock_ref[0]
+
+        def step(st, cur_slot):
+            ev = {"slot": cur_slot, "execution_arn": ALERT_ARN}
+            h, rows = duckdb_engine(rule, cur_slot, st)
+            rec = detect.reconcile_rule(
+                rule,
+                h,
+                rows,
+                slot=cur_slot,
+                execution_arn=ALERT_ARN,
+                config=fixtures.CONFIG,
+                state=state_tbl,
+                now=tick,
+            )
+            alerts.assign_alerts(ev, rules={rule["id"]: rule}, state=state_tbl, now=tick)
+            alerts.notify(
+                ev,
+                state=state_tbl,
+                sns=fake_sns,
+                topic_arn="arn:aws:sns:us-east-1:111111111111:t",
+                cloudwatch=fake_cw,
+                namespace="ns",
+                now=tick,
+            )
+            return rec
+
+        return step
+
+    # 4. Pure interior-day (t - 5d) late arrival retracts & withdraws alert with 0 extra notices.
+    st_ret = fixtures.Staged()
+    st_ret.stage(
+        [
+            mk(
+                "33333333-3333-4333-8333-000000000401",
+                "2026-11-19T10:00:00Z",
+                "alice",
+                "s3.amazonaws.com",
+                "ListBuckets",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000402",
+                "2026-12-20T10:00:00Z",
+                "alice",
+                "ec2.amazonaws.com",
+                "DescribeInstances",
+            ),
+        ],
+        staged_at,
+    )
+    st_ret.rebuild_obs_principal_operation_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    ret_tbl, ret_pub, ret_clk = (
+        _CycleTable(owner=ALERT_ARN, page_size=50),
+        [],
+        [datetime(2026, 12, 20, 12, 0, 10, tzinfo=UTC)],
+    )
+    ret_step = make_step(ret_tbl, ret_pub, ret_clk)
+    assert ret_step(st_ret, slot) == {"created": 1, "updated": 0, "retracted": 0, "unchanged": 0}
+    assert len(ret_pub) == 1
+    alert_key = next(k for k in ret_tbl.items if k[0].startswith("ALERT#") and k[1] == "ALERT")
+    assert ret_tbl.items[alert_key]["status"] == "open"
+    st_ret.stage(
+        [
+            mk(
+                "33333333-3333-4333-8333-000000000403",
+                "2026-12-15T10:00:00Z",
+                "alice",
+                "ec2.amazonaws.com",
+                "DescribeInstances",
+            )
+        ],
+        "2026-12-20T12:02:00Z",
+    )
+    st_ret.rebuild_obs_principal_operation_daily(
+        built_through=built_through, built_at=fixtures.utc("2026-12-20T12:02:00Z")
+    )
+    assert ret_step(st_ret, "2026-12-20T12:05:00Z") == {
+        "created": 0,
+        "updated": 0,
+        "retracted": 1,
+        "unchanged": 0,
+    }
+    assert ret_tbl.items[alert_key]["status"] == "withdrawn"
+    assert ret_tbl.items[alert_key]["event_count"] == 0
+    assert len(ret_pub) == 1
+
+    # 5. Late historic maturity (t - 31d) upgrades baseline_confidence low->high and low->medium.
+    st_upg = fixtures.Staged()
+    st_upg.stage(
+        [
+            mk(
+                "33333333-3333-4333-8333-000000000501",
+                "2026-12-20T10:00:00Z",
+                "alice",
+                "ec2.amazonaws.com",
+                "DescribeInstances",
+            )
+        ],
+        staged_at,
+    )
+    st_upg.rebuild_obs_principal_operation_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    upg_tbl, upg_pub, upg_clk = (
+        _CycleTable(owner=ALERT_ARN, page_size=50),
+        [],
+        [datetime(2026, 12, 20, 12, 0, 10, tzinfo=UTC)],
+    )
+    upg_step = make_step(upg_tbl, upg_pub, upg_clk)
+    assert upg_step(st_upg, slot) == {"created": 1, "updated": 0, "retracted": 0, "unchanged": 0}
+    assert len(upg_pub) == 1 and upg_pub[0]["severity"] == "low"
+    occ_key = next(k for k in upg_tbl.items if k[0] == "OCC#unusual_api_call")
+    assert upg_tbl.items[occ_key]["baseline_confidence"] == "low"
+    st_upg.stage(
+        [
+            mk(
+                "33333333-3333-4333-8333-000000000502",
+                "2026-11-19T10:00:00Z",
+                "alice",
+                "s3.amazonaws.com",
+                "ListBuckets",
+            )
+        ],
+        "2026-12-20T12:02:00Z",
+    )
+    st_upg.rebuild_obs_principal_operation_daily(
+        built_through=built_through, built_at=fixtures.utc("2026-12-20T12:02:00Z")
+    )
+    assert upg_step(st_upg, "2026-12-20T12:05:00Z") == {
+        "created": 0,
+        "updated": 1,
+        "retracted": 0,
+        "unchanged": 0,
+    }
+    assert upg_tbl.items[occ_key]["baseline_confidence"] == "high"
+    assert upg_tbl.items[occ_key]["severity"] == "medium"
+    assert len(upg_pub) == 2 and upg_pub[1]["severity"] == "medium"
+    assert upg_pub[1]["alert_id"] == upg_pub[0]["alert_id"]
+
+    # 6. Baseline gating via detect.detect.
+    for label, marker_item, expect_skipped in [
+        ("stale_date", {"obs_built_through": "2026-12-18", "obs_build_status": "ready"}, True),
+        (
+            "building_status",
+            {"obs_built_through": "2026-12-19", "obs_build_status": "building"},
+            True,
+        ),
+        ("failed_status", {"obs_built_through": "2026-12-19", "obs_build_status": "failed"}, True),
+        ("fresh_ready", {"obs_built_through": "2026-12-19", "obs_build_status": "ready"}, False),
+    ]:
+        started = []
+        ops_msgs = []
+        fake_athena = SimpleNamespace(
+            start_query_execution=lambda _s=started, **kw: (
+                _s.append(kw) or {"QueryExecutionId": "q1"}
+            ),
+            get_query_execution=lambda **_kw: {
+                "QueryExecution": {"Status": {"State": "SUCCEEDED"}}
+            },
+            stop_query_execution=lambda **_kw: None,
+        )
+        fake_state = SimpleNamespace(get_item=lambda _m=marker_item, **_kw: {"Item": _m})
+        fake_ops = SimpleNamespace(
+            publish=lambda _o=ops_msgs, **kw: _o.append(json.loads(kw["Message"]))
+        )
+        res = detect.detect(
+            {"slot": slot},
+            config=fixtures.CONFIG,
+            rules={rule["id"]: rule},
+            athena=fake_athena,
+            state=fake_state,
+            sns=fake_ops,
+            remaining_ms=lambda: 300_000,
+        )
+        if expect_skipped:
+            assert res["skipped"] == ["unusual_api_call"], label
+            assert (
+                started == [] and len(ops_msgs) == 1 and ops_msgs[0]["type"] == "baseline_gated"
+            ), label
+        else:
+            assert res["skipped"] == [] and len(started) == 1 and ops_msgs == [], label
+
+    # 7. Horizon contract enforcement.
+    unbounded = rule | {
+        "sql_text": rule["sql_text"].replace(
+            "WHERE event_time BETWEEN $anchor_start AND $anchor_end", "WHERE 1 = 1"
+        )
+    }
+    boundary = fixtures.load_case(fixtures.case_paths("unusual_api_call")["window_boundary"])
+    with pytest.raises(detect.DetectionError, match="outside the horizon"):
+        fixtures.run_case(unbounded, boundary, duckdb_engine)
+
+    # 8. Fixture rebuild_obs_principal_operation_daily matches dbt model SQL on DuckDB.
+    st_par = fixtures.Staged()
+    st_par.stage(
+        [
+            mk(
+                "33333333-3333-4333-8333-000000000801",
+                "2026-12-15T10:00:00Z",
+                "alice",
+                "s3.amazonaws.com",
+                "ListBuckets",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000802",
+                "2026-12-15T11:00:00Z",
+                "alice",
+                "s3.amazonaws.com",
+                "ListBuckets",
+                error_code="AccessDenied",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000803",
+                "2026-12-19T12:00:00Z",
+                "bob",
+                "ec2.amazonaws.com",
+                "DescribeVpcs",
+            ),
+            mk(
+                "33333333-3333-4333-8333-000000000804",
+                "2026-12-20T09:00:00Z",
+                "bob",
+                "ec2.amazonaws.com",
+                "DescribeVpcs",
+            ),
+        ],
+        staged_at,
+    )
+    st_par.rebuild_obs_principal_operation_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    con_par = _setup_duckdb(st_par)
+    env = jinja2.Environment(autoescape=False, extensions=["jinja2.ext.do"])  # noqa: S701 -- SQL
+    env.globals.update(
+        var=lambda name, default=None: {
+            "end": built_through.isoformat(),
+            "built_at": "2026-12-20 11:55:00",
+        }.get(name, default),
+        config=lambda **_kw: "",
+        source=lambda _s, t: f'"staged"."{t}"',
+        is_incremental=lambda: False,
+        invocation_id="fixture",
+    )
+    dbt_sql = env.from_string(
+        (Path(fixtures.ROOT) / "transform/models/obs_principal_operation_daily.sql").read_text()
+    ).render()
+    duck_dbt_sql = sqlglot.transpile(dbt_sql, read="trino", write="duckdb")[0]
+    dbt_rows = con_par.execute(duck_dbt_sql).fetchall()
+    proj = (
+        "SELECT obs_date, account_id, principal_key, event_source, event_name, "
+        "event_count, success_count, first_event_time, last_event_time, max_staged_at FROM "
+    )
+    dbt_keys = sorted(
+        con_par.execute(f"WITH m AS ({duck_dbt_sql}) {proj} m ORDER BY 1,2,3,4,5").fetchall()
+    )
+    fix_keys = sorted(
+        con_par.execute(
+            f'{proj} "staged"."obs_principal_operation_daily" ORDER BY 1,2,3,4,5'
+        ).fetchall()
+    )
+    assert dbt_rows and fix_keys == dbt_keys
 
 
 def test_the_contract_check_applies_to_duckdb_results():

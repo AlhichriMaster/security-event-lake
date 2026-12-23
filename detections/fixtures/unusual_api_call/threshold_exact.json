@@ -1,0 +1,110 @@
+{
+  "description": "Synthetic unusual_api_threshold_exact: history starts at exact t - 30d; non-sensitive novel call fires medium/high and sensitive secretsmanager:GetSecretValue fires high/high.",
+  "cycles": [
+    {
+      "slot": "2026-12-20T12:00:00Z",
+      "staged_at": "2026-12-20T11:55:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEMATURE",
+            "arn": "arn:aws:iam::111111111111:user/mature",
+            "accountId": "111111111111",
+            "userName": "mature"
+          },
+          "eventTime": "2026-11-20T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000401",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEMATURE",
+            "arn": "arn:aws:iam::111111111111:user/mature",
+            "accountId": "111111111111",
+            "userName": "mature"
+          },
+          "eventTime": "2026-12-20T10:00:00Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "DescribeInstances",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000402",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEMATURE",
+            "arn": "arn:aws:iam::111111111111:user/mature",
+            "accountId": "111111111111",
+            "userName": "mature"
+          },
+          "eventTime": "2026-12-20T10:05:00Z",
+          "eventSource": "secretsmanager.amazonaws.com",
+          "eventName": "GetSecretValue",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "192.0.2.10",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "22222222-2222-4222-8222-000000000403",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "22222222-2222-4222-8222-000000000402",
+        "anchor_time": "2026-12-20T10:00:00.000000Z",
+        "severity": "medium",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:user/mature",
+          "event_source": "ec2.amazonaws.com",
+          "event_name": "DescribeInstances"
+        },
+        "baseline_confidence": "high"
+      },
+      {
+        "occurrence_key": "22222222-2222-4222-8222-000000000403",
+        "anchor_time": "2026-12-20T10:05:00.000000Z",
+        "severity": "high",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "principal_key": "arn:aws:iam::111111111111:user/mature",
+          "event_source": "secretsmanager.amazonaws.com",
+          "event_name": "GetSecretValue"
+        },
+        "baseline_confidence": "high"
+      }
+    ]
+  ]
+}
