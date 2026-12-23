@@ -76,3 +76,45 @@ resource "aws_lambda_function" "maintain" {
   reserved_concurrent_executions = 1
   depends_on                     = [aws_iam_role_policy.maintain, aws_cloudwatch_log_group.maintain]
 }
+
+resource "aws_cloudwatch_metric_alarm" "maintain_lambda_errors" {
+  count               = var.enable_merge ? 1 : 0
+  alarm_name          = "${local.maintain_name}-errors"
+  alarm_description   = "Cycle maintenance Lambda failed; Catch routes the cycle past Maintain so check CloudWatch Logs."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    FunctionName = aws_lambda_function.maintain[0].function_name
+  }
+
+  alarm_actions = [aws_sns_topic.ops.arn]
+  depends_on    = [aws_sns_topic_policy.ops]
+}
+
+resource "aws_cloudwatch_metric_alarm" "maintain_lambda_throttles" {
+  count               = var.enable_merge ? 1 : 0
+  alarm_name          = "${local.maintain_name}-throttles"
+  alarm_description   = "Cycle maintenance Lambda was throttled."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Throttles"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    FunctionName = aws_lambda_function.maintain[0].function_name
+  }
+
+  alarm_actions = [aws_sns_topic.ops.arn]
+  depends_on    = [aws_sns_topic_policy.ops]
+}

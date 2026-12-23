@@ -541,3 +541,17 @@ def test_file_stats_on_local_parquet_compaction(tmp_path):
             assert stats[1] == 0 and stats[7] == 5000
             assert stats[2] > 0 and stats[4] <= stats[3] <= stats[5]
             print(parts, stats)
+
+
+def test_maintain_lambda_alarms_configured():
+    alarms = resources("aws_cloudwatch_metric_alarm")
+    for name, metric in (
+        ("maintain_lambda_errors", "Errors"),
+        ("maintain_lambda_throttles", "Throttles"),
+    ):
+        assert name in alarms
+        setting(alarms[name], "count", "var.enable_merge ? 1 : 0")
+        setting(alarms[name], "namespace", '"AWS/Lambda"')
+        setting(alarms[name], "metric_name", f'"{metric}"')
+        setting(alarms[name], "alarm_actions", "[aws_sns_topic.ops.arn]")
+        assert "aws_lambda_function.maintain[0].function_name" in alarms[name]
