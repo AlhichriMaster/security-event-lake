@@ -11,6 +11,7 @@ FROM public.ecr.aws/lambda/python:3.13
 
 COPY --from=builder /var/lang /var/lang
 COPY pipeline/__init__.py pipeline/dbt_job.py pipeline/merge.py pipeline/merge_sql.py \
+    pipeline/maintain.py pipeline/maintain_sql.py \
     ${LAMBDA_TASK_ROOT}/pipeline/
 COPY transform/__init__.py transform/dbt_project.yml transform/handler.py \
     ${LAMBDA_TASK_ROOT}/transform/

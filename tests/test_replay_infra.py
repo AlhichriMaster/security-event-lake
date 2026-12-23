@@ -80,6 +80,9 @@ REPLAY_EXPR_VALUES = {
     "aws_lambda_function.project[0].arn": (
         '"arn:aws:lambda:us-east-1:111111111111:function:sec-replay-project"'
     ),
+    "aws_lambda_function.maintain[0].arn": (
+        '"arn:aws:lambda:us-east-1:111111111111:function:sec-replay-maintain"'
+    ),
     "aws_lambda_function.dbt[0].arn": (
         '"arn:aws:lambda:us-east-1:111111111111:function:sec-replay-daily-dbt"'
     ),
@@ -103,6 +106,9 @@ REPLAY_EXPR_VALUES = {
     ),
     "aws_cloudwatch_log_group.project[0].arn": (
         '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-project"'
+    ),
+    "aws_cloudwatch_log_group.maintain[0].arn": (
+        '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-maintain"'
     ),
     "aws_cloudwatch_log_group.dbt[0].arn": (
         '"arn:aws:logs:us-east-1:111111111111:log-group:/aws/lambda/sec-replay-daily-dbt"'
@@ -200,6 +206,7 @@ def test_replay_and_live_expose_cycle_and_alert_outputs():
         "raw_cloudtrail_rule_name",
         "landing_database_name",
         "merge_function_name",
+        "maintain_function_name",
         "state_table_name",
         "staged_database_name",
         "cycle_start_function_name",

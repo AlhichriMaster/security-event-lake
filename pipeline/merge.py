@@ -80,6 +80,8 @@ class MergeFailure(RuntimeError):
 class QueryResult:
     rows: list
     updated: int | None
+    engine_ms: int = 0
+    total_ms: int = 0
 
 
 class Athena:
@@ -130,7 +132,13 @@ class Athena:
                         first = False  # Athena's column-name header, only on the first page.
                         continue
                     rows.append([cell.get("VarCharValue") for cell in row["Data"]])
-            return QueryResult(rows, updated)
+            stats = execution.get("Statistics", {})
+            return QueryResult(
+                rows,
+                updated,
+                stats.get("EngineExecutionTimeInMillis", 0),
+                stats.get("TotalExecutionTimeInMillis", 0),
+            )
         except Exception as exc:
             # An interrupted client or deadline must not leave a writer running.
             if query_id is not None:

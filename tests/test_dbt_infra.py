@@ -146,8 +146,8 @@ def test_dbt_lambda_and_state_machine_settings():
     setting(dbt_fn, "memory_size", "var.dbt_memory_mb")
     setting(dbt_fn, "timeout", "var.dbt_timeout_seconds")
     assert "@${data.aws_ecr_image.dbt[0].image_digest}" in dbt_fn
-    assert 'DBT_SEND_ANONYMOUS_USAGE_STATS = "false"' in dbt_fn
-    assert "STATE_TABLE                    = aws_dynamodb_table.state[0].name" in dbt_fn
+    setting(dbt_fn, "DBT_SEND_ANONYMOUS_USAGE_STATS", '"false"')
+    setting(dbt_fn, "STATE_TABLE", "aws_dynamodb_table.state[0].name")
 
     alarms = resources("aws_cloudwatch_metric_alarm")
     for name in (
@@ -204,6 +204,13 @@ def test_step_functions_asl_matches_airflow_dag_1_to_1():
     assert asl["States"]["AuditFailure"]["Parameters"]["Payload"]["status"] == "failed"
     assert asl["States"]["AuditFailure"]["Next"] == "JobFailed"
     assert asl["States"]["JobFailed"]["Type"] == "Fail"
+    task = asl["States"]["MaintainCurated"]
+    assert task["Catch"] == asl["States"]["BuildObservations"]["Catch"]
+    assert task["Retry"] == asl["States"]["BuildObservations"]["Retry"]
+    assert task["Next"] == "AuditRun"
+    assert task["ResultPath"] == "$.maintain_result"
+    payload = asl["States"]["AuditRun"]["Parameters"]["Payload"]
+    assert payload["maintain_result.$"] == "$.maintain_result.value"
     assert "observations_result.$" in asl["States"]["AuditRun"]["Parameters"]["Payload"]
     for audit_state in ("AuditRun", "AuditFailure"):
         retries = asl["States"][audit_state]["Retry"]

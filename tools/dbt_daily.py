@@ -18,7 +18,7 @@ from typing import Any
 import boto3
 
 from pipeline import merge
-from transform.handler import OBSERVATION_MODELS, Config, audit_run, run_dbt_step
+from transform.handler import OBSERVATION_MODELS, Config, audit_run, maintain_curated, run_dbt_step
 
 ROOT = Path(__file__).resolve().parents[1]
 VALID_ENVS = frozenset({"security-live", "security-replay"})
@@ -315,11 +315,27 @@ def run_local(
                     athena=athena,
                     state=state_tbl,
                 )
+        if step in {"all", "maintain"}:
+            results["maintain"] = maintain_curated(
+                {"step": "maintain", "run_id": effective_run_id, "run_date": effective_date},
+                config=cfg,
+                athena=athena,
+                glue=glue,
+            )
+            if state_path is not None:
+                state_path.mkdir(parents=True, exist_ok=True)
+                (state_path / "maintain.json").write_text(
+                    json.dumps(results["maintain"]), encoding="utf-8"
+                )
         if step in {"all", "audit"}:
+            maintain_res = results.get("maintain") or {}
             dim_res = results.get("dimensions") or {}
             views_res = results.get("views") or {}
             obs_res = results.get("observations") or {}
             if state_path is not None:
+                maintain_file = state_path / "maintain.json"
+                if not maintain_res and maintain_file.is_file():
+                    maintain_res = json.loads(maintain_file.read_text(encoding="utf-8"))
                 dim_file = state_path / "dimensions.json"
                 views_file = state_path / "views.json"
                 obs_file = state_path / "observations.json"
@@ -338,6 +354,7 @@ def run_local(
                     "dimensions_result": dim_res,
                     "views_result": views_res,
                     "observations_result": obs_res,
+                    "maintain_result": maintain_res,
                 },
                 config=cfg,
                 athena=athena,
@@ -361,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--no-update-lambda", action="store_true")
     parser.add_argument(
-        "--step", choices=["all", "build", "audit", "push", "trigger"], default="all"
+        "--step", choices=["all", "build", "maintain", "audit", "push", "trigger"], default="all"
     )
     parser.add_argument("--select", nargs="*", default=None)
     args = parser.parse_args(argv)

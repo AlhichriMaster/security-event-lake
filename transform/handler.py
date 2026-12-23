@@ -19,7 +19,7 @@ from typing import Any
 
 import yaml
 
-from pipeline import merge
+from pipeline import maintain, merge
 from pipeline.dbt_job import _validate_vars
 from pipeline.merge_sql import ident, literal, run_log_sql
 
@@ -34,7 +34,7 @@ LOG_DIR = Path("/tmp/dbt-logs")  # noqa: S108 -- AWS Lambda writable path
 SELECTOR_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 ERROR_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
-ALLOWED_STEPS = frozenset({"build", "test", "audit"})
+ALLOWED_STEPS = frozenset({"build", "test", "maintain", "audit"})
 STAGED_DIMENSIONS = frozenset({"dim_principal", "geo_ranges"})
 OBSERVATION_MODELS = ("obs_principal_operation_daily", "obs_key_location_daily")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -747,9 +747,69 @@ def _sanitize_error(raw_error: Any) -> str | None:
     return cleaned if cleaned and ERROR_NAME_RE.fullmatch(cleaned) else "DbtJobError"
 
 
-def audit_run(
+def _audit_id(event):
+    explicit_run_id = event.get("run_id")
+    if explicit_run_id is not None:
+        if not isinstance(explicit_run_id, str) or not RUN_ID_RE.fullmatch(explicit_run_id):
+            raise ValueError(f"invalid run_id: {explicit_run_id!r}")
+        return explicit_run_id
+    return _extract_run_id(event.get("execution_arn"))
+
+
+def maintain_curated(event, *, config, athena, glue=None, remaining_ms=None, now=None) -> dict:
+    run_id = _audit_id(event)
+    if "run_date" in event:
+        datetime.strptime(event["run_date"], "%Y-%m-%d")
+    clock = now or (lambda: datetime.now(UTC))
+    started = clock()
+    if glue is None:
+        import boto3
+
+        glue = boto3.client("glue", region_name=config.region_name)
+    tables = maintain.dbt_tables(config.curated_db)
+    existing = set()
+    for name in tables:
+        db, model = name.split(".")
+        try:
+            glue.get_table(DatabaseName=db, Name=model)
+        except Exception as exc:
+            if not _is_entity_not_found(exc):
+                raise
+        else:
+            existing.add(name)
+    result = maintain.maintain_tables(
+        tables,
+        athena=athena,
+        policy=maintain.policy_from_env(maintain.DEFAULT_DBT_POLICY),
+        remaining_ms=remaining_ms or (lambda: 300_000),
+        existing_tables=existing,
+        force_optimize=event.get("force_optimize") is True,
+    )
+    audit = _audit_run(
+        {
+            "run_id": run_id,
+            "run_date": event.get("run_date"),
+            "started_at": started.isoformat(),
+            "maintain_result": result,
+        },
+        config=config,
+        athena=athena,
+        now=clock,
+        audit_step="maintain",
+    )
+    return result | {key: audit[key] for key in ("status", "run_id", "deduplicated")}
+
+
+def audit_run(event, *, config, athena, now=None, maintain_result=None):
+    if maintain_result is not None:
+        event = event | {"maintain_result": maintain_result}
+    return _audit_run(event, config=config, athena=athena, now=now, audit_step="daily_dbt")
+
+
+def _audit_run(
     event: dict[str, Any],
     *,
+    audit_step: str,
     config: Config,
     athena: merge.Athena,
     now: Any = None,
@@ -769,17 +829,12 @@ def audit_run(
         raise ValueError(f"invalid audit status: {status!r}")
     error_code = _sanitize_error(event.get("error")) if status == "failed" else None
 
-    explicit_run_id = event.get("run_id")
-    if explicit_run_id is not None:
-        if not isinstance(explicit_run_id, str) or not RUN_ID_RE.fullmatch(explicit_run_id):
-            raise ValueError(f"invalid run_id: {explicit_run_id!r}")
-        run_id = explicit_run_id
-    else:
-        run_id = _extract_run_id(event.get("execution_arn"))
+    run_id = _audit_id(event)
 
     dim_res = event.get("dimensions_result") or {}
     view_res = event.get("views_result") or {}
     obs_res = event.get("observations_result") or {}
+    maintain_res = event.get("maintain_result") or {}
     total_passed = (
         int(dim_res.get("passed", 0))
         + int(view_res.get("passed", 0))
@@ -790,6 +845,7 @@ def audit_run(
         int(dim_res.get("bytes_scanned", 0))
         + int(view_res.get("bytes_scanned", 0))
         + int(obs_res.get("bytes_scanned", 0))
+        + int(maintain_res.get("bytes_scanned", 0))
     )
     duration_ms = max(0, int((finished - started).total_seconds() * 1000))
 
@@ -802,7 +858,7 @@ def audit_run(
     check_sql = (
         f"SELECT count(*) FROM {config.run_log_table} "  # noqa: S608 -- validated config table
         f"WHERE run_id = {literal(run_id)} AND job = 'daily_dbt' "
-        f"AND step = 'daily_dbt' AND status = {literal(status)}"
+        f"AND step = {literal(audit_step)} AND status = {literal(status)}"
     )
     existing = athena.execute(check_sql, table="run_log", check="audit_exists")
     already = int(existing.rows[0][0]) if getattr(existing, "rows", None) else 0
@@ -816,7 +872,7 @@ def audit_run(
             status,
             counts,
             error_code,
-            step="daily_dbt",
+            step=audit_step,
             job="daily_dbt",
         )
         athena.execute(sql, table="run_log", check="audit", audit=True, fetch_results=False)
@@ -861,4 +917,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     athena_client = boto3.client("athena", region_name=config.region_name)
     remaining = getattr(context, "get_remaining_time_in_millis", lambda: 120_000)
     athena = merge.Athena(athena_client, config.workgroup, remaining)
+    if step == "maintain":
+        return maintain_curated(event, config=config, athena=athena, remaining_ms=remaining)
     return audit_run(event, config=config, athena=athena)

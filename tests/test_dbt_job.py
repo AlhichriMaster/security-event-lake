@@ -449,7 +449,9 @@ def test_airflow_dag_defaults_to_replay_and_builds_commands(monkeypatch):
     assert "dim_principal" in dim_cmd and "geo_ranges" in dim_cmd
     obs_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[2], ds="2026-12-16")
     assert "obs_principal_operation_daily" in obs_cmd and "obs_key_location_daily" in obs_cmd
-    audit_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[3], ds="2026-12-16")
+    maintain_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[3])
+    assert maintain_cmd[6] == "maintain" and "--select" not in maintain_cmd
+    audit_cmd = daily_dbt.build_dbt_command(daily_dbt.DAILY_DBT_STEPS[4], ds="2026-12-16")
     assert "--step" in audit_cmd and "audit" in audit_cmd
 
 
@@ -629,7 +631,7 @@ def test_dbt_daily_validates_env_and_image_push_command(monkeypatch):
     assert waited == [("function_updated_v2", {"FunctionName": "sec-replay-daily-dbt"})]
 
 
-def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path):
+def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path, monkeypatch):
     outputs_file = tmp_path / "outputs.json"
     outputs_file.write_text(
         json.dumps(
@@ -745,6 +747,18 @@ def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path):
         session_factory=fake_session_factory,
         dbt_invoke=fake_dbt_invoke,
     )
+    monkeypatch.setattr(dbt_daily, "maintain_curated", lambda *args, **kw: {"bytes_scanned": 123})
+    dbt_daily.run_local(
+        "security-replay",
+        step="maintain",
+        run_date="2026-12-16",
+        run_id=airflow_run_id,
+        state_dir=state_dir,
+        outputs_file=outputs_file,
+        run=fail_terraform,
+        session_factory=fake_session_factory,
+    )
+    assert json.loads((state_dir / "maintain.json").read_text()) == {"bytes_scanned": 123}
     audit_res = dbt_daily.run_local(
         "security-replay",
         step="audit",
@@ -758,7 +772,7 @@ def test_dbt_daily_run_local_without_terraform_and_state_dir_handoff(tmp_path):
     )
     assert audit_res["audit"]["run_id"] == airflow_run_id
     assert audit_res["audit"]["rows_out"] == 7
-    assert audit_res["audit"]["bytes_scanned"] == 1024
+    assert audit_res["audit"]["bytes_scanned"] == 1024 + 123
     assert not state_dir.exists()
 
 

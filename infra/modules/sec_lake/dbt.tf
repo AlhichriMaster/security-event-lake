@@ -133,19 +133,24 @@ resource "aws_lambda_function" "dbt" {
 
   environment {
     variables = {
-      WORKGROUP                      = var.dbt_workgroup
-      PLATFORM_BUCKET                = var.platform_bucket
-      LANDING_DB                     = aws_glue_catalog_database.landing.name
-      STAGED_DB                      = local.staged_database
-      CURATED_DB                     = local.curated_database
-      RUN_LOG_TABLE                  = var.run_log_table
-      STATE_TABLE                    = aws_dynamodb_table.state[0].name
-      ENV_NAME                       = var.env
-      HOME                           = "/tmp"
-      DBT_PROFILES_DIR               = "/tmp/dbt-profiles"
-      DBT_TARGET_PATH                = "/tmp/dbt-target"
-      DBT_LOG_PATH                   = "/tmp/dbt-logs"
-      DBT_SEND_ANONYMOUS_USAGE_STATS = "false"
+      WORKGROUP                         = var.dbt_workgroup
+      PLATFORM_BUCKET                   = var.platform_bucket
+      LANDING_DB                        = aws_glue_catalog_database.landing.name
+      STAGED_DB                         = local.staged_database
+      CURATED_DB                        = local.curated_database
+      RUN_LOG_TABLE                     = var.run_log_table
+      STATE_TABLE                       = aws_dynamodb_table.state[0].name
+      ENV_NAME                          = var.env
+      HOME                              = "/tmp"
+      DBT_PROFILES_DIR                  = "/tmp/dbt-profiles"
+      DBT_TARGET_PATH                   = "/tmp/dbt-target"
+      DBT_LOG_PATH                      = "/tmp/dbt-logs"
+      VACUUM_MAX_SNAPSHOT_AGE_SECONDS   = "604800"
+      VACUUM_MIN_SNAPSHOTS_TO_KEEP      = "3"
+      VACUUM_MAX_METADATA_FILES_TO_KEEP = "50"
+      OPTIMIZE_DATA_FILE_THRESHOLD      = "5"
+      OPTIMIZE_DELETE_FILE_THRESHOLD    = "2"
+      DBT_SEND_ANONYMOUS_USAGE_STATS    = "false"
     }
   }
 

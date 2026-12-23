@@ -256,7 +256,42 @@
       "Next": "Maintain?"
     },
     "Maintain": {
-      "Type": "Pass",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${maintain_function_arn}",
+        "Payload": {
+          "slot.$": "$.slot",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime",
+          "step": "maintain",
+          "options.$": "$$.Execution.Input"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.maintain_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException"
+          ],
+          "IntervalSeconds": 2,
+          "BackoffRate": 2,
+          "MaxAttempts": 6
+        },
+        {
+          "ErrorEquals": [
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 10,
+          "BackoffRate": 1.5,
+          "MaxAttempts": 8
+        }
+      ],
       "Next": "Notify"
     },
     "Notify": {
@@ -294,8 +329,13 @@
       "Type": "Choice",
       "Choices": [
         {
-          "Variable": "$.decision_result.value.maintain",
-          "BooleanEquals": true,
+          "Or": [
+            {"Variable": "$.decision_result.value.maintain", "BooleanEquals": true},
+            {"And": [
+              {"Variable": "$.maintain", "IsPresent": true},
+              {"Variable": "$.maintain", "BooleanEquals": true}
+            ]}
+          ],
           "Next": "Maintain"
         }
       ],
