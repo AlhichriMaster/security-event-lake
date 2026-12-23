@@ -1,0 +1,207 @@
+{
+  "description": "Synthetic guardduty_correlation_quiet: mismatched key, mismatched account, missing accessKeyId, non-AccessKey resourceType (Instance), non-sensitive call (ListBuckets), and wrong-service op (ec2:CreateAccessKey) all stay quiet.",
+  "cycles": [
+    {
+      "slot": "2026-12-20T12:00:00Z",
+      "staged_at": "2026-12-20T11:55:00Z",
+      "findings": [
+        {
+          "id": "gd-finding-quiet-key",
+          "accountId": "111111111111",
+          "region": "us-east-1",
+          "type": "UnauthorizedAccess:IAMUser/Example",
+          "severity": 8.0,
+          "title": "Different key",
+          "createdAt": "2026-12-20T10:15:00Z",
+          "updatedAt": "2026-12-20T10:15:00Z",
+          "resource": {
+            "resourceType": "AccessKey",
+            "accessKeyDetails": {
+              "accessKeyId": "AKIAEXAMPLE00001",
+              "principalId": "AIDAEXAMPLEALICE",
+              "userName": "alice"
+            }
+          },
+          "service": {
+            "archived": false,
+            "count": 1,
+            "eventFirstSeen": "2026-12-20T10:00:00Z",
+            "eventLastSeen": "2026-12-20T10:10:00Z"
+          }
+        },
+        {
+          "id": "gd-finding-quiet-acct",
+          "accountId": "222222222222",
+          "region": "us-east-1",
+          "type": "UnauthorizedAccess:IAMUser/Example",
+          "severity": 8.0,
+          "title": "Different account",
+          "createdAt": "2026-12-20T10:15:00Z",
+          "updatedAt": "2026-12-20T10:15:00Z",
+          "resource": {
+            "resourceType": "AccessKey",
+            "accessKeyDetails": {
+              "accessKeyId": "AKIAEXAMPLE00002",
+              "principalId": "AIDAEXAMPLEBOB",
+              "userName": "bob"
+            }
+          },
+          "service": {
+            "archived": false,
+            "count": 1,
+            "eventFirstSeen": "2026-12-20T10:00:00Z",
+            "eventLastSeen": "2026-12-20T10:10:00Z"
+          }
+        },
+        {
+          "id": "gd-finding-quiet-nokey",
+          "accountId": "111111111111",
+          "region": "us-east-1",
+          "type": "UnauthorizedAccess:IAMUser/Example",
+          "severity": 8.0,
+          "title": "Missing accessKeyId",
+          "createdAt": "2026-12-20T10:15:00Z",
+          "updatedAt": "2026-12-20T10:15:00Z",
+          "resource": {
+            "resourceType": "AccessKey",
+            "accessKeyDetails": {
+              "principalId": "AIDAEXAMPLEBOB",
+              "userName": "bob"
+            }
+          },
+          "service": {
+            "archived": false,
+            "count": 1,
+            "eventFirstSeen": "2026-12-20T10:00:00Z",
+            "eventLastSeen": "2026-12-20T10:10:00Z"
+          }
+        },
+        {
+          "id": "gd-finding-quiet-instance",
+          "accountId": "111111111111",
+          "region": "us-east-1",
+          "type": "UnauthorizedAccess:EC2/Example",
+          "severity": 8.0,
+          "title": "Non-AccessKey resource",
+          "createdAt": "2026-12-20T10:15:00Z",
+          "updatedAt": "2026-12-20T10:15:00Z",
+          "resource": {
+            "resourceType": "Instance",
+            "accessKeyDetails": {
+              "accessKeyId": "AKIAEXAMPLE00002",
+              "principalId": "AIDAEXAMPLEBOB",
+              "userName": "bob"
+            }
+          },
+          "service": {
+            "archived": false,
+            "count": 1,
+            "eventFirstSeen": "2026-12-20T10:00:00Z",
+            "eventLastSeen": "2026-12-20T10:10:00Z"
+          }
+        },
+        {
+          "id": "gd-finding-quiet-op",
+          "accountId": "111111111111",
+          "region": "us-east-1",
+          "type": "UnauthorizedAccess:IAMUser/Example",
+          "severity": 8.0,
+          "title": "Finding for non-sensitive and wrong-service calls",
+          "createdAt": "2026-12-20T10:15:00Z",
+          "updatedAt": "2026-12-20T10:15:00Z",
+          "resource": {
+            "resourceType": "AccessKey",
+            "accessKeyDetails": {
+              "accessKeyId": "AKIAEXAMPLE00003",
+              "principalId": "AIDAEXAMPLECAROL",
+              "userName": "carol"
+            }
+          },
+          "service": {
+            "archived": false,
+            "count": 1,
+            "eventFirstSeen": "2026-12-20T10:00:00Z",
+            "eventLastSeen": "2026-12-20T10:10:00Z"
+          }
+        }
+      ],
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEBOB",
+            "arn": "arn:aws:iam::111111111111:user/bob",
+            "accountId": "111111111111",
+            "userName": "bob",
+            "accessKeyId": "AKIAEXAMPLE00002"
+          },
+          "eventTime": "2026-12-20T10:05:00Z",
+          "eventSource": "iam.amazonaws.com",
+          "eventName": "CreateAccessKey",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "77777777-7777-4777-8777-000000000201",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLECAROL",
+            "arn": "arn:aws:iam::111111111111:user/carol",
+            "accountId": "111111111111",
+            "userName": "carol",
+            "accessKeyId": "AKIAEXAMPLE00003"
+          },
+          "eventTime": "2026-12-20T10:05:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "77777777-7777-4777-8777-000000000202",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLECAROL",
+            "arn": "arn:aws:iam::111111111111:user/carol",
+            "accountId": "111111111111",
+            "userName": "carol",
+            "accessKeyId": "AKIAEXAMPLE00003"
+          },
+          "eventTime": "2026-12-20T10:06:00Z",
+          "eventSource": "ec2.amazonaws.com",
+          "eventName": "CreateAccessKey",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "77777777-7777-4777-8777-000000000203",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    []
+  ]
+}

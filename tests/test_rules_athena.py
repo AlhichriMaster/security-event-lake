@@ -266,6 +266,7 @@ def test_every_fixture_case_passes_through_the_athena_path():
     for rule_id in (
         "brute_force_burst",
         "discovery_burst",
+        "guardduty_correlation",
         "impossible_travel",
         "key_used_from_new_place",
         "logging_tampering",
@@ -280,6 +281,9 @@ def test_every_fixture_case_passes_through_the_athena_path():
     assert "brute_force_burst/retraction: ok (1, 1)" in lines
     assert "discovery_burst/fires: ok (2)" in lines
     assert "discovery_burst/retraction: ok (2, 2)" in lines
+    assert "guardduty_correlation/fires: ok (2)" in lines
+    assert "guardduty_correlation/late_arrival: ok (0, 2)" in lines
+    assert "guardduty_correlation/retraction: ok (1, 0)" in lines
     assert "impossible_travel/fires: ok (1)" in lines
     assert "impossible_travel/retraction: ok (1, 0)" in lines
     assert "key_used_from_new_place/fires: ok (2)" in lines
@@ -290,7 +294,7 @@ def test_every_fixture_case_passes_through_the_athena_path():
     assert "root_account_use/fires: ok (2, 6)" in lines
     assert "unusual_api_call/fires: ok (1)" in lines
     assert "unusual_api_call/retraction: ok (1, 0)" in lines
-    assert lines[-1] == "7 rule(s), 0 failure(s)"
+    assert lines[-1] == "8 rule(s), 0 failure(s)"
     # Everything is removed, and only files under the run's own prefix.
     assert athena.schemas().isdisjoint({DATABASE})
     assert s3.deleted == [f"warehouse/{DATABASE}/api_activity/data/x.parquet"]
@@ -483,6 +487,8 @@ def test_cases_do_not_see_each_others_rows():
     # One reset per touched table for every applicable case across all loaded rules:
     # brute_force_burst touches authentication across 8 cases (8);
     # discovery_burst touches api_activity across 8 cases (8);
+    # guardduty_correlation touches detection_finding across 8 cases and api_activity
+    # across 7 cases (15; threshold_minus_1 has zero records);
     # impossible_travel touches authentication + geo_ranges across 8 cases (16);
     # key_used_from_new_place touches api_activity + geo_ranges + obs_key_location_daily
     # across 8 cases (24), plus 2 mid-case obs_key_location_daily resets (late_arrival, retraction);
@@ -490,10 +496,11 @@ def test_cases_do_not_see_each_others_rows():
     # api_activity across 7 cases and authentication across 5 cases (12);
     # unusual_api_call touches api_activity + obs_principal_operation_daily across 8 cases (16),
     # plus 2 mid-case obs_principal_operation_daily resets (late_arrival, retraction).
-    assert len(deletes) == 95
+    assert len(deletes) == 110
     assert set(deletes) == {
         f'DELETE FROM "{DATABASE}"."api_activity"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."authentication"',  # noqa: S608 -- fixed test name
+        f'DELETE FROM "{DATABASE}"."detection_finding"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."geo_ranges"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."obs_key_location_daily"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."obs_principal_operation_daily"',  # noqa: S608 -- fixed test name
@@ -575,7 +582,7 @@ def test_a_cleanup_failure_is_a_failure():
     assert failures == len(fixtures.STAGED) + 4
     assert "cleanup: drop api_activity failed (AthenaError)" in out
     assert "cleanup: drop database failed" in out
-    assert out.splitlines()[-1] == "7 rule(s), 7 failure(s)"
+    assert out.splitlines()[-1] == "8 rule(s), 7 failure(s)"
 
 
 def test_a_hung_query_is_stopped():

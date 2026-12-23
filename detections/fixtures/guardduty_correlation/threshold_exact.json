@@ -1,0 +1,76 @@
+{
+  "description": "Synthetic guardduty_correlation_threshold_exact: AccessKey finding (severity 5.0, [t, t + 10m]) and one matching AttachUserPolicy call at t + 5m produce one high occurrence.",
+  "cycles": [
+    {
+      "slot": "2026-12-20T12:00:00Z",
+      "staged_at": "2026-12-20T11:55:00Z",
+      "findings": [
+        {
+          "id": "gd-finding-te-01",
+          "accountId": "111111111111",
+          "region": "us-east-1",
+          "type": "UnauthorizedAccess:IAMUser/Example",
+          "severity": 5.0,
+          "title": "Exact single correlated pair",
+          "createdAt": "2026-12-20T10:15:00Z",
+          "updatedAt": "2026-12-20T10:15:00Z",
+          "resource": {
+            "resourceType": "AccessKey",
+            "accessKeyDetails": {
+              "accessKeyId": "AKIAEXAMPLE00001",
+              "principalId": "AIDAEXAMPLEALICE",
+              "userName": "alice"
+            }
+          },
+          "service": {
+            "archived": false,
+            "count": 1,
+            "eventFirstSeen": "2026-12-20T10:00:00Z",
+            "eventLastSeen": "2026-12-20T10:10:00Z"
+          }
+        }
+      ],
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEALICE",
+            "arn": "arn:aws:iam::111111111111:user/alice",
+            "accountId": "111111111111",
+            "userName": "alice",
+            "accessKeyId": "AKIAEXAMPLE00001"
+          },
+          "eventTime": "2026-12-20T10:05:00Z",
+          "eventSource": "iam.amazonaws.com",
+          "eventName": "AttachUserPolicy",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "77777777-7777-4777-8777-000000000401",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "gd-finding-te-01:77777777-7777-4777-8777-000000000401",
+        "anchor_time": "2026-12-20T10:05:00.000000Z",
+        "severity": "high",
+        "event_count": 2,
+        "dedup": {
+          "account_id": "111111111111",
+          "access_key_id": "AKIAEXAMPLE00001",
+          "finding_id": "gd-finding-te-01"
+        }
+      }
+    ]
+  ]
+}

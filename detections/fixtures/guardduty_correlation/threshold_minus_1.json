@@ -1,0 +1,39 @@
+{
+  "description": "Synthetic guardduty_correlation_threshold_minus_1: AccessKey finding for [t, t + 10m] with no sensitive API call produces zero occurrences.",
+  "cycles": [
+    {
+      "slot": "2026-12-20T12:00:00Z",
+      "staged_at": "2026-12-20T11:55:00Z",
+      "findings": [
+        {
+          "id": "gd-finding-tm1-01",
+          "accountId": "111111111111",
+          "region": "us-east-1",
+          "type": "UnauthorizedAccess:IAMUser/Example",
+          "severity": 5.0,
+          "title": "Finding without matching call",
+          "createdAt": "2026-12-20T10:15:00Z",
+          "updatedAt": "2026-12-20T10:15:00Z",
+          "resource": {
+            "resourceType": "AccessKey",
+            "accessKeyDetails": {
+              "accessKeyId": "AKIAEXAMPLE00001",
+              "principalId": "AIDAEXAMPLEALICE",
+              "userName": "alice"
+            }
+          },
+          "service": {
+            "archived": false,
+            "count": 1,
+            "eventFirstSeen": "2026-12-20T10:00:00Z",
+            "eventLastSeen": "2026-12-20T10:10:00Z"
+          }
+        }
+      ],
+      "records": []
+    }
+  ],
+  "expect": [
+    []
+  ]
+}

@@ -100,7 +100,15 @@ OBS_KEY_LOCATION_DAILY_COLUMNS = (
     {"name": "_source_end_date", "type": "date"},
 )
 NOT_APPLICABLE_KEYS = {"description", "not_applicable"}
-CYCLE_KEYS = {"slot", "staged_at", "records", "records_from", "event_names", "obs_built_through"}
+CYCLE_KEYS = {
+    "slot",
+    "staged_at",
+    "records",
+    "records_from",
+    "event_names",
+    "obs_built_through",
+    "findings",
+}
 EXPECT_KEYS = {"occurrence_key", "anchor_time", "severity", "event_count", "dedup"}
 OPTIONAL_EXPECT_KEYS = {"baseline_confidence"}
 
@@ -144,6 +152,11 @@ def load_case(path):
             raise FixtureError(f"{path}: unknown or missing cycle keys")
         if ("records" in cycle) == ("records_from" in cycle):
             raise FixtureError(f"{path}: give exactly one of records and records_from")
+        if "findings" in cycle and (
+            not isinstance(cycle["findings"], list)
+            or not all(isinstance(item, dict) for item in cycle["findings"])
+        ):
+            raise FixtureError(f"{path}: findings must be a list of objects")
         if "obs_built_through" in cycle:
             obs_date = cycle["obs_built_through"]
             if not isinstance(obs_date, str) or not detect.ISO_DATE_RE.fullmatch(obs_date):
@@ -271,6 +284,27 @@ class Staged:
                 _staged_at=utc(staged_at),
             )
             self.tables[name][row["event_uid"]] = full
+
+    def stage_findings(self, findings, staged_at):
+        for finding in findings:
+            mapped, reason = handler.guardduty_row(finding)
+            if mapped is None:
+                raise FixtureError(f"fixture finding rejected by the normaliser: {reason}")
+            name, row = mapped
+            record_hash = hashlib.sha256(handler.canonical(finding).encode("utf-8")).hexdigest()
+            key = (row["finding_id"], row["updated_at"])
+            if key in self.tables[name]:
+                continue  # MERGE ... WHEN NOT MATCHED THEN INSERT on (finding_id, updated_at)
+            full = {column["name"]: row.get(column["name"]) for column in STAGED[name]}
+            full.update(
+                _source_file="fixture",
+                _record_hash=record_hash,
+                _run_id="fixture",
+                _ingested_at=utc(staged_at),
+                data_origin="fixture",
+                _staged_at=utc(staged_at),
+            )
+            self.tables[name][key] = full
 
     def rebuild_obs_principal_operation_daily(self, *, built_through, built_at):
         """Aggregate staged api_activity matching obs_principal_operation_daily.sql."""
@@ -487,6 +521,8 @@ def run_case(rule, case, engine):
         staged.stage_geo(case["geo"])
     for index, (cycle, expected) in enumerate(zip(case["cycles"], case["expect"], strict=True)):
         staged.stage(cycle_records(cycle), cycle["staged_at"])
+        if cycle.get("findings"):
+            staged.stage_findings(cycle["findings"], cycle["staged_at"])
         if rule.get("requires_baseline"):
             built_through = (
                 date.fromisoformat(cycle["obs_built_through"])
