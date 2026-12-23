@@ -1,0 +1,931 @@
+{
+  "env": "security-live",
+  "note": "Combined before-and-after measurement across Pass 1 (dbt + api_activity backlog), automated hourly scheduled cycles (20:00Z-23:00Z), and Pass 2 (remaining cycle tables). On the final snapshot run_log had 13 data files (down from 5,902) and 1,770 snapshots (down from 5,903); its VACUUM step deferred at the 60s reserve after api_activity took 162s and will execute on subsequent hourly runs.",
+  "before": {
+    "captured_at": "2026-12-23T19:05:29.631668+00:00",
+    "tables": {
+      "sec_live_staged.api_activity": {
+        "data_file_count": 2939,
+        "delete_file_count": 0,
+        "total_file_bytes": 410252158,
+        "avg_file_bytes": 139589.0296019054,
+        "min_file_bytes": 8311,
+        "max_file_bytes": 958810,
+        "small_file_count": 2939,
+        "record_count": 4465540,
+        "snapshot_count": 2930,
+        "oldest_snapshot": "2026-12-13 14:33:37.435 UTC",
+        "newest_snapshot": "2026-12-23 19:03:17.001 UTC",
+        "bytes_scanned": 15089102,
+        "status": "ok"
+      },
+      "sec_live_staged.authentication": {
+        "data_file_count": 3,
+        "delete_file_count": 0,
+        "total_file_bytes": 27610,
+        "avg_file_bytes": 9203.333333333334,
+        "min_file_bytes": 9117,
+        "max_file_bytes": 9247,
+        "small_file_count": 3,
+        "record_count": 5,
+        "snapshot_count": 3,
+        "oldest_snapshot": "2026-12-14 21:28:19.480 UTC",
+        "newest_snapshot": "2026-12-23 17:13:20.353 UTC",
+        "bytes_scanned": 15848,
+        "status": "ok"
+      },
+      "sec_live_staged.detection_finding": {
+        "data_file_count": 0,
+        "delete_file_count": 0,
+        "total_file_bytes": 0,
+        "avg_file_bytes": 0.0,
+        "min_file_bytes": 0,
+        "max_file_bytes": 0,
+        "small_file_count": 0,
+        "record_count": 0,
+        "snapshot_count": 0,
+        "oldest_snapshot": null,
+        "newest_snapshot": null,
+        "bytes_scanned": 0,
+        "status": "empty"
+      },
+      "sec_live_curated.detections": {
+        "data_file_count": 21,
+        "delete_file_count": 0,
+        "total_file_bytes": 140938,
+        "avg_file_bytes": 6711.333333333333,
+        "min_file_bytes": 4924,
+        "max_file_bytes": 13196,
+        "small_file_count": 21,
+        "record_count": 32,
+        "snapshot_count": 20,
+        "oldest_snapshot": "2026-12-14 19:43:59.234 UTC",
+        "newest_snapshot": "2026-12-23 18:43:56.608 UTC",
+        "bytes_scanned": 69209,
+        "status": "ok"
+      },
+      "sec_live_curated.alerts": {
+        "data_file_count": 25,
+        "delete_file_count": 0,
+        "total_file_bytes": 95830,
+        "avg_file_bytes": 3833.2,
+        "min_file_bytes": 3461,
+        "max_file_bytes": 4192,
+        "small_file_count": 25,
+        "record_count": 41,
+        "snapshot_count": 25,
+        "oldest_snapshot": "2026-12-14 19:44:01.973 UTC",
+        "newest_snapshot": "2026-12-23 18:44:00.606 UTC",
+        "bytes_scanned": 72125,
+        "status": "ok"
+      },
+      "sec_live_ops.run_log": {
+        "data_file_count": 5902,
+        "delete_file_count": 0,
+        "total_file_bytes": 13352873,
+        "avg_file_bytes": 2262.431887495764,
+        "min_file_bytes": 1905,
+        "max_file_bytes": 2587,
+        "small_file_count": 5902,
+        "record_count": 5902,
+        "snapshot_count": 5903,
+        "oldest_snapshot": "2026-12-08 04:07:09.826 UTC",
+        "newest_snapshot": "2026-12-23 19:04:01.379 UTC",
+        "bytes_scanned": 14641181,
+        "status": "ok"
+      },
+      "sec_live_curated.obs_principal_operation_daily": {
+        "data_file_count": 55,
+        "delete_file_count": 0,
+        "total_file_bytes": 353968,
+        "avg_file_bytes": 6435.781818181818,
+        "min_file_bytes": 4157,
+        "max_file_bytes": 17669,
+        "small_file_count": 55,
+        "record_count": 5263,
+        "snapshot_count": 5,
+        "oldest_snapshot": "2026-12-22 21:05:57.177 UTC",
+        "newest_snapshot": "2026-12-22 21:28:01.843 UTC",
+        "bytes_scanned": 121825,
+        "status": "ok"
+      },
+      "sec_live_curated.obs_key_location_daily": {
+        "data_file_count": 64,
+        "delete_file_count": 0,
+        "total_file_bytes": 359781,
+        "avg_file_bytes": 5621.578125,
+        "min_file_bytes": 3323,
+        "max_file_bytes": 22831,
+        "small_file_count": 64,
+        "record_count": 8020,
+        "snapshot_count": 5,
+        "oldest_snapshot": "2026-12-22 21:06:00.072 UTC",
+        "newest_snapshot": "2026-12-22 21:28:05.344 UTC",
+        "bytes_scanned": 139933,
+        "status": "ok"
+      },
+      "sec_live_curated.dim_principal": {
+        "data_file_count": 1,
+        "delete_file_count": 0,
+        "total_file_bytes": 12111,
+        "avg_file_bytes": 12111.0,
+        "min_file_bytes": 12111,
+        "max_file_bytes": 12111,
+        "small_file_count": 1,
+        "record_count": 125,
+        "snapshot_count": 1,
+        "oldest_snapshot": "2026-12-23 05:00:44.083 UTC",
+        "newest_snapshot": "2026-12-23 05:00:44.083 UTC",
+        "bytes_scanned": 3934,
+        "status": "ok"
+      },
+      "sec_live_curated.geo_ranges": {
+        "data_file_count": 44,
+        "delete_file_count": 0,
+        "total_file_bytes": 44283595,
+        "avg_file_bytes": 1006445.3409090909,
+        "min_file_bytes": 293078,
+        "max_file_bytes": 1771701,
+        "small_file_count": 22,
+        "record_count": 4323403,
+        "snapshot_count": 1,
+        "oldest_snapshot": "2026-12-22 21:27:16.550 UTC",
+        "newest_snapshot": "2026-12-22 21:27:16.550 UTC",
+        "bytes_scanned": 90268,
+        "status": "ok"
+      }
+    },
+    "benchmarks": {
+      "api_activity_24h_count": {
+        "status": "ok",
+        "data_scanned_bytes": 584918,
+        "engine_execution_time_ms": 2465,
+        "total_execution_time_ms": 2846
+      },
+      "run_log_7d_summary": {
+        "status": "ok",
+        "data_scanned_bytes": 650878,
+        "engine_execution_time_ms": 3310,
+        "total_execution_time_ms": 3464
+      },
+      "obs_baseline_scan": {
+        "status": "ok",
+        "data_scanned_bytes": 40784,
+        "engine_execution_time_ms": 1049,
+        "total_execution_time_ms": 1242
+      }
+    }
+  },
+  "run": {
+    "cycle_pass1": {
+      "tables": {
+        "sec_live_staged.api_activity": {
+          "before": {
+            "data_file_count": 2940,
+            "delete_file_count": 0,
+            "total_file_bytes": 410665791,
+            "avg_file_bytes": 139682.2418367347,
+            "min_file_bytes": 8311,
+            "max_file_bytes": 958810,
+            "small_file_count": 2940,
+            "record_count": 4470149,
+            "snapshot_count": 2931,
+            "oldest_snapshot": "2026-12-13 14:33:37.435 UTC",
+            "newest_snapshot": "2026-12-23 19:06:28.515 UTC",
+            "bytes_scanned": 15094365
+          },
+          "status": "deferred_budget",
+          "completed_steps": [
+            "inspect_before",
+            "properties",
+            "optimize",
+            "vacuum"
+          ],
+          "optimized": true,
+          "vacuumed": true,
+          "bytes_scanned": 405008450,
+          "duration_ms": 249858
+        },
+        "sec_live_staged.authentication": {
+          "status": "deferred_budget"
+        },
+        "sec_live_staged.detection_finding": {
+          "status": "deferred_budget"
+        },
+        "sec_live_curated.detections": {
+          "status": "deferred_budget"
+        },
+        "sec_live_curated.alerts": {
+          "status": "deferred_budget"
+        },
+        "sec_live_ops.run_log": {
+          "status": "deferred_budget"
+        }
+      },
+      "policy": {
+        "vacuum_max_snapshot_age_seconds": 259200,
+        "vacuum_min_snapshots_to_keep": 5,
+        "vacuum_max_metadata_files_to_keep": 50,
+        "optimize_rewrite_data_file_threshold": 5,
+        "optimize_rewrite_delete_file_threshold": 2
+      },
+      "bytes_scanned": 405008450,
+      "tables_maintained": 0,
+      "tables_deferred": 6,
+      "tables_optimized": 1,
+      "tables_vacuumed": 1
+    },
+    "cycle_pass2": {
+      "tables": {
+        "sec_live_staged.api_activity": {
+          "before": {
+            "data_file_count": 14,
+            "delete_file_count": 0,
+            "total_file_bytes": 381870105,
+            "avg_file_bytes": 27276436.07142857,
+            "min_file_bytes": 70632,
+            "max_file_bytes": 45056685,
+            "small_file_count": 3,
+            "record_count": 4542079,
+            "snapshot_count": 868,
+            "oldest_snapshot": "2026-12-20 23:08:22.437 UTC",
+            "newest_snapshot": "2026-12-23 23:19:51.547 UTC",
+            "bytes_scanned": 626915
+          },
+          "after": {
+            "data_file_count": 11,
+            "delete_file_count": 0,
+            "total_file_bytes": 381862550,
+            "avg_file_bytes": 34714777.27272727,
+            "min_file_bytes": 10159587,
+            "max_file_bytes": 45506102,
+            "small_file_count": 0,
+            "record_count": 4542079,
+            "snapshot_count": 866,
+            "oldest_snapshot": "2026-12-20 23:23:16.179 UTC",
+            "newest_snapshot": "2026-12-23 23:20:39.828 UTC",
+            "bytes_scanned": 612325
+          },
+          "status": "maintained",
+          "optimized": true,
+          "vacuumed": true,
+          "bytes_scanned": 46725347,
+          "duration_ms": 162669
+        },
+        "sec_live_staged.authentication": {
+          "before": {
+            "data_file_count": 3,
+            "delete_file_count": 0,
+            "total_file_bytes": 27610,
+            "avg_file_bytes": 9203.333333333334,
+            "min_file_bytes": 9117,
+            "max_file_bytes": 9247,
+            "small_file_count": 3,
+            "record_count": 5,
+            "snapshot_count": 3,
+            "oldest_snapshot": "2026-12-14 21:28:19.480 UTC",
+            "newest_snapshot": "2026-12-23 17:13:20.353 UTC",
+            "bytes_scanned": 15848
+          },
+          "after": {
+            "data_file_count": 3,
+            "delete_file_count": 0,
+            "total_file_bytes": 27610,
+            "avg_file_bytes": 9203.333333333334,
+            "min_file_bytes": 9117,
+            "max_file_bytes": 9247,
+            "small_file_count": 3,
+            "record_count": 5,
+            "snapshot_count": 3,
+            "oldest_snapshot": "2026-12-14 21:28:19.480 UTC",
+            "newest_snapshot": "2026-12-23 17:13:20.353 UTC",
+            "bytes_scanned": 15848
+          },
+          "status": "maintained",
+          "optimized": false,
+          "vacuumed": true,
+          "bytes_scanned": 31696,
+          "duration_ms": 7700
+        },
+        "sec_live_staged.detection_finding": {
+          "before": {
+            "data_file_count": 0,
+            "delete_file_count": 0,
+            "total_file_bytes": 0,
+            "avg_file_bytes": 0.0,
+            "min_file_bytes": 0,
+            "max_file_bytes": 0,
+            "small_file_count": 0,
+            "record_count": 0,
+            "snapshot_count": 0,
+            "oldest_snapshot": null,
+            "newest_snapshot": null,
+            "bytes_scanned": 0
+          },
+          "after": {
+            "data_file_count": 0,
+            "delete_file_count": 0,
+            "total_file_bytes": 0,
+            "avg_file_bytes": 0.0,
+            "min_file_bytes": 0,
+            "max_file_bytes": 0,
+            "small_file_count": 0,
+            "record_count": 0,
+            "snapshot_count": 0,
+            "oldest_snapshot": null,
+            "newest_snapshot": null,
+            "bytes_scanned": 0
+          },
+          "status": "maintained",
+          "optimized": false,
+          "vacuumed": false,
+          "bytes_scanned": 0,
+          "duration_ms": 6021
+        },
+        "sec_live_curated.detections": {
+          "before": {
+            "data_file_count": 3,
+            "delete_file_count": 0,
+            "total_file_bytes": 46121,
+            "avg_file_bytes": 15373.666666666666,
+            "min_file_bytes": 5022,
+            "max_file_bytes": 27903,
+            "small_file_count": 3,
+            "record_count": 29,
+            "snapshot_count": 20,
+            "oldest_snapshot": "2026-12-23 04:39:00.065 UTC",
+            "newest_snapshot": "2026-12-23 20:07:09.637 UTC",
+            "bytes_scanned": 21374
+          },
+          "after": {
+            "data_file_count": 3,
+            "delete_file_count": 0,
+            "total_file_bytes": 46121,
+            "avg_file_bytes": 15373.666666666666,
+            "min_file_bytes": 5022,
+            "max_file_bytes": 27903,
+            "small_file_count": 3,
+            "record_count": 29,
+            "snapshot_count": 20,
+            "oldest_snapshot": "2026-12-23 04:39:00.065 UTC",
+            "newest_snapshot": "2026-12-23 20:07:09.637 UTC",
+            "bytes_scanned": 21374
+          },
+          "status": "maintained",
+          "optimized": false,
+          "vacuumed": true,
+          "bytes_scanned": 42748,
+          "duration_ms": 13149
+        },
+        "sec_live_curated.alerts": {
+          "before": {
+            "data_file_count": 1,
+            "delete_file_count": 0,
+            "total_file_bytes": 5212,
+            "avg_file_bytes": 5212.0,
+            "min_file_bytes": 5212,
+            "max_file_bytes": 5212,
+            "small_file_count": 1,
+            "record_count": 16,
+            "snapshot_count": 24,
+            "oldest_snapshot": "2026-12-23 04:39:02.842 UTC",
+            "newest_snapshot": "2026-12-23 20:07:26.006 UTC",
+            "bytes_scanned": 19526
+          },
+          "after": {
+            "data_file_count": 1,
+            "delete_file_count": 0,
+            "total_file_bytes": 5212,
+            "avg_file_bytes": 5212.0,
+            "min_file_bytes": 5212,
+            "max_file_bytes": 5212,
+            "small_file_count": 1,
+            "record_count": 16,
+            "snapshot_count": 24,
+            "oldest_snapshot": "2026-12-23 04:39:02.842 UTC",
+            "newest_snapshot": "2026-12-23 20:07:26.006 UTC",
+            "bytes_scanned": 19526
+          },
+          "status": "maintained",
+          "optimized": false,
+          "vacuumed": true,
+          "bytes_scanned": 39052,
+          "duration_ms": 14262
+        },
+        "sec_live_ops.run_log": {
+          "before": {
+            "data_file_count": 20,
+            "delete_file_count": 0,
+            "total_file_bytes": 269440,
+            "avg_file_bytes": 13472.0,
+            "min_file_bytes": 2151,
+            "max_file_bytes": 25071,
+            "small_file_count": 20,
+            "record_count": 6009,
+            "snapshot_count": 1775,
+            "oldest_snapshot": "2026-12-20 23:08:47.374 UTC",
+            "newest_snapshot": "2026-12-23 23:23:10.196 UTC",
+            "bytes_scanned": 1151804
+          },
+          "status": "deferred_budget",
+          "completed_steps": [
+            "inspect_before",
+            "properties",
+            "optimize"
+          ],
+          "optimized": true,
+          "vacuumed": false,
+          "bytes_scanned": 1180900,
+          "duration_ms": 63025
+        }
+      },
+      "policy": {
+        "vacuum_max_snapshot_age_seconds": 259200,
+        "vacuum_min_snapshots_to_keep": 5,
+        "vacuum_max_metadata_files_to_keep": 50,
+        "optimize_rewrite_data_file_threshold": 5,
+        "optimize_rewrite_delete_file_threshold": 2
+      },
+      "bytes_scanned": 48019743,
+      "tables_maintained": 5,
+      "tables_deferred": 1,
+      "tables_optimized": 2,
+      "tables_vacuumed": 4
+    },
+    "dbt": {
+      "tables": {
+        "sec_live_curated.obs_principal_operation_daily": {
+          "before": {
+            "data_file_count": 55,
+            "delete_file_count": 0,
+            "total_file_bytes": 353968,
+            "avg_file_bytes": 6435.781818181818,
+            "min_file_bytes": 4157,
+            "max_file_bytes": 17669,
+            "small_file_count": 55,
+            "record_count": 5263,
+            "snapshot_count": 5,
+            "oldest_snapshot": "2026-12-22 21:05:57.177 UTC",
+            "newest_snapshot": "2026-12-22 21:28:01.843 UTC",
+            "bytes_scanned": 121825
+          },
+          "after": {
+            "data_file_count": 10,
+            "delete_file_count": 0,
+            "total_file_bytes": 155160,
+            "avg_file_bytes": 15516.0,
+            "min_file_bytes": 10743,
+            "max_file_bytes": 25831,
+            "small_file_count": 10,
+            "record_count": 5263,
+            "snapshot_count": 6,
+            "oldest_snapshot": "2026-12-22 21:05:57.177 UTC",
+            "newest_snapshot": "2026-12-23 19:11:55.134 UTC",
+            "bytes_scanned": 25873
+          },
+          "status": "maintained",
+          "optimized": true,
+          "vacuumed": true,
+          "bytes_scanned": 369238,
+          "duration_ms": 10686
+        },
+        "sec_live_curated.obs_key_location_daily": {
+          "before": {
+            "data_file_count": 64,
+            "delete_file_count": 0,
+            "total_file_bytes": 359781,
+            "avg_file_bytes": 5621.578125,
+            "min_file_bytes": 3323,
+            "max_file_bytes": 22831,
+            "small_file_count": 64,
+            "record_count": 8020,
+            "snapshot_count": 5,
+            "oldest_snapshot": "2026-12-22 21:06:00.072 UTC",
+            "newest_snapshot": "2026-12-22 21:28:05.344 UTC",
+            "bytes_scanned": 139933
+          },
+          "after": {
+            "data_file_count": 10,
+            "delete_file_count": 0,
+            "total_file_bytes": 144340,
+            "avg_file_bytes": 14434.0,
+            "min_file_bytes": 8465,
+            "max_file_bytes": 22831,
+            "small_file_count": 10,
+            "record_count": 8020,
+            "snapshot_count": 6,
+            "oldest_snapshot": "2026-12-22 21:06:00.072 UTC",
+            "newest_snapshot": "2026-12-23 19:12:06.184 UTC",
+            "bytes_scanned": 25633
+          },
+          "status": "maintained",
+          "optimized": true,
+          "vacuumed": true,
+          "bytes_scanned": 371439,
+          "duration_ms": 10792
+        },
+        "sec_live_curated.dim_principal": {
+          "before": {
+            "data_file_count": 1,
+            "delete_file_count": 0,
+            "total_file_bytes": 12111,
+            "avg_file_bytes": 12111.0,
+            "min_file_bytes": 12111,
+            "max_file_bytes": 12111,
+            "small_file_count": 1,
+            "record_count": 125,
+            "snapshot_count": 1,
+            "oldest_snapshot": "2026-12-23 05:00:44.083 UTC",
+            "newest_snapshot": "2026-12-23 05:00:44.083 UTC",
+            "bytes_scanned": 3934
+          },
+          "after": {
+            "data_file_count": 1,
+            "delete_file_count": 0,
+            "total_file_bytes": 12111,
+            "avg_file_bytes": 12111.0,
+            "min_file_bytes": 12111,
+            "max_file_bytes": 12111,
+            "small_file_count": 1,
+            "record_count": 125,
+            "snapshot_count": 1,
+            "oldest_snapshot": "2026-12-23 05:00:44.083 UTC",
+            "newest_snapshot": "2026-12-23 05:00:44.083 UTC",
+            "bytes_scanned": 3934
+          },
+          "status": "maintained",
+          "optimized": false,
+          "vacuumed": true,
+          "bytes_scanned": 7868,
+          "duration_ms": 7763
+        },
+        "sec_live_curated.geo_ranges": {
+          "before": {
+            "data_file_count": 44,
+            "delete_file_count": 0,
+            "total_file_bytes": 44283595,
+            "avg_file_bytes": 1006445.3409090909,
+            "min_file_bytes": 293078,
+            "max_file_bytes": 1771701,
+            "small_file_count": 22,
+            "record_count": 4323403,
+            "snapshot_count": 1,
+            "oldest_snapshot": "2026-12-22 21:27:16.550 UTC",
+            "newest_snapshot": "2026-12-22 21:27:16.550 UTC",
+            "bytes_scanned": 90268
+          },
+          "after": {
+            "data_file_count": 2,
+            "delete_file_count": 0,
+            "total_file_bytes": 40071924,
+            "avg_file_bytes": 20035962.0,
+            "min_file_bytes": 7461364,
+            "max_file_bytes": 32610560,
+            "small_file_count": 0,
+            "record_count": 4323403,
+            "snapshot_count": 2,
+            "oldest_snapshot": "2026-12-22 21:27:16.550 UTC",
+            "newest_snapshot": "2026-12-23 19:12:33.619 UTC",
+            "bytes_scanned": 5625
+          },
+          "status": "maintained",
+          "optimized": true,
+          "vacuumed": true,
+          "bytes_scanned": 44288510,
+          "duration_ms": 19095
+        }
+      },
+      "policy": {
+        "vacuum_max_snapshot_age_seconds": 604800,
+        "vacuum_min_snapshots_to_keep": 3,
+        "vacuum_max_metadata_files_to_keep": 50,
+        "optimize_rewrite_data_file_threshold": 5,
+        "optimize_rewrite_delete_file_threshold": 2
+      },
+      "bytes_scanned": 45037055,
+      "tables_maintained": 4,
+      "tables_deferred": 0,
+      "tables_optimized": 3,
+      "tables_vacuumed": 4,
+      "status": "succeeded",
+      "run_id": "maintain-ddcc79b533bf45b9b461b8a4b93af765",
+      "deduplicated": false
+    }
+  },
+  "after": {
+    "captured_at": "2026-12-23T23:25:27.909667+00:00",
+    "tables": {
+      "sec_live_staged.api_activity": {
+        "data_file_count": 11,
+        "delete_file_count": 0,
+        "total_file_bytes": 381862550,
+        "avg_file_bytes": 34714777.27272727,
+        "min_file_bytes": 10159587,
+        "max_file_bytes": 45506102,
+        "small_file_count": 0,
+        "record_count": 4542079,
+        "snapshot_count": 866,
+        "oldest_snapshot": "2026-12-20 23:23:16.179 UTC",
+        "newest_snapshot": "2026-12-23 23:20:39.828 UTC",
+        "bytes_scanned": 612325,
+        "status": "ok"
+      },
+      "sec_live_staged.authentication": {
+        "data_file_count": 3,
+        "delete_file_count": 0,
+        "total_file_bytes": 27610,
+        "avg_file_bytes": 9203.333333333334,
+        "min_file_bytes": 9117,
+        "max_file_bytes": 9247,
+        "small_file_count": 3,
+        "record_count": 5,
+        "snapshot_count": 3,
+        "oldest_snapshot": "2026-12-14 21:28:19.480 UTC",
+        "newest_snapshot": "2026-12-23 17:13:20.353 UTC",
+        "bytes_scanned": 15848,
+        "status": "ok"
+      },
+      "sec_live_staged.detection_finding": {
+        "data_file_count": 0,
+        "delete_file_count": 0,
+        "total_file_bytes": 0,
+        "avg_file_bytes": 0.0,
+        "min_file_bytes": 0,
+        "max_file_bytes": 0,
+        "small_file_count": 0,
+        "record_count": 0,
+        "snapshot_count": 0,
+        "oldest_snapshot": null,
+        "newest_snapshot": null,
+        "bytes_scanned": 0,
+        "status": "empty"
+      },
+      "sec_live_curated.detections": {
+        "data_file_count": 3,
+        "delete_file_count": 0,
+        "total_file_bytes": 46121,
+        "avg_file_bytes": 15373.666666666666,
+        "min_file_bytes": 5022,
+        "max_file_bytes": 27903,
+        "small_file_count": 3,
+        "record_count": 29,
+        "snapshot_count": 20,
+        "oldest_snapshot": "2026-12-23 04:39:00.065 UTC",
+        "newest_snapshot": "2026-12-23 20:07:09.637 UTC",
+        "bytes_scanned": 21374,
+        "status": "ok"
+      },
+      "sec_live_curated.alerts": {
+        "data_file_count": 1,
+        "delete_file_count": 0,
+        "total_file_bytes": 5212,
+        "avg_file_bytes": 5212.0,
+        "min_file_bytes": 5212,
+        "max_file_bytes": 5212,
+        "small_file_count": 1,
+        "record_count": 16,
+        "snapshot_count": 24,
+        "oldest_snapshot": "2026-12-23 04:39:02.842 UTC",
+        "newest_snapshot": "2026-12-23 20:07:26.006 UTC",
+        "bytes_scanned": 19526,
+        "status": "ok"
+      },
+      "sec_live_ops.run_log": {
+        "data_file_count": 13,
+        "delete_file_count": 0,
+        "total_file_bytes": 253418,
+        "avg_file_bytes": 19493.69230769231,
+        "min_file_bytes": 2395,
+        "max_file_bytes": 25382,
+        "small_file_count": 13,
+        "record_count": 6011,
+        "snapshot_count": 1770,
+        "oldest_snapshot": "2026-12-20 23:28:39.247 UTC",
+        "newest_snapshot": "2026-12-23 23:25:00.521 UTC",
+        "bytes_scanned": 1135780,
+        "status": "ok"
+      },
+      "sec_live_curated.obs_principal_operation_daily": {
+        "data_file_count": 10,
+        "delete_file_count": 0,
+        "total_file_bytes": 155160,
+        "avg_file_bytes": 15516.0,
+        "min_file_bytes": 10743,
+        "max_file_bytes": 25831,
+        "small_file_count": 10,
+        "record_count": 5263,
+        "snapshot_count": 6,
+        "oldest_snapshot": "2026-12-22 21:05:57.177 UTC",
+        "newest_snapshot": "2026-12-23 19:11:55.134 UTC",
+        "bytes_scanned": 25873,
+        "status": "ok"
+      },
+      "sec_live_curated.obs_key_location_daily": {
+        "data_file_count": 10,
+        "delete_file_count": 0,
+        "total_file_bytes": 144340,
+        "avg_file_bytes": 14434.0,
+        "min_file_bytes": 8465,
+        "max_file_bytes": 22831,
+        "small_file_count": 10,
+        "record_count": 8020,
+        "snapshot_count": 6,
+        "oldest_snapshot": "2026-12-22 21:06:00.072 UTC",
+        "newest_snapshot": "2026-12-23 19:12:06.184 UTC",
+        "bytes_scanned": 25633,
+        "status": "ok"
+      },
+      "sec_live_curated.dim_principal": {
+        "data_file_count": 1,
+        "delete_file_count": 0,
+        "total_file_bytes": 12111,
+        "avg_file_bytes": 12111.0,
+        "min_file_bytes": 12111,
+        "max_file_bytes": 12111,
+        "small_file_count": 1,
+        "record_count": 125,
+        "snapshot_count": 1,
+        "oldest_snapshot": "2026-12-23 05:00:44.083 UTC",
+        "newest_snapshot": "2026-12-23 05:00:44.083 UTC",
+        "bytes_scanned": 3934,
+        "status": "ok"
+      },
+      "sec_live_curated.geo_ranges": {
+        "data_file_count": 2,
+        "delete_file_count": 0,
+        "total_file_bytes": 40071924,
+        "avg_file_bytes": 20035962.0,
+        "min_file_bytes": 7461364,
+        "max_file_bytes": 32610560,
+        "small_file_count": 0,
+        "record_count": 4323403,
+        "snapshot_count": 2,
+        "oldest_snapshot": "2026-12-22 21:27:16.550 UTC",
+        "newest_snapshot": "2026-12-23 19:12:33.619 UTC",
+        "bytes_scanned": 5625,
+        "status": "ok"
+      }
+    },
+    "benchmarks": {
+      "api_activity_24h_count": {
+        "status": "ok",
+        "data_scanned_bytes": 1373220,
+        "engine_execution_time_ms": 1137,
+        "total_execution_time_ms": 1292
+      },
+      "run_log_7d_summary": {
+        "status": "ok",
+        "data_scanned_bytes": 38258,
+        "engine_execution_time_ms": 758,
+        "total_execution_time_ms": 930
+      },
+      "obs_baseline_scan": {
+        "status": "ok",
+        "data_scanned_bytes": 18243,
+        "engine_execution_time_ms": 919,
+        "total_execution_time_ms": 1113
+      }
+    }
+  },
+  "deltas": {
+    "tables": {
+      "sec_live_staged.api_activity": {
+        "data_file_count": -2928,
+        "delete_file_count": 0,
+        "total_file_bytes": -28389608,
+        "avg_file_bytes": 34575188.24312537,
+        "min_file_bytes": 10151276,
+        "max_file_bytes": 44547292,
+        "small_file_count": -2939,
+        "record_count": 76539,
+        "snapshot_count": -2064,
+        "bytes_scanned": -14476777
+      },
+      "sec_live_staged.authentication": {
+        "data_file_count": 0,
+        "delete_file_count": 0,
+        "total_file_bytes": 0,
+        "avg_file_bytes": 0.0,
+        "min_file_bytes": 0,
+        "max_file_bytes": 0,
+        "small_file_count": 0,
+        "record_count": 0,
+        "snapshot_count": 0,
+        "bytes_scanned": 0
+      },
+      "sec_live_staged.detection_finding": {
+        "data_file_count": 0,
+        "delete_file_count": 0,
+        "total_file_bytes": 0,
+        "avg_file_bytes": 0.0,
+        "min_file_bytes": 0,
+        "max_file_bytes": 0,
+        "small_file_count": 0,
+        "record_count": 0,
+        "snapshot_count": 0,
+        "bytes_scanned": 0
+      },
+      "sec_live_curated.detections": {
+        "data_file_count": -18,
+        "delete_file_count": 0,
+        "total_file_bytes": -94817,
+        "avg_file_bytes": 8662.333333333332,
+        "min_file_bytes": 98,
+        "max_file_bytes": 14707,
+        "small_file_count": -18,
+        "record_count": -3,
+        "snapshot_count": 0,
+        "bytes_scanned": -47835
+      },
+      "sec_live_curated.alerts": {
+        "data_file_count": -24,
+        "delete_file_count": 0,
+        "total_file_bytes": -90618,
+        "avg_file_bytes": 1378.8000000000002,
+        "min_file_bytes": 1751,
+        "max_file_bytes": 1020,
+        "small_file_count": -24,
+        "record_count": -25,
+        "snapshot_count": -1,
+        "bytes_scanned": -52599
+      },
+      "sec_live_ops.run_log": {
+        "data_file_count": -5889,
+        "delete_file_count": 0,
+        "total_file_bytes": -13099455,
+        "avg_file_bytes": 17231.260420196544,
+        "min_file_bytes": 490,
+        "max_file_bytes": 22795,
+        "small_file_count": -5889,
+        "record_count": 109,
+        "snapshot_count": -4133,
+        "bytes_scanned": -13505401
+      },
+      "sec_live_curated.obs_principal_operation_daily": {
+        "data_file_count": -45,
+        "delete_file_count": 0,
+        "total_file_bytes": -198808,
+        "avg_file_bytes": 9080.218181818182,
+        "min_file_bytes": 6586,
+        "max_file_bytes": 8162,
+        "small_file_count": -45,
+        "record_count": 0,
+        "snapshot_count": 1,
+        "bytes_scanned": -95952
+      },
+      "sec_live_curated.obs_key_location_daily": {
+        "data_file_count": -54,
+        "delete_file_count": 0,
+        "total_file_bytes": -215441,
+        "avg_file_bytes": 8812.421875,
+        "min_file_bytes": 5142,
+        "max_file_bytes": 0,
+        "small_file_count": -54,
+        "record_count": 0,
+        "snapshot_count": 1,
+        "bytes_scanned": -114300
+      },
+      "sec_live_curated.dim_principal": {
+        "data_file_count": 0,
+        "delete_file_count": 0,
+        "total_file_bytes": 0,
+        "avg_file_bytes": 0.0,
+        "min_file_bytes": 0,
+        "max_file_bytes": 0,
+        "small_file_count": 0,
+        "record_count": 0,
+        "snapshot_count": 0,
+        "bytes_scanned": 0
+      },
+      "sec_live_curated.geo_ranges": {
+        "data_file_count": -42,
+        "delete_file_count": 0,
+        "total_file_bytes": -4211671,
+        "avg_file_bytes": 19029516.65909091,
+        "min_file_bytes": 7168286,
+        "max_file_bytes": 30838859,
+        "small_file_count": -22,
+        "record_count": 0,
+        "snapshot_count": 1,
+        "bytes_scanned": -84643
+      }
+    },
+    "benchmarks": {
+      "api_activity_24h_count": {
+        "data_scanned_bytes": 788302,
+        "engine_execution_time_ms": -1328,
+        "total_execution_time_ms": -1554
+      },
+      "run_log_7d_summary": {
+        "data_scanned_bytes": -612620,
+        "engine_execution_time_ms": -2552,
+        "total_execution_time_ms": -2534
+      },
+      "obs_baseline_scan": {
+        "data_scanned_bytes": -22541,
+        "engine_execution_time_ms": -130,
+        "total_execution_time_ms": -129
+      }
+    }
+  }
+}
