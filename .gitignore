@@ -21,7 +21,8 @@ build/
 # Data that must never be committed (licences / size)
 *.mmdb
 data/
-captures/
+captures/**/delivery.json
+captures/**/*-private*
 *.json.gz
 
 # Local

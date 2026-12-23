@@ -1,0 +1,91 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DiscoverReplayRule",
+      "Effect": "Allow",
+      "Action": "events:DescribeRule",
+      "Resource": "arn:aws:events:${region}:${account_id}:rule/${raw_cloudtrail_rule_name}"
+    },
+    {
+      "Sid": "DiscoverReplayLambdas",
+      "Effect": "Allow",
+      "Action": "lambda:GetFunctionConfiguration",
+      "Resource": [
+        "${normaliser_arn}",
+        "${merge_arn}"
+      ]
+    },
+    {
+      "Sid": "ReplayRawUpload",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "${raw_bucket_arn}/cloudtrail/AWSLogs/o-replay000000/000000000000/CloudTrail/${region}/*"
+    },
+    {
+      "Sid": "ReplayLandingReceiptsList",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::${landing_bucket}",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "landing/_receipts/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ReplayLandingReceiptsRead",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::${landing_bucket}/landing/_receipts/*"
+    },
+    {
+      "Sid": "ReplayLakeKey",
+      "Effect": "Allow",
+      "Action": [
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+      ],
+      "Resource": "${kms_key_arn}"
+    },
+    {
+      "Sid": "ReplayQueues",
+      "Effect": "Allow",
+      "Action": "sqs:GetQueueAttributes",
+      "Resource": [
+        "${raw_queue_arn}",
+        "${raw_dlq_arn}"
+      ]
+    },
+    {
+      "Sid": "ReplayStarters",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": [
+        "${cycle_start_arn}",
+        "${dbt_start_arn}"
+      ]
+    },
+    {
+      "Sid": "ReplayExecutions",
+      "Effect": "Allow",
+      "Action": "states:DescribeExecution",
+      "Resource": [
+        "${cycle_exec_arn_wildcard}",
+        "${dbt_exec_arn_wildcard}"
+      ]
+    },
+    {
+      "Sid": "ReplayStateRead",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:Scan"
+      ],
+      "Resource": "${state_table_arn}"
+    }
+  ]
+}

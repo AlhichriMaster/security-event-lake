@@ -331,3 +331,64 @@ def test_ci_workgroup_is_separate_from_the_writer():
     assert re.search(r"^\s*ci\s*=\s*var.ci_scan_limit_bytes$", athena, re.M)
     outputs = (ROOT / "infra/modules/platform/outputs.tf").read_text()
     assert 'aws_athena_workgroup.this["ci"].name' in outputs
+
+
+def test_replay_role_and_scoped_policy(tmp_path):
+    stack = "security-replay"
+    hcl = (module(stack) / "ci.tf").read_text()
+    queue = "arn:aws:sqs:us-east-1:111111111111:sec-replay-raw-objects"
+    bindings = {
+        "module.sec_lake.raw_cloudtrail_rule_name": "sec-replay-raw-cloudtrail",
+        "module.sec_lake.raw_bucket_arn": "arn:aws:s3:::sec-replay-raw-test",
+        "module.sec_lake.landing_bucket": "sec-replay-landing-test",
+        "module.platform.kms_key_arn": "arn:aws:kms:us-east-1:111111111111:key/test",
+        "module.sec_lake.raw_queue_arn": queue,
+        "module.sec_lake.raw_dlq_arn": queue + "-dlq",
+        "module.sec_lake.normaliser_function_name": "sec-replay-normaliser",
+        "module.sec_lake.merge_function_name": "sec-replay-merge",
+        "module.sec_lake.cycle_start_function_name": "sec-replay-cycle-start",
+        "module.sec_lake.dbt_start_function_name": "sec-replay-daily-dbt-start",
+        "module.sec_lake.state_table_name": "sec-replay-state",
+    }
+    expressions = ["name=var.ci_replay_role_name"]
+    for kind, attr in [("aws_iam_role", "assume_role_policy"), ("aws_iam_role_policy", "policy")]:
+        body = blocks(hcl, f'resource "{kind}"')["ci_replay"]
+        template = re.search(rf"\b{attr}\s*=\s*(templatefile\(.*?\n  }}\))", body, re.S)[1]
+        template = template.replace("${path.module}", str(module(stack)))
+        for ref, value in bindings.items():
+            template = template.replace(ref, json.dumps(value))
+        expressions.append(f"{attr}=jsondecode({template})")
+    result = console(tmp_path, stack, "jsonencode({" + ",".join(expressions) + "})")
+    assert result.returncode == 0 and not result.stderr, result.stderr
+    rendered = json.loads(json.loads(result.stdout))
+    assert rendered["name"] == "sec-ci-replay-security"
+    subject = "repo:AlhichriMaster@74574079/security-event-lake@1486410767"
+    assert rendered["assume_role_policy"] == {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Sid": "GitHubReplay",
+                "Effect": "Allow",
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Principal": {"Federated": PROVIDER_ARN},
+                "Condition": {
+                    "StringEquals": {
+                        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                        "token.actions.githubusercontent.com:sub": [
+                            f"{subject}:pull_request",
+                            f"{subject}:ref:refs/heads/main",
+                        ],
+                    }
+                },
+            }
+        ],
+    }
+    policy = rendered["policy"]
+    assert policy == json.loads((ROOT / "tests/golden/ci_replay/policy.json").read_text())
+    assert not re.search("sec[-_]live|s3:DeleteObject", json.dumps(policy))
+    for row in policy["Statement"]:
+        resources = row["Resource"]
+        assert "*" not in ([resources] if isinstance(resources, str) else resources)
+        assert "*" not in str(row["Action"])
+    assert "role = aws_iam_role.ci_replay.name" in hcl
+    assert "aws_iam_role.ci_replay.arn" in (module(stack) / "outputs.tf").read_text()

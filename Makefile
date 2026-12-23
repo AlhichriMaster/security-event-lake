@@ -15,7 +15,7 @@ help:
 	@echo "make alert-ack ENV=<security-live|security-replay> ID=…  acknowledge an alert"
 	@echo "make project-requeue ENV=<security-live|security-replay> [KIND=alerts|detections]  re-project items"
 	@echo "make capture NAME=… START=… END=… [TECHNIQUE=… EXPECTED=… FORCE=1]  capture Stratus CloudTrail events"
-	@echo "make replay CAPTURE=… [EXPECTED=…]  replay a capture into security-replay"
+	@echo "make replay CAPTURE=<name|all> [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
 	@echo "make measure ENV=<security-live|security-replay> [HOURS=24] [PROFILE=...] [MARKDOWN=1]  measure Athena bytes, SFN transitions, and durations"
 	@echo "make iam-snapshot ENV=security-live [PROFILE=...]  invoke cross-account IAM inventory snapshot"
@@ -129,6 +129,7 @@ dbt-airflow-config:
 	@terraform -chdir=infra/envs/$(ENV) output -json > orchestration/airflow/.env.outputs.json
 
 .PHONY: capture
+capture: export MAPPING := $(MAPPING)
 capture: export NAME := $(NAME)
 capture: export START := $(START)
 capture: export END := $(END)
@@ -142,6 +143,7 @@ capture:
 	@uv run --no-sync python -m tools.capture
 
 .PHONY: replay
+replay: export REPLAY_SOURCE := $(REPLAY_SOURCE)
 replay: export CAPTURE := $(CAPTURE)
 replay: export EXPECTED := $(EXPECTED)
 replay:

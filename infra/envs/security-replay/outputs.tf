@@ -152,3 +152,8 @@ output "dbt_state_machine_arn" {
   description = "Replay dbt Step Functions state machine ARN."
   value       = module.sec_lake.dbt_state_machine_arn
 }
+
+output "ci_replay_role_arn" {
+  description = "GitHub OIDC role for the weekly replay and capture assertions."
+  value       = aws_iam_role.ci_replay.arn
+}

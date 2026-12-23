@@ -49,7 +49,7 @@ def test_triggers_matrix_and_job_permissions():
     )
     for path in (ROOT / ".github/workflows").glob("*.yml"):
         # rules-athena.yml (test_rules_athena.py) and dbt-ci.yml (test_dbt_job.py) use OIDC too.
-        if path.name not in {"terraform-plan.yml", "rules-athena.yml", "dbt-ci.yml"}:
+        if path.name not in {"terraform-plan.yml", "rules-athena.yml", "dbt-ci.yml", "replay.yml"}:
             assert "id-token:" not in path.read_text()
 
 

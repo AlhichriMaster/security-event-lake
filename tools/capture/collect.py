@@ -91,7 +91,24 @@ def matches(record, account, role, session_prefix):
     )
 
 
-def collect(args):
+def delivery_entry(record, obj):
+    return {
+        "eventID": record["eventID"],
+        "eventName": record["eventName"],
+        "eventTime": record["eventTime"],
+        "objectKey": obj["Key"],
+        "LastModified": obj["LastModified"],
+        "delaySeconds": (
+            utc_time(obj["LastModified"]) - utc_time(record["eventTime"])
+        ).total_seconds(),
+    }
+
+
+def collect(args, follow_assumed_roles=True):
+    follow = getattr(args, "follow_assumed_roles", True) and follow_assumed_roles
+    runner = (args.account_id, args.role_name, args.session_prefix)
+    child_session_arns = set()
+    candidates = []
     start, end = utc_time(args.start), utc_time(args.end)
     if start > end:
         raise ValueError("--start must not be after --end")
@@ -106,19 +123,37 @@ def collect(args):
         records = json.loads(gzip.decompress(payload))["Records"]
         for record in records:
             event_time = utc_time(record["eventTime"])
-            if not start <= event_time <= end or not matches(
-                record, args.account_id, args.role_name, args.session_prefix
-            ):
+            if not start <= event_time <= end:
                 continue
-            delivery = {
-                "eventID": record["eventID"],
-                "eventName": record["eventName"],
-                "eventTime": record["eventTime"],
-                "objectKey": obj["Key"],
-                "LastModified": obj["LastModified"],
-                "delaySeconds": (utc_time(obj["LastModified"]) - event_time).total_seconds(),
-            }
-            pairs.append((record, delivery))
+            if not matches(record, *runner):
+                identity = record.get("userIdentity") or {}
+                if (
+                    follow
+                    and identity.get("type") == "AssumedRole"
+                    and isinstance(identity.get("arn"), str)
+                ):
+                    candidates.append((identity["arn"], record, obj))
+                continue
+            pairs.append((record, delivery_entry(record, obj)))
+            if (
+                follow
+                and record.get("eventSource") == "sts.amazonaws.com"
+                and record.get("eventName") == "AssumeRole"
+                and not record.get("errorCode")
+            ):
+                user = (record.get("responseElements") or {}).get("assumedRoleUser") or {}
+                arn = user.get("arn")
+                check = {"userIdentity": {"type": "AssumedRole", "arn": arn}}
+                if (
+                    isinstance(arn, str)
+                    and arn.startswith(f"arn:aws:sts::{args.account_id}:assumed-role/")
+                    and not matches(check, *runner)
+                ):
+                    child_session_arns.add(arn)
+    # Objects may arrive out of order. Follow only direct children of the runner.
+    for arn, record, obj in candidates:
+        if arn in child_session_arns:
+            pairs.append((record, delivery_entry(record, obj)))
     if not pairs:
         raise ValueError("No matching CloudTrail records; check the window and wait for delivery")
     pairs.sort(key=lambda pair: (utc_time(pair[0]["eventTime"]), pair[0]["eventID"]))
@@ -144,6 +179,9 @@ def main(argv=None):
         type=int,
         default=60,
         help="Extend listed UTC date prefixes on both sides, not event filtering (default: 60)",
+    )
+    parser.add_argument(
+        "--no-follow-assumed-roles", dest="follow_assumed_roles", action="store_false", default=True
     )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args(argv)

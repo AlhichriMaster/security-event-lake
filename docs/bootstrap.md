@@ -323,3 +323,19 @@ make geo-enrichment ENV=security-replay INGEST_DATE=YYYY-MM-DD REFRESH_RUN_ID=<a
 ```
 
 Note on provenance, concurrency, and `event_uid` identity: the deployed `sec-replay-normaliser` tags all ingested replay CloudTrail batches with `data_origin = "capture"` (matching `infra/envs/security-replay/main.tf`), while `SEED_GEO=1` records carry `"data_origin": "synthetic"`. Distinct `RUN_ID`s isolate principal keys, and explicit `IP_SLOT=0..19` (`--ip-slot`) allocates strictly disjoint brute-force IP pools across both `192.0.2.1..100` (single/shared/hidden/quiet IP scenarios) and `198.51.100.41..240` (`brute_force_user_burst`) for up to 20 concurrent batches within 30 minutes (use the same `IP_SLOT` across Stage 1 and Stage 2); when `IP_SLOT` is omitted, slots are derived from `hash(RUN_ID) % 20` on a best-effort basis and can collide across distinct `RUN_ID`s. Because each synthetic `eventID` (`event_uid`) hashes `(run_id, scenario, seq, eventTime)`, reusing a `RUN_ID` with a different `BASE_TIME` yields new `event_uid`s while re-uploading the same `(RUN_ID, BASE_TIME)` is idempotently deduplicated by `pipeline/merge_sql.py`. `tools.synthetic_logins` refuses any environment other than `security-replay`, rejects non-replay S3 buckets, writes `synthetic-<scenario>-<run_id>.json.gz` (or `.stage1`/`.stage2.json.gz` for numbered stages) under `CloudTrail/us-east-1/`, namespaces synthetic GeoIP seeds under `refresh_run_id = synthgeo-<sha256[:24]>` with `seed.`-prefixed keys, and requires explicit `BASE_TIME` and `RUN_ID` whenever `STAGE=1` or `STAGE=2`.
+
+## Weekly capture replay
+
+The replay stack reuses the GitHub OIDC provider owned by security-live in the
+security account. Provision that provider first, then the security-replay stack
+with the daily dbt image available. Confirm the repository's immutable OIDC
+subject IDs and the GitHub Actions secret `AWS_SECURITY_ACCOUNT_ID`.
+The `ci_replay_role_arn` output identifies `sec-ci-replay-security`.
+
+The replay workflow runs Sundays at 07:19 UTC and on relevant same-repository
+pull requests. Dispatch from main with a capture name or `all`. Runs serialize
+against the shared replay stack. The role discovers replay resources without
+Terraform state, uploads only to the replay CloudTrail prefix, reads receipts
+and detection state, and starts and monitors the cycle and daily dbt jobs.
+Baseline-dependent rules trigger a warm-up when needed. Review the JSON summary
+for missing or unexpected rules and missing alerts.

@@ -1,0 +1,54 @@
+name: replay
+
+on:
+  schedule:
+    - cron: '19 7 * * 0'
+  workflow_dispatch:
+    inputs:
+      capture:
+        description: Capture name or all
+        required: false
+        default: 'all'
+        type: string
+  pull_request:
+    paths:
+      - 'captures/**'
+      - 'tools/replay/**'
+      - 'detections/**'
+      - 'pipeline/**'
+      - 'ingestion/normaliser/**'
+      - '.github/workflows/replay.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: replay-security-replay
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    if: >-
+      (github.event_name == 'schedule') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_SECURITY_ACCOUNT_ID }}:role/sec-ci-replay-security
+          role-session-name: ci-replay-${{ github.run_id }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - run: uv run --no-sync python -m tools.replay --capture "$CAPTURE" --source aws
+        env:
+          CAPTURE: ${{ inputs.capture || 'all' }}

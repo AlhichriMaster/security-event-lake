@@ -1,0 +1,14 @@
+{
+  "name": "cloudtrail-stop",
+  "technique": "aws.defense-evasion.cloudtrail-stop",
+  "expected_rules": [
+    "logging_tampering",
+    "unusual_api_call"
+  ],
+  "start": "2026-12-10T22:25:00Z",
+  "end": "2026-12-10T22:26:00Z",
+  "record_count": 66,
+  "role_name": "sec-stratus-runner",
+  "session_prefix": "stratus-aws.defense-evasion.cloudtrail-stop",
+  "captured_at": "2026-12-10T22:26:00Z"
+}

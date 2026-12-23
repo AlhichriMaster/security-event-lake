@@ -1,0 +1,13 @@
+{
+  "name": "s3-backdoor-bucket-policy",
+  "technique": "aws.exfiltration.s3-backdoor-bucket-policy",
+  "expected_rules": [
+    "unusual_api_call"
+  ],
+  "start": "2026-12-23T07:15:19Z",
+  "end": "2026-12-23T07:15:55Z",
+  "record_count": 51,
+  "role_name": "sec-stratus-runner",
+  "session_prefix": "stratus-",
+  "captured_at": "2026-12-23T07:15:55Z"
+}

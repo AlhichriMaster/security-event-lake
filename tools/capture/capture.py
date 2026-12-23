@@ -11,11 +11,12 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from tools.capture import collect
+from tools.capture import collect, sanitize
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CAPTURES_ROOT = ROOT / "captures"
@@ -133,6 +134,8 @@ def capture(
     session_prefix="stratus-",
     listing_slack_minutes=60,
     force=False,
+    mapping=None,
+    follow_assumed_roles=True,
     captures_root=DEFAULT_CAPTURES_ROOT,
     run=subprocess.run,
     collect_fn=collect.collect,
@@ -165,8 +168,30 @@ def capture(
         session_prefix=session_prefix,
         listing_slack_minutes=listing_slack_minutes,
         out=out_dir,
+        follow_assumed_roles=follow_assumed_roles,
     )
-    record_count = collect_fn(collect_args)
+    if mapping:
+        private = json.loads(Path(mapping).read_text(encoding="utf-8"))
+        if not isinstance(private, dict):
+            raise ValueError("Mapping must be a JSON object")
+        out_dir.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=out_dir.parent, suffix="-private") as temp:
+            collect_args.out = Path(temp)
+            record_count = collect_fn(collect_args)
+            path = Path(temp) / "records.json"
+            original = json.loads(path.read_text(encoding="utf-8"))
+            cleaned = sanitize.sanitise(original, private)
+            sanitize.check_preservation(original, cleaned)
+            sanitize.check_privacy(cleaned, private["replace"])
+            sanitize.check_privacy(
+                [name, technique, resolved_role, session_prefix], private["replace"]
+            )
+            path.write_text(json.dumps(cleaned, indent=2) + "\n", encoding="utf-8")
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "delivery.json").unlink(missing_ok=True)
+            path.replace(out_dir / "records.json")
+    else:
+        record_count = collect_fn(collect_args)
     captured_at = (
         (now or (lambda: datetime.now(UTC)))().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     )
@@ -189,6 +214,10 @@ def capture(
 
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mapping", default=os.environ.get("MAPPING"))
+    parser.add_argument(
+        "--no-follow-assumed-roles", dest="follow_assumed_roles", action="store_false", default=True
+    )
     parser.add_argument("--name", default=os.environ.get("NAME", ""))
     parser.add_argument("--start", default=os.environ.get("START", ""))
     parser.add_argument("--end", default=os.environ.get("END", ""))
@@ -226,6 +255,8 @@ def main(argv=None):
             session_prefix=args.session_prefix,
             listing_slack_minutes=args.listing_slack_minutes,
             force=args.force,
+            mapping=args.mapping,
+            follow_assumed_roles=args.follow_assumed_roles,
         )
     except (
         OSError,

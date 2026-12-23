@@ -1,0 +1,14 @@
+{
+  "name": "org-trail-stop-denied",
+  "technique": "manual-denied-org-trail-stop",
+  "expected_rules": [
+    "logging_tampering",
+    "unusual_api_call"
+  ],
+  "start": "2026-12-10T22:25:00Z",
+  "end": "2026-12-10T22:26:00Z",
+  "record_count": 3,
+  "role_name": "sec-stratus-runner",
+  "session_prefix": "stratus-denied-org-trail",
+  "captured_at": "2026-12-10T22:26:00Z"
+}
