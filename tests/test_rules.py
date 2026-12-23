@@ -124,6 +124,7 @@ def test_there_are_real_rules():
     assert {
         "brute_force_burst",
         "discovery_burst",
+        "guardduty_correlation",
         "impossible_travel",
         "key_used_from_new_place",
         "logging_tampering",
@@ -2170,6 +2171,339 @@ def test_key_used_from_new_place_dimensions_allow_lists_retraction_and_parity():
         con_par.execute(f'{proj} "staged"."obs_key_location_daily" ORDER BY 1,2,3,4,5').fetchall()
     )
     assert dbt_rows and fix_keys == dbt_keys
+
+
+def test_guardduty_correlation_arrival_orders_allow_lists_updates_and_retraction():
+    """Verify both arrival orders, AKIA+ASIA keys, denied sensitive calls, grouping,
+    allow-lists, latest-version-before-filter updates (narrowing, resourceType flip,
+    cleared key, severity escalation high->critical), retraction E2E, natural-key
+    staging, malformed findings validation, and horizon contract enforcement."""
+    rule = RULES["guardduty_correlation"]
+    acct = "111111111111"
+    slot = "2026-12-20T12:00:00Z"
+    staged_at = "2026-12-20T11:55:00Z"
+
+    def _u(n):
+        return f"88888888-8888-4888-8888-{n:012d}"
+
+    def mk_call(
+        uid,
+        ts,
+        *,
+        key="AKIAEXAMPLE00001",
+        src="iam.amazonaws.com",
+        op="CreateAccessKey",
+        error_code=None,
+    ):
+        rec = {
+            "eventVersion": "1.11",
+            "userIdentity": {
+                "type": "IAMUser",
+                "principalId": "AIDAEXAMPLEALICE",
+                "arn": f"arn:aws:iam::{acct}:user/alice",
+                "accountId": acct,
+                "userName": "alice",
+                "accessKeyId": key,
+            },
+            "eventTime": ts,
+            "eventSource": src,
+            "eventName": op,
+            "awsRegion": "us-east-1",
+            "sourceIPAddress": "198.51.100.1",
+            "userAgent": "aws-cli/2.0 fixture",
+            "requestParameters": None,
+            "responseElements": None,
+            "eventID": uid,
+            "readOnly": False,
+            "eventType": "AwsApiCall",
+            "managementEvent": True,
+            "recipientAccountId": acct,
+        }
+        if error_code is not None:
+            rec["errorCode"] = error_code
+        return rec
+
+    def mk_finding(
+        fid,
+        *,
+        updated_at="2026-12-20T10:15:00Z",
+        first_seen="2026-12-20T10:00:00Z",
+        last_seen="2026-12-20T10:10:00Z",
+        severity=5.0,
+        resource_type="AccessKey",
+        key="AKIAEXAMPLE00001",
+        finding_type="UnauthorizedAccess:IAMUser/Example",
+        account_id=acct,
+    ):
+        details = {"principalId": "AIDAEXAMPLEALICE", "userName": "alice"}
+        if key is not None:
+            details["accessKeyId"] = key
+        return {
+            "id": fid,
+            "accountId": account_id,
+            "region": "us-east-1",
+            "type": finding_type,
+            "severity": severity,
+            "title": "Synthetic finding",
+            "createdAt": "2026-12-20T10:15:00Z",
+            "updatedAt": updated_at,
+            "resource": {"resourceType": resource_type, "accessKeyDetails": details},
+            "service": {
+                "archived": False,
+                "count": 1,
+                "eventFirstSeen": first_seen,
+                "eventLastSeen": last_seen,
+            },
+        }
+
+    def run_raw(st, *, r=rule, cur_slot=slot):
+        h, rows = duckdb_engine(r, cur_slot, st)
+        return h, rows, fixtures.produced(r, cur_slot, h, rows)
+
+    # 1. Both arrival orders produce identical occurrence & condition_event_time.
+    call = mk_call(_u(101), "2026-12-20T10:05:00Z")
+    finding = mk_finding("gd-order-01", updated_at="2026-12-20T10:20:00Z")
+    st_ff = fixtures.Staged()
+    st_ff.stage_findings([finding], "2026-12-20T11:50:00Z")
+    st_ff.stage([call], staged_at)
+    h_ff, rows_ff, got_ff = run_raw(st_ff)
+    st_cf = fixtures.Staged()
+    st_cf.stage([call], "2026-12-20T11:50:00Z")
+    st_cf.stage_findings([finding], staged_at)
+    h_cf, rows_cf, got_cf = run_raw(st_cf)
+    assert got_ff == got_cf and len(got_ff) == 1
+    assert rows_ff[0][h_ff.index("condition_event_time")] == "2026-12-20 10:20:00.000000"
+    assert rows_cf[0][h_cf.index("condition_event_time")] == "2026-12-20 10:20:00.000000"
+    assert json.loads(rows_ff[0][h_ff.index("evidence_event_uids")]) == ["gd-order-01", _u(101)]
+
+    # 2. AKIA + ASIA keys and denied sensitive calls correlate; 2 calls -> 2 occurrences.
+    st_multi = fixtures.Staged()
+    st_multi.stage_findings(
+        [
+            mk_finding("gd-akia-01", key="AKIAEXAMPLE00001"),
+            mk_finding("gd-asia-01", key="ASIAEXAMPLE00001"),
+        ],
+        staged_at,
+    )
+    st_multi.stage(
+        [
+            mk_call(_u(201), "2026-12-20T10:05:00Z", key="AKIAEXAMPLE00001"),
+            mk_call(
+                _u(202),
+                "2026-12-20T10:06:00Z",
+                key="AKIAEXAMPLE00001",
+                error_code="AccessDenied",
+            ),
+            mk_call(_u(203), "2026-12-20T10:05:00Z", key="ASIAEXAMPLE00001"),
+        ],
+        staged_at,
+    )
+    _, _, got_multi = run_raw(st_multi)
+    assert [e["occurrence_key"] for e in got_multi] == [
+        f"gd-akia-01:{_u(201)}",
+        f"gd-akia-01:{_u(202)}",
+        f"gd-asia-01:{_u(203)}",
+    ]
+
+    # 3. Allow-lists: access_key_id, finding_type, operations.
+    allow_base = {"access_key_id": [], "finding_type": [], "operations": []}
+    _, _, got_ak = run_raw(
+        st_multi,
+        r=rule | {"allow_list": allow_base | {"access_key_id": ["ASIAEXAMPLE00001"]}},
+    )
+    assert [e["occurrence_key"] for e in got_ak] == [
+        f"gd-akia-01:{_u(201)}",
+        f"gd-akia-01:{_u(202)}",
+    ]
+    _, _, got_ft = run_raw(
+        st_multi,
+        r=rule
+        | {"allow_list": allow_base | {"finding_type": ["UnauthorizedAccess:IAMUser/Example"]}},
+    )
+    assert got_ft == []
+    _, _, got_op = run_raw(
+        st_multi,
+        r=rule | {"allow_list": allow_base | {"operations": ["iam.amazonaws.com:CreateAccessKey"]}},
+    )
+    assert got_op == []
+
+    # 4. Latest-version-before-filter updates: narrow below anchor_start-1h,
+    #    resourceType flip, cleared accessKeyId, and severity escalation (high -> critical).
+    class _CycleTable(FakeTable):
+        def query_table(self, **kwargs):
+            if kwargs["KeyConditionExpression"] == "PK = :pk AND SK BETWEEN :start AND :end":
+                values = kwargs["ExpressionAttributeValues"]
+                keys = sorted(
+                    key
+                    for key in self.items
+                    if key[0] == values[":pk"] and values[":start"] <= key[1] <= values[":end"]
+                )
+                return {"Items": [copy.deepcopy(self.items[key]) for key in keys]}
+            return super().query_table(**kwargs)
+
+        def check(self, kind, body):
+            if (
+                kind == "Put"
+                and body.get("ConditionExpression")
+                == "attribute_not_exists(PK) OR anchor_time = :anchor"
+            ):
+                item = body["Item"]
+                old = self.items.get((item["PK"], item["SK"]))
+                ok = (
+                    old is None
+                    or old["anchor_time"] == body["ExpressionAttributeValues"][":anchor"]
+                )
+                return (item["PK"], item["SK"]), ok, item
+            return super().check(kind, body)
+
+    def make_step(state_tbl, published_list, clock_ref):
+        fake_sns = SimpleNamespace(
+            publish=lambda **kw: published_list.append(
+                json.loads(kw["Message"]) | {"Subject": kw["Subject"]}
+            )
+        )
+        fake_cw = SimpleNamespace(put_metric_data=lambda **_kw: None)
+
+        def tick():
+            clock_ref[0] += timedelta(seconds=1)
+            return clock_ref[0]
+
+        def step(st, cur_slot):
+            ev = {"slot": cur_slot, "execution_arn": ALERT_ARN}
+            h, rows = duckdb_engine(rule, cur_slot, st)
+            rec = detect.reconcile_rule(
+                rule,
+                h,
+                rows,
+                slot=cur_slot,
+                execution_arn=ALERT_ARN,
+                config=fixtures.CONFIG,
+                state=state_tbl,
+                now=tick,
+            )
+            alerts.assign_alerts(ev, rules={rule["id"]: rule}, state=state_tbl, now=tick)
+            alerts.notify(
+                ev,
+                state=state_tbl,
+                sns=fake_sns,
+                topic_arn="arn:aws:sns:us-east-1:111111111111:t",
+                cloudwatch=fake_cw,
+                namespace="ns",
+                now=tick,
+            )
+            return rec
+
+        return step
+
+    for label, update_kwargs in [
+        (
+            "narrow_below_horizon",
+            {"first_seen": "2026-12-19T08:00:00Z", "last_seen": "2026-12-19T09:00:00Z"},
+        ),
+        ("resource_type_flip", {"resource_type": "Instance"}),
+        ("cleared_access_key", {"key": None}),
+    ]:
+        st_upd = fixtures.Staged()
+        st_upd.stage_findings(
+            [mk_finding("gd-upd-01", updated_at="2026-12-20T10:15:00Z")], staged_at
+        )
+        st_upd.stage([mk_call(_u(401), "2026-12-20T10:05:00Z")], staged_at)
+        tbl, pub, clk = (
+            _CycleTable(owner=ALERT_ARN, page_size=50),
+            [],
+            [datetime(2026, 12, 20, 12, 0, 10, tzinfo=UTC)],
+        )
+        step = make_step(tbl, pub, clk)
+        assert step(st_upd, slot) == {"created": 1, "updated": 0, "retracted": 0, "unchanged": 0}, (
+            label
+        )
+        assert len(pub) == 1
+        st_upd.stage_findings(
+            [mk_finding("gd-upd-01", updated_at="2026-12-20T12:01:00Z", **update_kwargs)],
+            "2026-12-20T12:02:00Z",
+        )
+        assert step(st_upd, "2026-12-20T12:05:00Z") == {
+            "created": 0,
+            "updated": 0,
+            "retracted": 1,
+            "unchanged": 0,
+        }, label
+        alert_key = next(k for k in tbl.items if k[0].startswith("ALERT#") and k[1] == "ALERT")
+        assert tbl.items[alert_key]["status"] == "withdrawn", label
+        assert len(pub) == 1, label
+
+    # Severity escalation (5.0 -> 8.0) sends 1 escalation notice on same alert_id.
+    st_esc = fixtures.Staged()
+    st_esc.stage_findings(
+        [mk_finding("gd-esc-01", updated_at="2026-12-20T10:15:00Z", severity=5.0)], staged_at
+    )
+    st_esc.stage([mk_call(_u(501), "2026-12-20T10:05:00Z")], staged_at)
+    esc_tbl, esc_pub, esc_clk = (
+        _CycleTable(owner=ALERT_ARN, page_size=50),
+        [],
+        [datetime(2026, 12, 20, 12, 0, 10, tzinfo=UTC)],
+    )
+    esc_step = make_step(esc_tbl, esc_pub, esc_clk)
+    assert esc_step(st_esc, slot) == {"created": 1, "updated": 0, "retracted": 0, "unchanged": 0}
+    assert len(esc_pub) == 1 and esc_pub[0]["severity"] == "high"
+    st_esc.stage_findings(
+        [mk_finding("gd-esc-01", updated_at="2026-12-20T12:01:00Z", severity=8.0)],
+        "2026-12-20T12:02:00Z",
+    )
+    assert esc_step(st_esc, "2026-12-20T12:05:00Z") == {
+        "created": 0,
+        "updated": 1,
+        "retracted": 0,
+        "unchanged": 0,
+    }
+    assert len(esc_pub) == 2 and esc_pub[1]["severity"] == "critical"
+    assert esc_pub[1]["alert_id"] == esc_pub[0]["alert_id"]
+
+    # 5. Natural-key dedup retains distinct updated_at versions & rejects malformed findings.
+    st_nat = fixtures.Staged()
+    st_nat.stage_findings([mk_finding("gd-nat", updated_at="2026-12-20T10:15:00Z")], staged_at)
+    st_nat.stage_findings(
+        [
+            mk_finding("gd-nat", updated_at="2026-12-20T10:15:00Z", severity=9.0),
+            mk_finding("gd-nat", updated_at="2026-12-20T10:20:00Z", severity=9.0),
+        ],
+        "2026-12-20T12:02:00Z",
+    )
+    assert len(st_nat.tables["detection_finding"]) == 2
+    first_key = ("gd-nat", fixtures.utc("2026-12-20T10:15:00Z"))
+    assert st_nat.tables["detection_finding"][first_key]["severity"] == 5.0
+
+    # 6. Horizon contract enforcement.
+    unbounded = rule | {
+        "sql_text": rule["sql_text"].replace(
+            "AND event_time BETWEEN $anchor_start AND $anchor_end", ""
+        )
+    }
+    boundary = fixtures.load_case(fixtures.case_paths("guardduty_correlation")["window_boundary"])
+    with pytest.raises(detect.DetectionError, match="outside the horizon"):
+        fixtures.run_case(unbounded, boundary, duckdb_engine)
+
+
+def test_malformed_findings_are_rejected(tmp_path):
+    path = tmp_path / "bad_findings.json"
+    path.write_text(
+        json.dumps(
+            {
+                "description": "d",
+                "cycles": [
+                    {
+                        "slot": "2026-12-20T12:00:00Z",
+                        "staged_at": "2026-12-20T11:55:00Z",
+                        "records": [],
+                        "findings": ["not-an-object"],
+                    }
+                ],
+                "expect": [[]],
+            }
+        )
+    )
+    with pytest.raises(fixtures.FixtureError, match="findings"):
+        fixtures.load_case(path)
 
 
 def test_the_contract_check_applies_to_duckdb_results():

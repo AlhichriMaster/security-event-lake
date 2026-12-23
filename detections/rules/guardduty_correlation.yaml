@@ -1,0 +1,25 @@
+# GuardDuty correlation (docs/plan.md 7.4): correlates latest-version
+# AccessKey findings with same-account, same-access-key sensitive API calls
+# within [activity_first_seen - 1h, activity_last_seen + 1h].
+id: guardduty_correlation
+version: 1
+severity: high
+attack: [T1078.004]
+sql: sql/guardduty_correlation.sql
+lookback: 0m
+lookahead: 0m
+suppression: 1h
+dedup_fields: [account_id, access_key_id, finding_id]
+requires_baseline: false
+params:
+  window_minutes: 60
+  critical_finding_severity: 7.0
+  sensitive_operations:
+    - "iam.amazonaws.com:CreateAccessKey"
+    - "iam.amazonaws.com:AttachUserPolicy"
+    - "s3.amazonaws.com:PutBucketPolicy"
+    - "secretsmanager.amazonaws.com:GetSecretValue"
+allow_list:
+  access_key_id: []
+  finding_type: []
+  operations: []

@@ -1,0 +1,144 @@
+{
+  "description": "Synthetic guardduty_correlation_late_arrival, guardduty_correlation_finding_first, and guardduty_correlation_call_first: cycle 1 stages Pair A finding only and Pair B call only; cycle 2 completes both pairs.",
+  "cycles": [
+    {
+      "slot": "2026-12-20T12:00:00Z",
+      "staged_at": "2026-12-20T11:55:00Z",
+      "findings": [
+        {
+          "id": "gd-finding-ff-01",
+          "accountId": "111111111111",
+          "region": "us-east-1",
+          "type": "UnauthorizedAccess:IAMUser/Example",
+          "severity": 5.0,
+          "title": "Finding first",
+          "createdAt": "2026-12-20T10:15:00Z",
+          "updatedAt": "2026-12-20T10:15:00Z",
+          "resource": {
+            "resourceType": "AccessKey",
+            "accessKeyDetails": {
+              "accessKeyId": "AKIAEXAMPLE00001",
+              "principalId": "AIDAEXAMPLEALICE",
+              "userName": "alice"
+            }
+          },
+          "service": {
+            "archived": false,
+            "count": 1,
+            "eventFirstSeen": "2026-12-20T10:00:00Z",
+            "eventLastSeen": "2026-12-20T10:10:00Z"
+          }
+        }
+      ],
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEBOB",
+            "arn": "arn:aws:iam::111111111111:user/bob",
+            "accountId": "111111111111",
+            "userName": "bob",
+            "accessKeyId": "AKIAEXAMPLE00002"
+          },
+          "eventTime": "2026-12-20T10:05:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "PutBucketPolicy",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "77777777-7777-4777-8777-000000000702",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    },
+    {
+      "slot": "2026-12-20T12:05:00Z",
+      "staged_at": "2026-12-20T12:02:00Z",
+      "findings": [
+        {
+          "id": "gd-finding-cf-01",
+          "accountId": "111111111111",
+          "region": "us-east-1",
+          "type": "UnauthorizedAccess:IAMUser/Example",
+          "severity": 5.0,
+          "title": "Call first",
+          "createdAt": "2026-12-20T10:15:00Z",
+          "updatedAt": "2026-12-20T10:15:00Z",
+          "resource": {
+            "resourceType": "AccessKey",
+            "accessKeyDetails": {
+              "accessKeyId": "AKIAEXAMPLE00002",
+              "principalId": "AIDAEXAMPLEBOB",
+              "userName": "bob"
+            }
+          },
+          "service": {
+            "archived": false,
+            "count": 1,
+            "eventFirstSeen": "2026-12-20T10:00:00Z",
+            "eventLastSeen": "2026-12-20T10:10:00Z"
+          }
+        }
+      ],
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLEALICE",
+            "arn": "arn:aws:iam::111111111111:user/alice",
+            "accountId": "111111111111",
+            "userName": "alice",
+            "accessKeyId": "AKIAEXAMPLE00001"
+          },
+          "eventTime": "2026-12-20T10:05:00Z",
+          "eventSource": "iam.amazonaws.com",
+          "eventName": "CreateAccessKey",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "77777777-7777-4777-8777-000000000701",
+          "readOnly": false,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [],
+    [
+      {
+        "occurrence_key": "gd-finding-cf-01:77777777-7777-4777-8777-000000000702",
+        "anchor_time": "2026-12-20T10:05:00.000000Z",
+        "severity": "high",
+        "event_count": 2,
+        "dedup": {
+          "account_id": "111111111111",
+          "access_key_id": "AKIAEXAMPLE00002",
+          "finding_id": "gd-finding-cf-01"
+        }
+      },
+      {
+        "occurrence_key": "gd-finding-ff-01:77777777-7777-4777-8777-000000000701",
+        "anchor_time": "2026-12-20T10:05:00.000000Z",
+        "severity": "high",
+        "event_count": 2,
+        "dedup": {
+          "account_id": "111111111111",
+          "access_key_id": "AKIAEXAMPLE00001",
+          "finding_id": "gd-finding-ff-01"
+        }
+      }
+    ]
+  ]
+}

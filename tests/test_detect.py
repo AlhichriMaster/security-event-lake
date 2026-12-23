@@ -232,6 +232,7 @@ def test_repo_rules_load_as_detect_loads_rules_json(tmp_path):
     expected = [
         "brute_force_burst",
         "discovery_burst",
+        "guardduty_correlation",
         "impossible_travel",
         "key_used_from_new_place",
         "logging_tampering",
