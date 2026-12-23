@@ -179,6 +179,60 @@ def test_multiset(key):
         suite.assert_recovered_matches_baseline(a, b)
 
 
+def test_multiset_accepts_unusual_api_call_and_rejects_third_rule():
+    def with_unusual(role_suffix="12345678"):
+        data = snapshot(role_suffix)
+        for idx, (op, role) in enumerate(
+            [("StopLogging", "a"), ("DeleteTrail", "a"), ("StopLogging", "b")], start=10
+        ):
+            occ_id = f"{idx:064x}"
+            alert_id = f"{idx + 100:064x}"
+            dedup = {
+                "account_id": "333333333333",
+                "principal_key": f"arn:aws:iam::333333333333:role/operator-{role}-r-{role_suffix}",
+                "event_source": "cloudtrail.amazonaws.com",
+                "event_name": op,
+            }
+            occ = dict(
+                rule_id="unusual_api_call",
+                rule_version=1,
+                occurrence_id=occ_id,
+                occurrence_key=str(idx),
+                alert_id=alert_id,
+                dedup_key=f"ua-{idx}-{role_suffix}",
+                dedup_values=dedup,
+                geo_version=None,
+                evidence_event_uids=[str(idx)],
+                status="active",
+                severity="low",
+                event_count=1,
+                baseline_confidence="low",
+            )
+            alert = dict(
+                rule_id="unusual_api_call",
+                alert_id=alert_id,
+                dedup_key=f"ua-{idx}-{role_suffix}",
+                dedup_values=dedup,
+                status="open",
+                close_reason=None,
+                max_severity="low",
+                notified_severity="low",
+                notified_at="2026-12-14T19:00:00Z",
+                event_count=1,
+            )
+            data["occurrences"].append(occ)
+            data["curated_detections"].append(copy.deepcopy(occ))
+            data["alerts"].append(alert)
+            data["curated_alerts"].append(copy.deepcopy(alert))
+        return data
+
+    suite.assert_recovered_matches_baseline(with_unusual(), with_unusual("deadbeef"))
+    bad = with_unusual()
+    bad["occurrences"][-1]["rule_id"] = "discovery_burst"
+    with pytest.raises(RuntimeError, match="Unexpected recovery rule"):
+        suite.assert_recovered_matches_baseline(with_unusual(), bad)
+
+
 @pytest.mark.parametrize(
     ("key", "field", "value"),
     [

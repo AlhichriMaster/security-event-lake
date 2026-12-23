@@ -275,9 +275,10 @@ def multisets(state):
         "Last cycle has no success marker",
     )
     occurrences, alerts = state["occurrences"], state["alerts"]
+    allowed_rules = {"logging_tampering", "unusual_api_call"}
     for row in occurrences + alerts:
         require(not PENDING.intersection(row), "Pending recovery work")
-        require(row["rule_id"] == "logging_tampering", "Unexpected recovery rule")
+        require(row["rule_id"] in allowed_rules, "Unexpected recovery rule")
     require(
         all(i["status"] == "active" and i.get("alert_id") for i in occurrences),
         "Inactive or unassigned occurrence",
@@ -291,16 +292,27 @@ def multisets(state):
         ),
         "Alert not open and notified",
     )
+    lt_occs = [i for i in occurrences if i["rule_id"] == "logging_tampering"]
+    lt_alerts = [i for i in alerts if i["rule_id"] == "logging_tampering"]
     require(
-        Counter((i["severity"], i["event_count"]) for i in occurrences)
+        Counter((i["severity"], i["event_count"]) for i in lt_occs)
         == Counter({("critical", 1): 2, ("high", 1): 1}),
         "Unexpected occurrences",
     )
     require(
-        Counter((i["max_severity"], i["event_count"]) for i in alerts)
+        Counter((i["max_severity"], i["event_count"]) for i in lt_alerts)
         == Counter({("critical", 2): 1, ("high", 1): 1}),
         "Unexpected alerts",
     )
+    ua_occs = [i for i in occurrences if i["rule_id"] == "unusual_api_call"]
+    ua_alerts = [i for i in alerts if i["rule_id"] == "unusual_api_call"]
+    if ua_occs or ua_alerts:
+        require(
+            Counter((i["severity"], i["event_count"]) for i in ua_occs) == Counter({("low", 1): 3})
+            and Counter((i["max_severity"], i["event_count"]) for i in ua_alerts)
+            == Counter({("low", 1): 3}),
+            "Unexpected unusual_api_call results",
+        )
     require(
         {i["alert_id"] for i in occurrences} == {i["alert_id"] for i in alerts},
         "Alert links do not match",
