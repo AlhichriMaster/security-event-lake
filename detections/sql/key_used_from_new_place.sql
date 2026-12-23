@@ -2,11 +2,12 @@
 -- novelty for long-term IAM access keys (AKIA prefix) per
 -- (account_id, access_key_id) inside the horizon with no prior use of that
 -- dimension value in exact [event_time - $param_baseline_days days,
--- event_time). Full interior days come from obs_key_location_daily when
--- geo_version matches the candidate; mismatched interior days fall back to
--- v_api_activity so weekly GeoLite refreshes stay version-consistent. Lower
--- and upper partial boundary days come from v_api_activity with exact
--- timestamps.
+-- Full interior days come from obs_key_location_daily when geo_version
+-- matches the candidate; mismatched or missing interior days fall back to
+-- v_api_activity scoped strictly to candidate (account_id, access_key_id)
+-- pairs so weekly GeoLite refreshes stay version-consistent without scanning
+-- unrelated principals. Lower and upper partial boundary days come from
+-- v_api_activity with exact timestamps.
 WITH upper_boundary_events AS (
   SELECT
     event_uid,
@@ -149,19 +150,63 @@ obs_window AS (
   WHERE obs_date > CAST(date_add('day', -CAST($param_baseline_days AS integer), $anchor_start) AS DATE)
     AND obs_date < CAST($anchor_end AS DATE)
 ),
+candidate_keys AS (
+  SELECT DISTINCT
+    account_id,
+    access_key_id
+  FROM first_candidates
+),
 current_geo_versions AS (
   SELECT DISTINCT geo_version
   FROM first_candidates
   WHERE geo_version IS NOT NULL
 ),
-mismatched_obs_dates AS (
-  SELECT DISTINCT
+expected_interior_dates AS (
+  SELECT
+    CAST(
+      date_add(
+        'day',
+        CAST(d AS integer),
+        CAST(date_add('day', 1 - CAST($param_baseline_days AS integer), $anchor_start) AS DATE)
+      ) AS DATE
+    ) AS obs_date
+  FROM UNNEST(
+    sequence(
+      0,
+      date_diff(
+        'day',
+        CAST(date_add('day', 1 - CAST($param_baseline_days AS integer), $anchor_start) AS DATE),
+        CAST(date_add('day', -1, $anchor_end) AS DATE)
+      )
+    )
+  ) AS t(d)
+),
+obs_date_status AS (
+  SELECT
     o.obs_date,
-    cg.geo_version AS candidate_geo_version
+    cg.geo_version AS candidate_geo_version,
+    COUNT(*) AS total_rows,
+    SUM(
+      CASE
+        WHEN o.geo_version IS NULL OR o.geo_version <> cg.geo_version THEN 1
+        ELSE 0
+      END
+    ) AS mismatched_rows
   FROM obs_window o
-  INNER JOIN current_geo_versions cg
-    ON o.geo_version IS NULL
-    OR o.geo_version <> cg.geo_version
+  CROSS JOIN current_geo_versions cg
+  GROUP BY o.obs_date, cg.geo_version
+),
+mismatched_obs_dates AS (
+  SELECT
+    e.obs_date,
+    cg.geo_version AS candidate_geo_version
+  FROM expected_interior_dates e
+  CROSS JOIN current_geo_versions cg
+  LEFT JOIN obs_date_status s
+    ON s.obs_date = e.obs_date
+    AND s.candidate_geo_version = cg.geo_version
+  WHERE s.total_rows IS NULL
+    OR s.mismatched_rows > 0
 ),
 stale_interior_events AS (
   SELECT
@@ -173,6 +218,9 @@ stale_interior_events AS (
     m.obs_date,
     m.candidate_geo_version
   FROM $v_api_activity v
+  INNER JOIN candidate_keys ck
+    ON ck.account_id = v.account_id
+    AND ck.access_key_id = v.access_key_id
   INNER JOIN mismatched_obs_dates m
     ON CAST(v.event_time AS DATE) = m.obs_date
   WHERE v.event_time >= date_add('day', -CAST($param_baseline_days AS integer), CAST(date_trunc('day', $anchor_start) AS timestamp(6)))

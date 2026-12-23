@@ -298,6 +298,165 @@ def test_every_fixture_case_passes_through_the_athena_path():
     assert BUCKET not in out and "SELECT" not in out and "111111111111" not in out
 
 
+def test_key_used_from_new_place_mixed_geo_version_on_athena_path():
+    """Exercise stale and empty obs interior-date geo_version fallback through Athena SQL."""
+    athena = FakeAthena()
+    rule = fixtures.load_rules()["key_used_from_new_place"]
+    cfg = rules_athena.dataclasses.replace(
+        fixtures.CONFIG, workgroup=WORKGROUP, staged_db=DATABASE, curated_db=DATABASE
+    )
+    runner = rules_athena.Runner(athena, WORKGROUP)
+    slot = "2026-12-20T12:00:00Z"
+    staged_at = "2026-12-20T11:55:00Z"
+
+    def mk(uid, ts, user, ip, key):
+        return {
+            "eventVersion": "1.11",
+            "userIdentity": {
+                "type": "IAMUser",
+                "principalId": f"AIDAEXAMPLE{user.upper()}",
+                "arn": f"arn:aws:iam::111111111111:user/{user}",
+                "accountId": "111111111111",
+                "userName": user,
+                "accessKeyId": key,
+            },
+            "eventTime": ts,
+            "eventSource": "s3.amazonaws.com",
+            "eventName": "ListBuckets",
+            "awsRegion": "us-east-1",
+            "sourceIPAddress": ip,
+            "userAgent": "aws-cli/2.0 fixture",
+            "requestParameters": None,
+            "responseElements": None,
+            "eventID": uid,
+            "readOnly": True,
+            "eventType": "AwsApiCall",
+            "managementEvent": True,
+            "recipientAccountId": "111111111111",
+        }
+
+    st = fixtures.Staged()
+    st.stage_geo(
+        [
+            {
+                "network": "198.51.100.1/32",
+                "geo_country": "US",
+                "geo_city": "New York",
+                "geo_lat": 40.7128,
+                "geo_lon": -74.006,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v1;asn=v1",
+            }
+        ]
+    )
+    st.stage(
+        [
+            mk(
+                "66666666-6666-4666-8666-000000000001",
+                "2026-12-17T10:00:00Z",
+                "alice",
+                "198.51.100.1",
+                "AKIAEXAMPLE00001",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000002",
+                "2026-12-20T10:00:00Z",
+                "alice",
+                "198.51.100.1",
+                "AKIAEXAMPLE00001",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000003",
+                "2026-12-17T10:00:00Z",
+                "bob",
+                "198.51.100.1",
+                "AKIAEXAMPLE00002",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000004",
+                "2026-12-20T10:00:00Z",
+                "bob",
+                "203.0.113.1",
+                "AKIAEXAMPLE00002",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000005",
+                "2026-12-16T10:00:00Z",
+                "carol",
+                "192.0.2.250",
+                "AKIAEXAMPLE00003",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000006",
+                "2026-12-20T10:00:00Z",
+                "carol",
+                "192.0.2.250",
+                "AKIAEXAMPLE00003",
+            ),
+        ],
+        staged_at,
+    )
+    st.rebuild_obs_key_location_daily(
+        built_through=date(2026, 12, 19), built_at=fixtures.utc(staged_at)
+    )
+    # Swap geo_ranges to v2 without rebuilding obs_key_location_daily.
+    st.geo_ranges = []
+    st.stage_geo(
+        [
+            {
+                "network": "198.51.100.1/32",
+                "geo_country": "CA",
+                "geo_city": "Toronto",
+                "geo_lat": 43.6532,
+                "geo_lon": -79.3832,
+                "asn": 64599,
+                "asn_org": "AS-MOVED",
+                "geo_version": "city=v2;asn=v2",
+            },
+            {
+                "network": "203.0.113.1/32",
+                "geo_country": "US",
+                "geo_city": "New York",
+                "geo_lat": 40.7128,
+                "geo_lon": -74.006,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v2;asn=v2",
+            },
+            {
+                "network": "192.0.2.250/32",
+                "geo_country": "DE",
+                "geo_city": "Frankfurt",
+                "geo_lat": 50.1109,
+                "geo_lon": 8.6821,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v2;asn=v2",
+            },
+        ]
+    )
+    athena.execute(f"CREATE DATABASE `{DATABASE}`")
+    for name in fixtures.STAGED:
+        athena.execute(rules_athena.create_table_sql(DATABASE, name, BUCKET))
+    athena.execute(rules_athena.create_geo_ranges_sql(DATABASE, BUCKET))
+    athena.execute(rules_athena.create_obs_key_location_daily_sql(DATABASE, BUCKET))
+    athena.execute(rules_athena.create_view_sql(DATABASE, "v_api_activity"))
+    athena.execute(rules_athena.insert_geo_ranges_sql(DATABASE, st.geo_ranges))
+    athena.execute(
+        rules_athena.insert_obs_key_location_daily_sql(DATABASE, st.obs_key_location_daily)
+    )
+    athena.execute(
+        rules_athena.insert_sql(DATABASE, "api_activity", list(st.tables["api_activity"].values()))
+    )
+    header, rows = runner.rows(detect.render(rule, slot, cfg), "rule key_used_from_new_place")
+    got = fixtures.produced(rule, slot, header, rows)
+    assert [e["occurrence_key"] for e in got] == [
+        "new_asn:66666666-6666-4666-8666-000000000004",
+        "new_country:66666666-6666-4666-8666-000000000004",
+    ]
+
+
 def test_a_redelivered_event_is_inserted_once():
     athena = FakeAthena()
     rules = fixtures.load_rules()

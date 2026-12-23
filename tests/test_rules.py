@@ -1844,7 +1844,8 @@ def test_key_used_from_new_place_dimensions_allow_lists_retraction_and_parity():
     h_ref, rows_ref, _ = eval_rule(recs_part, geo=refreshed_geo)
     assert all(row[h_ref.index("geo_version")] == "city=v2;asn=v2" for row in rows_ref)
 
-    # 3b. Mixed geo_version (v1 obs interior vs v2 live view) re-enriches stale interior dates.
+    # 3b. Mixed geo_version (v1 obs interior + empty obs day vs v2 live view) re-enriches
+    # stale and missing interior dates scoped to candidate keys.
     st_mix = fixtures.Staged()
     st_mix.stage_geo(base_geo)
     st_mix.stage(
@@ -1857,12 +1858,16 @@ def test_key_used_from_new_place_dimensions_allow_lists_retraction_and_parity():
             mk(_u(254), "2026-11-19T10:00:00Z", "bob", "198.51.100.1", key="AKIAEXAMPLE00002"),
             mk(_u(255), "2026-12-17T10:00:00Z", "bob", "198.51.100.1", key="AKIAEXAMPLE00002"),
             mk(_u(256), "2026-12-20T10:00:00Z", "bob", "203.0.113.1", key="AKIAEXAMPLE00002"),
+            # Key 3: 2026-12-16 has zero obs rows under v1 (unmapped IP), maps to DE/64512 in v2.
+            mk(_u(257), "2026-12-16T10:00:00Z", "carol", "192.0.2.250", key="AKIAEXAMPLE00003"),
+            mk(_u(258), "2026-12-20T10:00:00Z", "carol", "192.0.2.250", key="AKIAEXAMPLE00003"),
         ],
         staged_at,
     )
     st_mix.rebuild_obs_key_location_daily(
         built_through=built_through, built_at=fixtures.utc(staged_at)
     )
+    assert all(r["obs_date"] != date(2026, 12, 16) for r in st_mix.obs_key_location_daily)
     st_mix.geo_ranges = []
     st_mix.stage_geo(
         [
@@ -1882,6 +1887,16 @@ def test_key_used_from_new_place_dimensions_allow_lists_retraction_and_parity():
                 "geo_city": "New York",
                 "geo_lat": 40.7128,
                 "geo_lon": -74.006,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v2;asn=v2",
+            },
+            {
+                "network": "192.0.2.250/32",
+                "geo_country": "DE",
+                "geo_city": "Frankfurt",
+                "geo_lat": 50.1109,
+                "geo_lon": 8.6821,
                 "asn": 64512,
                 "asn_org": "AS-HOME",
                 "geo_version": "city=v2;asn=v2",
