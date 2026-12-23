@@ -34,9 +34,10 @@ CREATE_GEO = re.compile(
     re.S,
 )
 CREATE_OBS = re.compile(
-    r"^CREATE TABLE `(ci_[a-z0-9_]+)`\.`obs_principal_operation_daily` \((.*)\) "
-    r"PARTITIONED BY \(obs_date\) "
-    r"LOCATION 's3://([^/]+)/warehouse/(ci_[a-z0-9_]+)/obs_principal_operation_daily/' "
+    r"^CREATE TABLE `(ci_[a-z0-9_]+)`\.`(obs_principal_operation_daily|obs_key_location_daily)` "
+    r"\((.*)\) PARTITIONED BY \(obs_date\) "
+    r"LOCATION 's3://([^/]+)/warehouse/(ci_[a-z0-9_]+)/"
+    r"(obs_principal_operation_daily|obs_key_location_daily)/' "
     r"TBLPROPERTIES \('table_type'='ICEBERG'\)$",
     re.S,
 )
@@ -138,19 +139,17 @@ class FakeAthena:
             self.db.execute(f'CREATE TABLE "{database}"."geo_ranges" ({definition})')
             return None
         if match := CREATE_OBS.fullmatch(sql):
-            database, columns, bucket, location_db = match.groups()
-            assert (bucket, location_db) == (BUCKET, database)
-            expected = ", ".join(
-                f"`{c['name']}` {c['type']}" for c in fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS
+            database, tbl_name, columns, bucket, location_db, location_tbl = match.groups()
+            assert (bucket, location_db, location_tbl) == (BUCKET, database, tbl_name)
+            schema = (
+                fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS
+                if tbl_name == "obs_principal_operation_daily"
+                else fixtures.OBS_KEY_LOCATION_DAILY_COLUMNS
             )
+            expected = ", ".join(f"`{c['name']}` {c['type']}" for c in schema)
             assert columns == expected
-            definition = ", ".join(
-                f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}'
-                for c in fixtures.OBS_PRINCIPAL_OPERATION_DAILY_COLUMNS
-            )
-            self.db.execute(
-                f'CREATE TABLE "{database}"."obs_principal_operation_daily" ({definition})'
-            )
+            definition = ", ".join(f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}' for c in schema)
+            self.db.execute(f'CREATE TABLE "{database}"."{tbl_name}" ({definition})')
             return None
         if match := CREATE_VIEW.fullmatch(sql):
             database, view_name, body = match.groups()
@@ -268,6 +267,7 @@ def test_every_fixture_case_passes_through_the_athena_path():
         "brute_force_burst",
         "discovery_burst",
         "impossible_travel",
+        "key_used_from_new_place",
         "logging_tampering",
         "root_account_use",
         "unusual_api_call",
@@ -282,18 +282,179 @@ def test_every_fixture_case_passes_through_the_athena_path():
     assert "discovery_burst/retraction: ok (2, 2)" in lines
     assert "impossible_travel/fires: ok (1)" in lines
     assert "impossible_travel/retraction: ok (1, 0)" in lines
+    assert "key_used_from_new_place/fires: ok (2)" in lines
+    assert "key_used_from_new_place/retraction: ok (1, 0)" in lines
     assert "logging_tampering/retraction: n/a" in lines
     assert "logging_tampering/fires: ok (2, 3, 7)" in lines
     assert "root_account_use/retraction: n/a" in lines
     assert "root_account_use/fires: ok (2, 6)" in lines
     assert "unusual_api_call/fires: ok (1)" in lines
     assert "unusual_api_call/retraction: ok (1, 0)" in lines
-    assert lines[-1] == "6 rule(s), 0 failure(s)"
+    assert lines[-1] == "7 rule(s), 0 failure(s)"
     # Everything is removed, and only files under the run's own prefix.
     assert athena.schemas().isdisjoint({DATABASE})
     assert s3.deleted == [f"warehouse/{DATABASE}/api_activity/data/x.parquet"]
     # No SQL, bucket or values reach the log.
     assert BUCKET not in out and "SELECT" not in out and "111111111111" not in out
+
+
+def test_key_used_from_new_place_mixed_geo_version_on_athena_path():
+    """Exercise stale and empty obs interior-date geo_version fallback through Athena SQL."""
+    athena = FakeAthena()
+    rule = fixtures.load_rules()["key_used_from_new_place"]
+    cfg = rules_athena.dataclasses.replace(
+        fixtures.CONFIG, workgroup=WORKGROUP, staged_db=DATABASE, curated_db=DATABASE
+    )
+    runner = rules_athena.Runner(athena, WORKGROUP)
+    slot = "2026-12-20T12:00:00Z"
+    staged_at = "2026-12-20T11:55:00Z"
+
+    def mk(uid, ts, user, ip, key):
+        return {
+            "eventVersion": "1.11",
+            "userIdentity": {
+                "type": "IAMUser",
+                "principalId": f"AIDAEXAMPLE{user.upper()}",
+                "arn": f"arn:aws:iam::111111111111:user/{user}",
+                "accountId": "111111111111",
+                "userName": user,
+                "accessKeyId": key,
+            },
+            "eventTime": ts,
+            "eventSource": "s3.amazonaws.com",
+            "eventName": "ListBuckets",
+            "awsRegion": "us-east-1",
+            "sourceIPAddress": ip,
+            "userAgent": "aws-cli/2.0 fixture",
+            "requestParameters": None,
+            "responseElements": None,
+            "eventID": uid,
+            "readOnly": True,
+            "eventType": "AwsApiCall",
+            "managementEvent": True,
+            "recipientAccountId": "111111111111",
+        }
+
+    st = fixtures.Staged()
+    st.stage_geo(
+        [
+            {
+                "network": "198.51.100.1/32",
+                "geo_country": "US",
+                "geo_city": "New York",
+                "geo_lat": 40.7128,
+                "geo_lon": -74.006,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v1;asn=v1",
+            }
+        ]
+    )
+    st.stage(
+        [
+            mk(
+                "66666666-6666-4666-8666-000000000001",
+                "2026-12-17T10:00:00Z",
+                "alice",
+                "198.51.100.1",
+                "AKIAEXAMPLE00001",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000002",
+                "2026-12-20T10:00:00Z",
+                "alice",
+                "198.51.100.1",
+                "AKIAEXAMPLE00001",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000003",
+                "2026-12-17T10:00:00Z",
+                "bob",
+                "198.51.100.1",
+                "AKIAEXAMPLE00002",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000004",
+                "2026-12-20T10:00:00Z",
+                "bob",
+                "203.0.113.1",
+                "AKIAEXAMPLE00002",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000005",
+                "2026-12-16T10:00:00Z",
+                "carol",
+                "192.0.2.250",
+                "AKIAEXAMPLE00003",
+            ),
+            mk(
+                "66666666-6666-4666-8666-000000000006",
+                "2026-12-20T10:00:00Z",
+                "carol",
+                "192.0.2.250",
+                "AKIAEXAMPLE00003",
+            ),
+        ],
+        staged_at,
+    )
+    st.rebuild_obs_key_location_daily(
+        built_through=date(2026, 12, 19), built_at=fixtures.utc(staged_at)
+    )
+    # Swap geo_ranges to v2 without rebuilding obs_key_location_daily.
+    st.geo_ranges = []
+    st.stage_geo(
+        [
+            {
+                "network": "198.51.100.1/32",
+                "geo_country": "CA",
+                "geo_city": "Toronto",
+                "geo_lat": 43.6532,
+                "geo_lon": -79.3832,
+                "asn": 64599,
+                "asn_org": "AS-MOVED",
+                "geo_version": "city=v2;asn=v2",
+            },
+            {
+                "network": "203.0.113.1/32",
+                "geo_country": "US",
+                "geo_city": "New York",
+                "geo_lat": 40.7128,
+                "geo_lon": -74.006,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v2;asn=v2",
+            },
+            {
+                "network": "192.0.2.250/32",
+                "geo_country": "DE",
+                "geo_city": "Frankfurt",
+                "geo_lat": 50.1109,
+                "geo_lon": 8.6821,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v2;asn=v2",
+            },
+        ]
+    )
+    athena.execute(f"CREATE DATABASE `{DATABASE}`")
+    for name in fixtures.STAGED:
+        athena.execute(rules_athena.create_table_sql(DATABASE, name, BUCKET))
+    athena.execute(rules_athena.create_geo_ranges_sql(DATABASE, BUCKET))
+    athena.execute(rules_athena.create_obs_key_location_daily_sql(DATABASE, BUCKET))
+    athena.execute(rules_athena.create_view_sql(DATABASE, "v_api_activity"))
+    athena.execute(rules_athena.insert_geo_ranges_sql(DATABASE, st.geo_ranges))
+    athena.execute(
+        rules_athena.insert_obs_key_location_daily_sql(DATABASE, st.obs_key_location_daily)
+    )
+    athena.execute(
+        rules_athena.insert_sql(DATABASE, "api_activity", list(st.tables["api_activity"].values()))
+    )
+    header, rows = runner.rows(detect.render(rule, slot, cfg), "rule key_used_from_new_place")
+    got = fixtures.produced(rule, slot, header, rows)
+    assert [e["occurrence_key"] for e in got] == [
+        "new_asn:66666666-6666-4666-8666-000000000004",
+        "new_country:66666666-6666-4666-8666-000000000004",
+    ]
 
 
 def test_a_redelivered_event_is_inserted_once():
@@ -323,16 +484,18 @@ def test_cases_do_not_see_each_others_rows():
     # brute_force_burst touches authentication across 8 cases (8);
     # discovery_burst touches api_activity across 8 cases (8);
     # impossible_travel touches authentication + geo_ranges across 8 cases (16);
+    # key_used_from_new_place touches api_activity + geo_ranges + obs_key_location_daily
+    # across 8 cases (24), plus 2 mid-case obs_key_location_daily resets (late_arrival, retraction);
     # logging_tampering touches api_activity across 7 cases (7); root_account_use touches
     # api_activity across 7 cases and authentication across 5 cases (12);
-    # unusual_api_call touches api_activity + obs_principal_operation_daily across 8 cases (16).
-    # Note: unusual_api_call's 2 multi-cycle cases (late_arrival, retraction) also reset
-    # obs_principal_operation_daily mid-case before re-inserting the rebuilt table (+2).
-    assert len(deletes) == 69
+    # unusual_api_call touches api_activity + obs_principal_operation_daily across 8 cases (16),
+    # plus 2 mid-case obs_principal_operation_daily resets (late_arrival, retraction).
+    assert len(deletes) == 95
     assert set(deletes) == {
         f'DELETE FROM "{DATABASE}"."api_activity"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."authentication"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."geo_ranges"',  # noqa: S608 -- fixed test name
+        f'DELETE FROM "{DATABASE}"."obs_key_location_daily"',  # noqa: S608 -- fixed test name
         f'DELETE FROM "{DATABASE}"."obs_principal_operation_daily"',  # noqa: S608 -- fixed test name
     }
 
@@ -408,11 +571,11 @@ def test_a_failed_create_drops_what_was_created_and_raises():
 def test_a_cleanup_failure_is_a_failure():
     athena = FakeAthena(fail=lambda sql: sql.startswith("DROP TABLE"))
     failures, out = run(athena)
-    # Each table (staged + geo_ranges + obs_principal_operation_daily), then the database.
-    assert failures == len(fixtures.STAGED) + 3
+    # Each table (staged + geo_ranges + both obs tables), then the database.
+    assert failures == len(fixtures.STAGED) + 4
     assert "cleanup: drop api_activity failed (AthenaError)" in out
     assert "cleanup: drop database failed" in out
-    assert out.splitlines()[-1] == "6 rule(s), 6 failure(s)"
+    assert out.splitlines()[-1] == "7 rule(s), 7 failure(s)"
 
 
 def test_a_hung_query_is_stopped():

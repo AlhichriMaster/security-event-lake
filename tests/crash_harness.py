@@ -249,6 +249,13 @@ class DuckDBAthenaClient:
         self.con.execute(
             f'CREATE TABLE "sec_test_curated"."obs_principal_operation_daily" ({obs_cols})'
         )
+        obs_key_cols = ", ".join(
+            f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}'
+            for c in fixtures.OBS_KEY_LOCATION_DAILY_COLUMNS
+        )
+        self.con.execute(
+            f'CREATE TABLE "sec_test_curated"."obs_key_location_daily" ({obs_key_cols})'
+        )
         for view_name in detect.CURATED_VIEWS:
             view_sql = sqlglot.transpile(
                 geo_enrichment.render_view_sql(

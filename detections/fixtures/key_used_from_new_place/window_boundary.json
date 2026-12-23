@@ -1,0 +1,548 @@
+{
+  "description": "Synthetic key_new_place_window_boundary: independent country-only (keys 1-2) and ASN-only (keys 3-4) prior use at exact t - 30d (quiet) vs t - 30d - 1s (fires), plus inclusive horizon bounds (anchor_start fires, anchor_start - 1s quiet, anchor_end fires).",
+  "geo": [
+    {
+      "network": "198.51.100.1/32",
+      "geo_country": "US",
+      "geo_city": "New York",
+      "geo_lat": 40.7128,
+      "geo_lon": -74.006,
+      "asn": 64512,
+      "asn_org": "AS-HOME"
+    },
+    {
+      "network": "198.51.100.2/32",
+      "geo_country": "DE",
+      "geo_city": "Frankfurt",
+      "geo_lat": 50.1109,
+      "geo_lon": 8.6821,
+      "asn": 64512,
+      "asn_org": "AS-HOME"
+    },
+    {
+      "network": "198.51.100.3/32",
+      "geo_country": "US",
+      "geo_city": "New York",
+      "geo_lat": 40.7128,
+      "geo_lon": -74.006,
+      "asn": 64599,
+      "asn_org": "AS-NEW"
+    }
+  ],
+  "cycles": [
+    {
+      "slot": "2026-12-20T12:00:00Z",
+      "staged_at": "2026-12-20T12:00:00Z",
+      "records": [
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE001",
+            "arn": "arn:aws:iam::111111111111:user/k1",
+            "accountId": "111111111111",
+            "userName": "k1",
+            "accessKeyId": "AKIAEXAMPLE00001"
+          },
+          "eventTime": "2026-11-20T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.2",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000601",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE001",
+            "arn": "arn:aws:iam::111111111111:user/k1",
+            "accountId": "111111111111",
+            "userName": "k1",
+            "accessKeyId": "AKIAEXAMPLE00001"
+          },
+          "eventTime": "2026-12-20T10:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.2",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000602",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE002",
+            "arn": "arn:aws:iam::111111111111:user/k2",
+            "accountId": "111111111111",
+            "userName": "k2",
+            "accessKeyId": "AKIAEXAMPLE00002"
+          },
+          "eventTime": "2026-11-20T09:59:59Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.2",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000603",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE002",
+            "arn": "arn:aws:iam::111111111111:user/k2",
+            "accountId": "111111111111",
+            "userName": "k2",
+            "accessKeyId": "AKIAEXAMPLE00002"
+          },
+          "eventTime": "2026-12-18T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000615",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE002",
+            "arn": "arn:aws:iam::111111111111:user/k2",
+            "accountId": "111111111111",
+            "userName": "k2",
+            "accessKeyId": "AKIAEXAMPLE00002"
+          },
+          "eventTime": "2026-12-20T10:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.2",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000604",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE003",
+            "arn": "arn:aws:iam::111111111111:user/k3",
+            "accountId": "111111111111",
+            "userName": "k3",
+            "accessKeyId": "AKIAEXAMPLE00003"
+          },
+          "eventTime": "2026-11-20T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.3",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000605",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE003",
+            "arn": "arn:aws:iam::111111111111:user/k3",
+            "accountId": "111111111111",
+            "userName": "k3",
+            "accessKeyId": "AKIAEXAMPLE00003"
+          },
+          "eventTime": "2026-12-20T10:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.3",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000606",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE004",
+            "arn": "arn:aws:iam::111111111111:user/k4",
+            "accountId": "111111111111",
+            "userName": "k4",
+            "accessKeyId": "AKIAEXAMPLE00004"
+          },
+          "eventTime": "2026-11-20T09:59:59Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.3",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000607",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE004",
+            "arn": "arn:aws:iam::111111111111:user/k4",
+            "accountId": "111111111111",
+            "userName": "k4",
+            "accessKeyId": "AKIAEXAMPLE00004"
+          },
+          "eventTime": "2026-12-18T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000616",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE004",
+            "arn": "arn:aws:iam::111111111111:user/k4",
+            "accountId": "111111111111",
+            "userName": "k4",
+            "accessKeyId": "AKIAEXAMPLE00004"
+          },
+          "eventTime": "2026-12-20T10:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.3",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000608",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE005",
+            "arn": "arn:aws:iam::111111111111:user/k5",
+            "accountId": "111111111111",
+            "userName": "k5",
+            "accessKeyId": "AKIAEXAMPLE00005"
+          },
+          "eventTime": "2026-11-19T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000609",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE005",
+            "arn": "arn:aws:iam::111111111111:user/k5",
+            "accountId": "111111111111",
+            "userName": "k5",
+            "accessKeyId": "AKIAEXAMPLE00005"
+          },
+          "eventTime": "2026-12-18T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000617",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE005",
+            "arn": "arn:aws:iam::111111111111:user/k5",
+            "accountId": "111111111111",
+            "userName": "k5",
+            "accessKeyId": "AKIAEXAMPLE00005"
+          },
+          "eventTime": "2026-12-19T12:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.2",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000610",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE006",
+            "arn": "arn:aws:iam::111111111111:user/k6",
+            "accountId": "111111111111",
+            "userName": "k6",
+            "accessKeyId": "AKIAEXAMPLE00006"
+          },
+          "eventTime": "2026-11-19T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000611",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE006",
+            "arn": "arn:aws:iam::111111111111:user/k6",
+            "accountId": "111111111111",
+            "userName": "k6",
+            "accessKeyId": "AKIAEXAMPLE00006"
+          },
+          "eventTime": "2026-12-18T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000618",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE006",
+            "arn": "arn:aws:iam::111111111111:user/k6",
+            "accountId": "111111111111",
+            "userName": "k6",
+            "accessKeyId": "AKIAEXAMPLE00006"
+          },
+          "eventTime": "2026-12-19T11:59:59Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.2",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000612",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE007",
+            "arn": "arn:aws:iam::111111111111:user/k7",
+            "accountId": "111111111111",
+            "userName": "k7",
+            "accessKeyId": "AKIAEXAMPLE00007"
+          },
+          "eventTime": "2026-11-19T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000613",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE007",
+            "arn": "arn:aws:iam::111111111111:user/k7",
+            "accountId": "111111111111",
+            "userName": "k7",
+            "accessKeyId": "AKIAEXAMPLE00007"
+          },
+          "eventTime": "2026-12-18T10:00:00Z",
+          "eventSource": "s3.amazonaws.com",
+          "eventName": "ListBuckets",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.1",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000619",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        },
+        {
+          "eventVersion": "1.11",
+          "userIdentity": {
+            "type": "IAMUser",
+            "principalId": "AIDAEXAMPLE007",
+            "arn": "arn:aws:iam::111111111111:user/k7",
+            "accountId": "111111111111",
+            "userName": "k7",
+            "accessKeyId": "AKIAEXAMPLE00007"
+          },
+          "eventTime": "2026-12-20T12:00:00Z",
+          "eventSource": "sts.amazonaws.com",
+          "eventName": "GetCallerIdentity",
+          "awsRegion": "us-east-1",
+          "sourceIPAddress": "198.51.100.2",
+          "userAgent": "aws-cli/2.0 fixture",
+          "requestParameters": null,
+          "responseElements": null,
+          "eventID": "44444444-4444-4444-8444-000000000614",
+          "readOnly": true,
+          "eventType": "AwsApiCall",
+          "managementEvent": true,
+          "recipientAccountId": "111111111111"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    [
+      {
+        "occurrence_key": "new_asn:44444444-4444-4444-8444-000000000608",
+        "anchor_time": "2026-12-20T10:00:00.000000Z",
+        "severity": "medium",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "access_key_id": "AKIAEXAMPLE00004",
+          "dimension": "new_asn"
+        },
+        "baseline_confidence": "high"
+      },
+      {
+        "occurrence_key": "new_country:44444444-4444-4444-8444-000000000604",
+        "anchor_time": "2026-12-20T10:00:00.000000Z",
+        "severity": "medium",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "access_key_id": "AKIAEXAMPLE00002",
+          "dimension": "new_country"
+        },
+        "baseline_confidence": "high"
+      },
+      {
+        "occurrence_key": "new_country:44444444-4444-4444-8444-000000000610",
+        "anchor_time": "2026-12-19T12:00:00.000000Z",
+        "severity": "medium",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "access_key_id": "AKIAEXAMPLE00005",
+          "dimension": "new_country"
+        },
+        "baseline_confidence": "high"
+      },
+      {
+        "occurrence_key": "new_country:44444444-4444-4444-8444-000000000614",
+        "anchor_time": "2026-12-20T12:00:00.000000Z",
+        "severity": "medium",
+        "event_count": 1,
+        "dedup": {
+          "account_id": "111111111111",
+          "access_key_id": "AKIAEXAMPLE00007",
+          "dimension": "new_country"
+        },
+        "baseline_confidence": "high"
+      }
+    ]
+  ]
+}

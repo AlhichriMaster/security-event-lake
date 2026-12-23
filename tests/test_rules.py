@@ -78,6 +78,20 @@ def _setup_duckdb(staged):
                 for row in staged.obs_principal_operation_daily
             ],
         )
+    obs_key_def = ", ".join(
+        f'"{c["name"]}" {DUCKDB_TYPES[c["type"]]}' for c in fixtures.OBS_KEY_LOCATION_DAILY_COLUMNS
+    )
+    connection.execute(f'CREATE TABLE "staged"."obs_key_location_daily" ({obs_key_def})')
+    if staged.obs_key_location_daily:
+        obs_key_names = [column["name"] for column in fixtures.OBS_KEY_LOCATION_DAILY_COLUMNS]
+        marks = ", ".join("?" for _ in obs_key_names)
+        connection.executemany(
+            f'INSERT INTO "staged"."obs_key_location_daily" VALUES ({marks})',  # noqa: S608
+            [
+                [naive(row[column]) for column in obs_key_names]
+                for row in staged.obs_key_location_daily
+            ],
+        )
     for view_name in detect.CURATED_VIEWS:
         view_sql = sqlglot.transpile(
             geo_enrichment.render_view_sql(view_name, staged_db="staged", curated_db="staged"),
@@ -111,6 +125,7 @@ def test_there_are_real_rules():
         "brute_force_burst",
         "discovery_burst",
         "impossible_travel",
+        "key_used_from_new_place",
         "logging_tampering",
         "root_account_use",
         "unusual_api_call",
@@ -1629,6 +1644,532 @@ def test_discovery_burst_allow_lists_peers_both_branches_cap_and_retraction():
     boundary = fixtures.load_case(fixtures.case_paths("discovery_burst")["window_boundary"])
     with pytest.raises(detect.DetectionError, match="outside the horizon"):
         fixtures.run_case(unbounded, boundary, duckdb_engine)
+
+
+def test_key_used_from_new_place_dimensions_allow_lists_retraction_and_parity():
+    """Verify lookback invariant, independent country/ASN checks, allow-lists,
+    partial enrichment & D6 skips, geo_version propagation/refresh, 30d maturity
+    boundary & late upgrade, interior-day retraction E2E, baseline gating,
+    horizon contract, and dbt obs_key_location_daily parity."""
+    from pathlib import Path  # noqa: PLC0415
+
+    import jinja2  # noqa: PLC0415
+
+    rule = RULES["key_used_from_new_place"]
+    assert detect.duration(rule["lookback"]) >= timedelta(days=rule["params"]["baseline_days"])
+
+    acct = "111111111111"
+    slot = "2026-12-20T12:00:00Z"
+    staged_at = "2026-12-20T11:55:00Z"
+    built_through = date(2026, 12, 19)
+    base_geo = [
+        {
+            "network": "198.51.100.1/32",
+            "geo_country": "US",
+            "geo_city": "New York",
+            "geo_lat": 40.7128,
+            "geo_lon": -74.006,
+            "asn": 64512,
+            "asn_org": "AS-HOME",
+            "geo_version": "city=v1;asn=v1",
+        },
+        {
+            "network": "198.51.100.2/32",
+            "geo_country": "DE",
+            "geo_city": "Frankfurt",
+            "geo_lat": 50.1109,
+            "geo_lon": 8.6821,
+            "asn": 64512,
+            "asn_org": "AS-HOME",
+            "geo_version": "city=v1;asn=v1",
+        },
+        {
+            "network": "198.51.100.3/32",
+            "geo_country": "US",
+            "geo_city": "New York",
+            "geo_lat": 40.7128,
+            "geo_lon": -74.006,
+            "asn": 64599,
+            "asn_org": "AS-NEW",
+            "geo_version": "city=v1;asn=v1",
+        },
+        {
+            "network": "203.0.113.1/32",
+            "geo_country": "CA",
+            "geo_city": "Toronto",
+            "geo_lat": 43.6532,
+            "geo_lon": -79.3832,
+            "asn": 64513,
+            "asn_org": "AS-ALT",
+            "geo_version": "city=v1;asn=v1",
+        },
+        {
+            "network": "203.0.113.2/32",
+            "geo_country": "US",
+            "geo_city": "New York",
+            "geo_lat": 40.7128,
+            "geo_lon": -74.006,
+            "asn": 64513,
+            "asn_org": "AS-ALT",
+            "geo_version": "city=v1;asn=v1",
+        },
+        {
+            "network": "203.0.113.3/32",
+            "geo_country": "FR",
+            "geo_city": "Paris",
+            "geo_lat": 48.8566,
+            "geo_lon": 2.3522,
+            "asn": 64600,
+            "asn_org": "AS-BOTH",
+            "geo_version": "city=v1;asn=v1",
+        },
+        {
+            "network": "203.0.113.4/32",
+            "geo_country": "JP",
+            "geo_version": "city=v1;asn=v1",
+        },
+        {
+            "network": "203.0.113.5/32",
+            "asn": 64601,
+            "asn_org": "AS-ONLY",
+            "geo_version": "city=v1;asn=v1",
+        },
+    ]
+
+    def mk(uid, ts, user, ip, *, key="AKIAEXAMPLE00001", src="s3.amazonaws.com", op="ListBuckets"):
+        identity = {
+            "type": "IAMUser",
+            "principalId": f"AIDAEXAMPLE{user.upper()}",
+            "arn": f"arn:aws:iam::{acct}:user/{user}",
+            "accountId": acct,
+            "userName": user,
+        }
+        if key is not None:
+            identity["accessKeyId"] = key
+        return {
+            "eventVersion": "1.11",
+            "userIdentity": identity,
+            "eventTime": ts,
+            "eventSource": src,
+            "eventName": op,
+            "awsRegion": "us-east-1",
+            "sourceIPAddress": ip,
+            "userAgent": "aws-cli/2.0 fixture",
+            "requestParameters": None,
+            "responseElements": None,
+            "eventID": uid,
+            "readOnly": True,
+            "eventType": "AwsApiCall",
+            "managementEvent": True,
+            "recipientAccountId": acct,
+        }
+
+    def eval_rule(records, *, r=rule, geo=base_geo, cur_slot=slot, bt=built_through):
+        st = fixtures.Staged()
+        st.stage_geo(geo)
+        st.stage(records, staged_at)
+        st.rebuild_obs_key_location_daily(built_through=bt, built_at=fixtures.utc(staged_at))
+        h, rows = duckdb_engine(r, cur_slot, st)
+        return h, rows, fixtures.produced(r, cur_slot, h, rows)
+
+    def _u(n):
+        return f"55555555-5555-4555-8555-{n:012d}"
+
+    # 1. Independent dimensions: known-combo quiet, both novel emit 2 rows, ties pick min UID.
+    recs_ind = [
+        # Key 1: mature history with US/64512 and CA/64513 -> US/64513 stays quiet.
+        mk(_u(101), "2026-11-19T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00001"),
+        mk(_u(107), "2026-12-17T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00001"),
+        mk(_u(102), "2026-12-18T10:00:00Z", "alice", "203.0.113.1", key="AKIAEXAMPLE00001"),
+        mk(_u(103), "2026-12-20T10:00:00Z", "alice", "203.0.113.2", key="AKIAEXAMPLE00001"),
+        # Key 2: mature history US/64512 -> FR/64600 fires BOTH new_country and new_asn.
+        mk(_u(104), "2026-11-19T10:00:00Z", "bob", "198.51.100.1", key="AKIAEXAMPLE00002"),
+        mk(_u(106), "2026-12-20T10:00:00Z", "bob", "203.0.113.3", key="AKIAEXAMPLE00002"),
+        # Same-timestamp duplicate: _u(105) < _u(106) wins deterministically.
+        mk(_u(105), "2026-12-20T10:00:00Z", "bob", "203.0.113.3", key="AKIAEXAMPLE00002"),
+    ]
+    h_ind, rows_ind, got_ind = eval_rule(recs_ind)
+    assert [e["occurrence_key"] for e in got_ind] == [
+        f"new_asn:{_u(105)}",
+        f"new_country:{_u(105)}",
+    ]
+    assert all(e["severity"] == "medium" and e["baseline_confidence"] == "high" for e in got_ind)
+    gv_idx = h_ind.index("geo_version")
+    assert all(row[gv_idx] == "city=v1;asn=v1" for row in rows_ind)
+
+    # 2. Allow-lists: key, principal, country-only, and asn-only.
+    allow_base = {
+        "access_key_id": [],
+        "principal_key": [],
+        "geo_country": [],
+        "asn": [],
+    }
+    _, _, got_al_key = eval_rule(
+        recs_ind,
+        r=rule | {"allow_list": allow_base | {"access_key_id": ["AKIAEXAMPLE00002"]}},
+    )
+    assert got_al_key == []
+    _, _, got_al_pr = eval_rule(
+        recs_ind,
+        r=rule | {"allow_list": allow_base | {"principal_key": [f"arn:aws:iam::{acct}:user/bob"]}},
+    )
+    assert got_al_pr == []
+    _, _, got_al_cc = eval_rule(
+        recs_ind,
+        r=rule | {"allow_list": allow_base | {"geo_country": ["FR"]}},
+    )
+    assert [e["occurrence_key"] for e in got_al_cc] == [f"new_asn:{_u(105)}"]
+    _, _, got_al_asn = eval_rule(
+        recs_ind,
+        r=rule | {"allow_list": allow_base | {"asn": ["64600"]}},
+    )
+    assert [e["occurrence_key"] for e in got_al_asn] == [f"new_country:{_u(105)}"]
+
+    # 3. Partial enrichment, D6 skips, missing key, ASIA temporary key, and geo_version refresh.
+    recs_part = [
+        mk(_u(201), "2026-11-19T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00003"),
+        mk(_u(202), "2026-12-20T10:00:00Z", "alice", "203.0.113.4", key="AKIAEXAMPLE00003"),
+        mk(_u(203), "2026-12-20T10:01:00Z", "alice", "203.0.113.5", key="AKIAEXAMPLE00003"),
+        mk(_u(204), "2026-12-20T10:02:00Z", "alice", "2001:db8::1", key="AKIAEXAMPLE00003"),
+        mk(_u(205), "2026-12-20T10:03:00Z", "alice", "192.0.2.250", key="AKIAEXAMPLE00003"),
+        mk(_u(206), "2026-12-20T10:04:00Z", "alice", "203.0.113.3", key=None),
+        mk(_u(207), "2026-12-20T10:05:00Z", "alice", "203.0.113.3", key="ASIAEXAMPLE00001"),
+    ]
+    _, _, got_part = eval_rule(recs_part)
+    assert [e["occurrence_key"] for e in got_part] == [
+        f"new_asn:{_u(203)}",
+        f"new_country:{_u(202)}",
+    ]
+    refreshed_geo = [g | {"geo_version": "city=v2;asn=v2"} for g in base_geo]
+    h_ref, rows_ref, _ = eval_rule(recs_part, geo=refreshed_geo)
+    assert all(row[h_ref.index("geo_version")] == "city=v2;asn=v2" for row in rows_ref)
+
+    # 3b. Mixed geo_version (v1 obs interior + empty obs day vs v2 live view) re-enriches
+    # stale and missing interior dates scoped to candidate keys.
+    st_mix = fixtures.Staged()
+    st_mix.stage_geo(base_geo)
+    st_mix.stage(
+        [
+            # Key 1: history from 198.51.100.1 (US/64512 in v1 -> CA/64599 in v2).
+            mk(_u(251), "2026-11-19T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00001"),
+            mk(_u(252), "2026-12-17T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00001"),
+            mk(_u(253), "2026-12-20T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00001"),
+            # Key 2: same v1 history (198.51.100.1), then calls from 203.0.113.1 (US/64512 in v2).
+            mk(_u(254), "2026-11-19T10:00:00Z", "bob", "198.51.100.1", key="AKIAEXAMPLE00002"),
+            mk(_u(255), "2026-12-17T10:00:00Z", "bob", "198.51.100.1", key="AKIAEXAMPLE00002"),
+            mk(_u(256), "2026-12-20T10:00:00Z", "bob", "203.0.113.1", key="AKIAEXAMPLE00002"),
+            # Key 3: 2026-12-16 has zero obs rows under v1 (unmapped IP), maps to DE/64512 in v2.
+            mk(_u(257), "2026-12-16T10:00:00Z", "carol", "192.0.2.250", key="AKIAEXAMPLE00003"),
+            mk(_u(258), "2026-12-20T10:00:00Z", "carol", "192.0.2.250", key="AKIAEXAMPLE00003"),
+        ],
+        staged_at,
+    )
+    st_mix.rebuild_obs_key_location_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    assert all(r["obs_date"] != date(2026, 12, 16) for r in st_mix.obs_key_location_daily)
+    st_mix.geo_ranges = []
+    st_mix.stage_geo(
+        [
+            {
+                "network": "198.51.100.1/32",
+                "geo_country": "CA",
+                "geo_city": "Toronto",
+                "geo_lat": 43.6532,
+                "geo_lon": -79.3832,
+                "asn": 64599,
+                "asn_org": "AS-MOVED",
+                "geo_version": "city=v2;asn=v2",
+            },
+            {
+                "network": "203.0.113.1/32",
+                "geo_country": "US",
+                "geo_city": "New York",
+                "geo_lat": 40.7128,
+                "geo_lon": -74.006,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v2;asn=v2",
+            },
+            {
+                "network": "192.0.2.250/32",
+                "geo_country": "DE",
+                "geo_city": "Frankfurt",
+                "geo_lat": 50.1109,
+                "geo_lon": 8.6821,
+                "asn": 64512,
+                "asn_org": "AS-HOME",
+                "geo_version": "city=v2;asn=v2",
+            },
+        ]
+    )
+    h_mix, rows_mix = duckdb_engine(rule, slot, st_mix)
+    got_mix = fixtures.produced(rule, slot, h_mix, rows_mix)
+    assert [e["occurrence_key"] for e in got_mix] == [
+        f"new_asn:{_u(256)}",
+        f"new_country:{_u(256)}",
+    ]
+    assert all(row[h_mix.index("geo_version")] == "city=v2;asn=v2" for row in rows_mix)
+
+    # 4. Exact 30d maturity boundary (t - 30d + 1s -> low/low, t - 30d -> medium/high) & brand new.
+    recs_mat = [
+        mk(_u(301), "2026-11-20T10:00:01Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00004"),
+        mk(_u(306), "2026-12-18T10:00:00Z", "alice", "198.51.100.1", key="AKIAEXAMPLE00004"),
+        mk(_u(302), "2026-12-20T10:00:00Z", "alice", "198.51.100.2", key="AKIAEXAMPLE00004"),
+        mk(_u(303), "2026-11-20T10:00:00Z", "bob", "198.51.100.1", key="AKIAEXAMPLE00005"),
+        mk(_u(307), "2026-12-18T10:00:00Z", "bob", "198.51.100.1", key="AKIAEXAMPLE00005"),
+        mk(_u(304), "2026-12-20T10:00:00Z", "bob", "198.51.100.2", key="AKIAEXAMPLE00005"),
+        mk(_u(305), "2026-12-20T10:00:00Z", "carol", "203.0.113.4", key="AKIAEXAMPLE00006"),
+    ]
+    _, _, got_mat = eval_rule(recs_mat)
+    by_k = {e["occurrence_key"]: (e["severity"], e["baseline_confidence"]) for e in got_mat}
+    assert by_k == {
+        f"new_country:{_u(302)}": ("low", "low"),
+        f"new_country:{_u(304)}": ("medium", "high"),
+        f"new_country:{_u(305)}": ("low", "low"),
+    }
+
+    class _CycleTable(FakeTable):
+        def query_table(self, **kwargs):
+            if kwargs["KeyConditionExpression"] == "PK = :pk AND SK BETWEEN :start AND :end":
+                values = kwargs["ExpressionAttributeValues"]
+                keys = sorted(
+                    key
+                    for key in self.items
+                    if key[0] == values[":pk"] and values[":start"] <= key[1] <= values[":end"]
+                )
+                return {"Items": [copy.deepcopy(self.items[key]) for key in keys]}
+            return super().query_table(**kwargs)
+
+        def check(self, kind, body):
+            if (
+                kind == "Put"
+                and body.get("ConditionExpression")
+                == "attribute_not_exists(PK) OR anchor_time = :anchor"
+            ):
+                item = body["Item"]
+                old = self.items.get((item["PK"], item["SK"]))
+                ok = (
+                    old is None
+                    or old["anchor_time"] == body["ExpressionAttributeValues"][":anchor"]
+                )
+                return (item["PK"], item["SK"]), ok, item
+            return super().check(kind, body)
+
+    def make_step(state_tbl, published_list, clock_ref):
+        fake_sns = SimpleNamespace(
+            publish=lambda **kw: published_list.append(
+                json.loads(kw["Message"]) | {"Subject": kw["Subject"]}
+            )
+        )
+        fake_cw = SimpleNamespace(put_metric_data=lambda **_kw: None)
+
+        def tick():
+            clock_ref[0] += timedelta(seconds=1)
+            return clock_ref[0]
+
+        def step(st, cur_slot):
+            ev = {"slot": cur_slot, "execution_arn": ALERT_ARN}
+            h, rows = duckdb_engine(rule, cur_slot, st)
+            rec = detect.reconcile_rule(
+                rule,
+                h,
+                rows,
+                slot=cur_slot,
+                execution_arn=ALERT_ARN,
+                config=fixtures.CONFIG,
+                state=state_tbl,
+                now=tick,
+            )
+            alerts.assign_alerts(ev, rules={rule["id"]: rule}, state=state_tbl, now=tick)
+            alerts.notify(
+                ev,
+                state=state_tbl,
+                sns=fake_sns,
+                topic_arn="arn:aws:sns:us-east-1:111111111111:t",
+                cloudwatch=fake_cw,
+                namespace="ns",
+                now=tick,
+            )
+            return rec
+
+        return step
+
+    # 5. Pure interior-day (t - 5d) late arrival retracts & withdraws alert with 0 extra notices.
+    st_ret = fixtures.Staged()
+    st_ret.stage_geo(base_geo)
+    st_ret.stage(
+        [
+            mk(_u(401), "2026-11-19T10:00:00Z", "alice", "198.51.100.1"),
+            mk(_u(404), "2026-12-18T10:00:00Z", "alice", "198.51.100.1"),
+            mk(_u(402), "2026-12-20T10:00:00Z", "alice", "198.51.100.2"),
+        ],
+        staged_at,
+    )
+    st_ret.rebuild_obs_key_location_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    ret_tbl, ret_pub, ret_clk = (
+        _CycleTable(owner=ALERT_ARN, page_size=50),
+        [],
+        [datetime(2026, 12, 20, 12, 0, 10, tzinfo=UTC)],
+    )
+    ret_step = make_step(ret_tbl, ret_pub, ret_clk)
+    assert ret_step(st_ret, slot) == {"created": 1, "updated": 0, "retracted": 0, "unchanged": 0}
+    assert len(ret_pub) == 1
+    alert_key = next(k for k in ret_tbl.items if k[0].startswith("ALERT#") and k[1] == "ALERT")
+    assert ret_tbl.items[alert_key]["status"] == "open"
+    st_ret.stage(
+        [mk(_u(403), "2026-12-15T10:00:00Z", "alice", "198.51.100.2")],
+        "2026-12-20T12:02:00Z",
+    )
+    st_ret.rebuild_obs_key_location_daily(
+        built_through=built_through, built_at=fixtures.utc("2026-12-20T12:02:00Z")
+    )
+    assert ret_step(st_ret, "2026-12-20T12:05:00Z") == {
+        "created": 0,
+        "updated": 0,
+        "retracted": 1,
+        "unchanged": 0,
+    }
+    assert ret_tbl.items[alert_key]["status"] == "withdrawn"
+    assert ret_tbl.items[alert_key]["event_count"] == 0
+    assert len(ret_pub) == 1
+
+    # 6. Late historic maturity (t - 31d) upgrades baseline_confidence low->high and low->medium.
+    st_upg = fixtures.Staged()
+    st_upg.stage_geo(base_geo)
+    st_upg.stage([mk(_u(501), "2026-12-20T10:00:00Z", "alice", "203.0.113.4")], staged_at)
+    st_upg.rebuild_obs_key_location_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    upg_tbl, upg_pub, upg_clk = (
+        _CycleTable(owner=ALERT_ARN, page_size=50),
+        [],
+        [datetime(2026, 12, 20, 12, 0, 10, tzinfo=UTC)],
+    )
+    upg_step = make_step(upg_tbl, upg_pub, upg_clk)
+    assert upg_step(st_upg, slot) == {"created": 1, "updated": 0, "retracted": 0, "unchanged": 0}
+    assert len(upg_pub) == 1 and upg_pub[0]["severity"] == "low"
+    occ_key = next(k for k in upg_tbl.items if k[0] == "OCC#key_used_from_new_place")
+    assert upg_tbl.items[occ_key]["baseline_confidence"] == "low"
+    st_upg.stage(
+        [mk(_u(502), "2026-11-19T10:00:00Z", "alice", "198.51.100.1")],
+        "2026-12-20T12:02:00Z",
+    )
+    st_upg.rebuild_obs_key_location_daily(
+        built_through=built_through, built_at=fixtures.utc("2026-12-20T12:02:00Z")
+    )
+    assert upg_step(st_upg, "2026-12-20T12:05:00Z") == {
+        "created": 0,
+        "updated": 1,
+        "retracted": 0,
+        "unchanged": 0,
+    }
+    assert upg_tbl.items[occ_key]["baseline_confidence"] == "high"
+    assert upg_tbl.items[occ_key]["severity"] == "medium"
+    assert len(upg_pub) == 2 and upg_pub[1]["severity"] == "medium"
+    assert upg_pub[1]["alert_id"] == upg_pub[0]["alert_id"]
+
+    # 7. Baseline gating via detect.detect.
+    for label, marker_item, expect_skipped in [
+        ("stale_date", {"obs_built_through": "2026-12-18", "obs_build_status": "ready"}, True),
+        (
+            "building_status",
+            {"obs_built_through": "2026-12-19", "obs_build_status": "building"},
+            True,
+        ),
+        ("failed_status", {"obs_built_through": "2026-12-19", "obs_build_status": "failed"}, True),
+        ("fresh_ready", {"obs_built_through": "2026-12-19", "obs_build_status": "ready"}, False),
+    ]:
+        started = []
+        ops_msgs = []
+        fake_athena = SimpleNamespace(
+            start_query_execution=lambda _s=started, **kw: (
+                _s.append(kw) or {"QueryExecutionId": "q1"}
+            ),
+            get_query_execution=lambda **_kw: {
+                "QueryExecution": {"Status": {"State": "SUCCEEDED"}}
+            },
+            stop_query_execution=lambda **_kw: None,
+        )
+        fake_state = SimpleNamespace(get_item=lambda _m=marker_item, **_kw: {"Item": _m})
+        fake_ops = SimpleNamespace(
+            publish=lambda _o=ops_msgs, **kw: _o.append(json.loads(kw["Message"]))
+        )
+        res = detect.detect(
+            {"slot": slot},
+            config=fixtures.CONFIG,
+            rules={rule["id"]: rule},
+            athena=fake_athena,
+            state=fake_state,
+            sns=fake_ops,
+            remaining_ms=lambda: 300_000,
+        )
+        if expect_skipped:
+            assert res["skipped"] == ["key_used_from_new_place"], label
+            assert (
+                started == [] and len(ops_msgs) == 1 and ops_msgs[0]["type"] == "baseline_gated"
+            ), label
+        else:
+            assert res["skipped"] == [] and len(started) == 1 and ops_msgs == [], label
+
+    # 8. Horizon contract enforcement.
+    unbounded = rule | {
+        "sql_text": rule["sql_text"].replace(
+            "WHERE event_time BETWEEN $anchor_start AND $anchor_end", "WHERE 1 = 1"
+        )
+    }
+    boundary = fixtures.load_case(fixtures.case_paths("key_used_from_new_place")["window_boundary"])
+    with pytest.raises(detect.DetectionError, match="outside the horizon"):
+        fixtures.run_case(unbounded, boundary, duckdb_engine)
+
+    # 9. Fixture rebuild_obs_key_location_daily matches dbt model SQL on DuckDB.
+    st_par = fixtures.Staged()
+    st_par.stage_geo(base_geo)
+    st_par.stage(
+        [
+            mk(_u(801), "2026-12-15T10:00:00Z", "alice", "198.51.100.1"),
+            mk(_u(802), "2026-12-15T11:00:00Z", "alice", "198.51.100.1"),
+            mk(_u(803), "2026-12-19T12:00:00Z", "bob", "203.0.113.4", key="AKIAEXAMPLE00002"),
+            mk(_u(804), "2026-12-19T13:00:00Z", "bob", "203.0.113.5", key="AKIAEXAMPLE00002"),
+            mk(_u(805), "2026-12-20T09:00:00Z", "bob", "198.51.100.2", key="AKIAEXAMPLE00002"),
+            mk(_u(806), "2026-12-15T12:00:00Z", "alice", "2001:db8::1"),
+            mk(_u(807), "2026-12-15T12:05:00Z", "alice", "198.51.100.1", key=None),
+        ],
+        staged_at,
+    )
+    st_par.rebuild_obs_key_location_daily(
+        built_through=built_through, built_at=fixtures.utc(staged_at)
+    )
+    con_par = _setup_duckdb(st_par)
+    env = jinja2.Environment(autoescape=False, extensions=["jinja2.ext.do"])  # noqa: S701 -- SQL
+    env.globals.update(
+        var=lambda name, default=None: {
+            "end": built_through.isoformat(),
+            "built_at": "2026-12-20 11:55:00",
+        }.get(name, default),
+        config=lambda **_kw: "",
+        ref=lambda name: f'"staged"."{name}"',
+        is_incremental=lambda: False,
+        invocation_id="fixture",
+    )
+    dbt_sql = env.from_string(
+        (Path(fixtures.ROOT) / "transform/models/obs_key_location_daily.sql").read_text()
+    ).render()
+    duck_dbt_sql = sqlglot.transpile(dbt_sql, read="trino", write="duckdb")[0]
+    dbt_rows = con_par.execute(duck_dbt_sql).fetchall()
+    proj = (
+        "SELECT obs_date, account_id, access_key_id, location_kind, location_value, "
+        "event_count, first_event_time, last_event_time, max_staged_at, geo_version FROM "
+    )
+    dbt_keys = sorted(
+        con_par.execute(f"WITH m AS ({duck_dbt_sql}) {proj} m ORDER BY 1,2,3,4,5").fetchall()
+    )
+    fix_keys = sorted(
+        con_par.execute(f'{proj} "staged"."obs_key_location_daily" ORDER BY 1,2,3,4,5').fetchall()
+    )
+    assert dbt_rows and fix_keys == dbt_keys
 
 
 def test_the_contract_check_applies_to_duckdb_results():
