@@ -21,6 +21,7 @@ import yaml
 from pipeline.detect import baseline_ready
 from tools.capture.capture import RULE_ID_RE, parse_expected, validate_slug
 from tools.capture.collect import utc_time
+from tools.capture.sanitize import HEX_HASH, UUID
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CAPTURES_ROOT = ROOT / "captures"
@@ -704,7 +705,9 @@ def discover_captures(captures_root=DEFAULT_CAPTURES_ROOT):
     names = sorted(
         path.name
         for path in Path(captures_root).glob("*/")
-        if (path / "manifest.json").is_file() and (path / "records.json").is_file()
+        if not path.name.endswith("-private")
+        and (path / "manifest.json").is_file()
+        and (path / "records.json").is_file()
     )
     if not names:
         raise ValueError("No complete captures found")
@@ -876,8 +879,9 @@ def redact_error(exc):
 
 def redact_text(message):
     return re.sub(
+        rf"(?P<identifier>{UUID.pattern}|{HEX_HASH.pattern})|"
         r"""(?:arn:aws:|s3://|https://sqs)[^\s'"]+|sec-replay-(?:raw|landing)-[a-z0-9-]+|\d{12}""",
-        "[redacted]",
+        lambda match: match["identifier"] or "[redacted]",
         message,
     )
 

@@ -122,9 +122,9 @@ def test_guard_checks_nested_values_and_keys(value):
         check_privacy({str(value): None})
 
 
-def test_all_capture_json_files_are_private():
+def test_all_capture_json_files_are_private(tracked_capture_files):
     root = Path(__file__).resolve().parents[1] / "captures"
-    for path in sorted(root.rglob("*.json")):
+    for path in sorted(p for p in tracked_capture_files if p.suffix == ".json"):
         try:
             check_privacy(json.loads(path.read_text(encoding="utf-8")))
         except ValueError as exc:

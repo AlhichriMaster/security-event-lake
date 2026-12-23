@@ -333,8 +333,9 @@ subject IDs and the GitHub Actions secret `AWS_SECURITY_ACCOUNT_ID`.
 The `ci_replay_role_arn` output identifies `sec-ci-replay-security`.
 
 The replay workflow runs Sundays at 07:19 UTC and on relevant same-repository
-pull requests. Dispatch from main with a capture name or `all`. Runs serialize
-against the shared replay stack. The role discovers replay resources without
+pull requests. Dispatch from main with a capture name or `all`.
+Scheduled runs use their own concurrency group so PR pushes never cancel a pending weekly run.
+The role discovers replay resources without
 Terraform state, uploads only to the replay CloudTrail prefix, reads receipts
 and detection state, and starts and monitors the cycle and daily dbt jobs.
 Baseline-dependent rules trigger a warm-up when needed. Review the JSON summary

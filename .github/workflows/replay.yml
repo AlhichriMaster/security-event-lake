@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: replay-security-replay
+  group: ${{ github.event_name == 'schedule' && 'replay-security-replay-schedule' || 'replay-security-replay' }}
   cancel-in-progress: false
 
 jobs:

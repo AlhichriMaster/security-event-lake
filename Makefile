@@ -14,7 +14,7 @@ help:
 	@echo "make alert-close ENV=<security-live|security-replay> ID=… REASON=fp|<word>  close an alert"
 	@echo "make alert-ack ENV=<security-live|security-replay> ID=…  acknowledge an alert"
 	@echo "make project-requeue ENV=<security-live|security-replay> [KIND=alerts|detections]  re-project items"
-	@echo "make capture NAME=… START=… END=… [TECHNIQUE=… EXPECTED=… FORCE=1]  capture Stratus CloudTrail events"
+	@echo "make capture NAME=… START=… END=… MAPPING=…|OUT=… [TECHNIQUE=… EXPECTED=… FORCE=1]  capture Stratus CloudTrail events"
 	@echo "make replay CAPTURE=<name|all> [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
 	@echo "make measure ENV=<security-live|security-replay> [HOURS=24] [PROFILE=...] [MARKDOWN=1]  measure Athena bytes, SFN transitions, and durations"
@@ -129,6 +129,7 @@ dbt-airflow-config:
 	@terraform -chdir=infra/envs/$(ENV) output -json > orchestration/airflow/.env.outputs.json
 
 .PHONY: capture
+capture: export OUT := $(OUT)
 capture: export MAPPING := $(MAPPING)
 capture: export NAME := $(NAME)
 capture: export START := $(START)

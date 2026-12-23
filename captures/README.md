@@ -32,5 +32,9 @@ pseudonymizes identifiers consistently and checks protected fields and
 timestamps before publishing records. Use non-sensitive manifest labels.
 Review free text and resource names manually and run the privacy and capture
 tests before committing. Never commit delivery metadata, mapping files or
-unmapped output. Without a mapping, collect into a private location because
-`records.json` is trackable.
+unmapped output. The default destination, `captures/<name>/`, requires a
+mapping unless the directory ends in `-private`. For raw collection, use
+`--out /private/path/run` or `make capture OUT=/private/path/run ...` to set
+the exact destination outside `captures/`. Mapped captures and all captures
+under `captures/` must pass the manifest privacy check before publication.
+Batch replay skips directories ending in `-private`.

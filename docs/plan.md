@@ -337,7 +337,7 @@ Rule-specific cases:
 
 `docs/fixture-inventory.md` (week 1) lists, for each rule, the exact Splunk Attack Data file, Stratus technique or synthetic scenario that feeds it, and whether its events meet the thresholds. Synthetic scenarios fill any gap, and the README says where.
 
-**Captures.** Stratus runs in `sandbox` under the `stratus-runner` role. Its live CloudTrail produces real alerts, which are true positives. `make capture NAME= START= END=` then copies that role's records in the window into `captures/<name>/`, along with the technique and expected rules, for replay.
+**Captures.** Stratus runs in `sandbox` under the `stratus-runner` role. Its live CloudTrail produces real alerts, which are true positives. `make capture NAME= START= END= MAPPING=/private/map.json` then copies that role's records in the window into `captures/<name>/`, along with the technique and expected rules, for replay.
 
 ## 9. Operations, metrics and cost
 

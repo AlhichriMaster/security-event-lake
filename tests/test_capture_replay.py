@@ -745,6 +745,54 @@ def test_replay_default_run_id_and_alert_gsi_lag_retry(tmp_path, capsys):
     assert summary["alert_ids"] == ["d" * 64]
 
 
+@pytest.mark.parametrize("mapping", [None, ""])
+def test_default_capture_requires_mapping_before_discovery(mapping):
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected command or collection")
+
+    with pytest.raises(ValueError, match="--mapping"):
+        cap.capture(
+            name="sample",
+            start="2026-12-14T19:00:00Z",
+            end="2026-12-14T20:00:00Z",
+            mapping=mapping,
+            run=forbidden,
+            collect_fn=forbidden,
+        )
+
+
+def test_capture_private_output(tmp_path, monkeypatch):
+    out = tmp_path / "raw-private"
+    monkeypatch.setenv("OUT", str(tmp_path))
+    assert cap.build_parser().parse_args([]).out == str(tmp_path)
+    args = cap.build_parser().parse_args(["--out", str(out)])
+
+    def collect(args):
+        args.out.mkdir(exist_ok=True)
+        (args.out / "records.json").write_text(json.dumps(sample_records()))
+        (args.out / "delivery.json").write_text("private")
+        return 2
+
+    options = dict(
+        name="sample",
+        start="2026-12-14T19:00:00Z",
+        end="2026-12-14T20:00:00Z",
+        bucket="raw-test",
+        organization_id="o-exampleorg1",
+        account_id="111111111111",
+        out=args.out,
+        collect_fn=collect,
+    )
+    assert cap.capture(**options) == 0
+    assert json.loads((out / "records.json").read_text()) == sample_records()
+    assert (out / "delivery.json").read_text() == "private"
+    monkeypatch.setattr(cap, "DEFAULT_CAPTURES_ROOT", tmp_path)
+    with pytest.raises(ValueError, match="account"):
+        cap.capture(**options, force=True, technique="9" * 12)
+    assert cap.capture(**options, force=True) == 0
+    assert (out / "delivery.json").read_text() == "private"
+
+
 def test_capture_mapping_is_private_and_atomic(tmp_path, monkeypatch):
     mapping = tmp_path / "map-private.json"
     monkeypatch.setenv("MAPPING", str(mapping))
@@ -778,7 +826,14 @@ def test_capture_mapping_is_private_and_atomic(tmp_path, monkeypatch):
     out = tmp_path / "sample"
     assert not out.exists()
     mapping.write_text(json.dumps({"salt": "test", "replace": {"10.0.0.1": "203.0.113.10"}}))
+    with pytest.raises(ValueError, match="account"):
+        cap.capture(**options, expected="rule_" + "9" * 12)
+    assert not out.exists()
     assert cap.capture(**options) == 0
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    with pytest.raises(ValueError, match="private mapping"):
+        cap.capture(**options, force=True, technique="10.0.0.1")
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before
     assert sorted(p.name for p in out.iterdir()) == ["manifest.json", "records.json"]
     assert json.loads((out / "records.json").read_text())[0]["sourceIPAddress"] == "203.0.113.10"
 
@@ -905,6 +960,8 @@ def test_batch_replay_one_cycle_and_independent_evidence(tmp_path, monkeypatch, 
         rep.replay("all", expected_override="logging_tampering", captures_root=tmp_path)
     for name in ("b", "a"):
         write_capture(tmp_path, name)
+    write_capture(tmp_path, "local-private")
+    alert_id = "abcdef" * 4 + "123456789012" + "abcd" * 7
     (tmp_path / "incomplete").mkdir()
     outputs = {k: v["value"] for k, v in make_replay_outputs().items()}
     monkeypatch.setattr(rep, "resolve_outputs", lambda *a, **kw: outputs)
@@ -924,13 +981,13 @@ def test_batch_replay_one_cycle_and_independent_evidence(tmp_path, monkeypatch, 
                         "status": {"S": "active"},
                         "anchor_time": {"S": records[0]["eventTime"]},
                         "evidence_event_uids": {"L": [{"S": records[0]["eventID"]}]},
-                        "alert_id": {"S": name},
+                        "alert_id": {"S": alert_id if name == "a" else name},
                     },
                     {
                         "PK": {"S": "ALERT#" + name},
                         "SK": {"S": "ALERT"},
                         "rule_id": {"S": "logging_tampering"},
-                        "alert_id": {"S": name},
+                        "alert_id": {"S": alert_id if name == "a" else name},
                         "status": {"S": "open"},
                     },
                 ]
@@ -944,7 +1001,7 @@ def test_batch_replay_one_cycle_and_independent_evidence(tmp_path, monkeypatch, 
     def cycle(**kw):
         assert kw["require_merged_rows"]
         calls.append("cycle")
-        return "manual-20261215T120000Z", {}
+        return "123456789012 arn:aws:iam::123456789012:role/test", {}
 
     monkeypatch.setattr(rep, "upload_capture", upload)
     monkeypatch.setattr(rep, "wait_for_receipt", receipt)
@@ -962,6 +1019,8 @@ def test_batch_replay_one_cycle_and_independent_evidence(tmp_path, monkeypatch, 
         token not in raw for token in ("private", "111111111111", "arn:", "sec-replay-", "https:")
     )
     result = json.loads(raw)
+    assert result["captures"][0]["alert_ids"] == [alert_id]
+    assert result["execution_name"] == "[redacted] [redacted]"
     assert result["failed_count"] == int(fail)
     assert result["passed_count"] == 2 - int(fail)
     assert len({c["run_id"] for c in result["captures"]}) == 2
@@ -1003,7 +1062,8 @@ def test_replay_workflow_contract():
     }
     assert workflow["permissions"] == {"contents": "read"}
     assert workflow["concurrency"] == {
-        "group": "replay-security-replay",
+        "group": "${{ github.event_name == 'schedule' && "
+        "'replay-security-replay-schedule' || 'replay-security-replay' }}",
         "cancel-in-progress": False,
     }
     job = workflow["jobs"]["replay"]
