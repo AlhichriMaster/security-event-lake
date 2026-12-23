@@ -1062,8 +1062,7 @@ def test_replay_workflow_contract():
     }
     assert workflow["permissions"] == {"contents": "read"}
     assert workflow["concurrency"] == {
-        "group": "${{ github.event_name == 'schedule' && "
-        "'replay-security-replay-schedule' || 'replay-security-replay' }}",
+        "group": "replay-security-replay",
         "cancel-in-progress": False,
     }
     job = workflow["jobs"]["replay"]
