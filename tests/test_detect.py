@@ -231,6 +231,7 @@ def test_repo_rules_load_as_detect_loads_rules_json(tmp_path):
     rules = load_directory(ROOT / "detections")
     expected = [
         "brute_force_burst",
+        "discovery_burst",
         "impossible_travel",
         "logging_tampering",
         "root_account_use",
