@@ -116,6 +116,9 @@ locations AS (
     ON l.ingest_date = r.ingest_date
     AND l.refresh_run_id = r.refresh_run_id
     AND l.data_origin = r.data_origin
+  {% if var('ingest_date', none) is not none %}
+  WHERE l.ingest_date = '{{ var("ingest_date") }}'
+  {% endif %}
 ),
 city_ranges AS (
   SELECT
@@ -152,6 +155,9 @@ city_ranges AS (
   LEFT JOIN locations AS loc_represented
     ON cb.represented_country_geoname_id = loc_represented.geoname_id
   CROSS JOIN UNNEST(sequence(CAST(cb.start_bucket_16 AS INTEGER), CAST(cb.end_bucket_16 AS INTEGER))) AS t(ip_bucket_16)
+  {% if var('ingest_date', none) is not none %}
+  WHERE cb.ingest_date = '{{ var("ingest_date") }}'
+  {% endif %}
 ),
 asn_ranges AS (
   SELECT
@@ -174,6 +180,9 @@ asn_ranges AS (
     AND ab.refresh_run_id = r.refresh_run_id
     AND ab.data_origin = r.data_origin
   CROSS JOIN UNNEST(sequence(CAST(ab.start_bucket_16 AS INTEGER), CAST(ab.end_bucket_16 AS INTEGER))) AS t(ip_bucket_16)
+  {% if var('ingest_date', none) is not none %}
+  WHERE ab.ingest_date = '{{ var("ingest_date") }}'
+  {% endif %}
 ),
 combined AS (
   SELECT * FROM city_ranges

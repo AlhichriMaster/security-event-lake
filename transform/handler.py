@@ -38,6 +38,8 @@ ALLOWED_STEPS = frozenset({"build", "test", "maintain", "audit"})
 STAGED_DIMENSIONS = frozenset({"dim_principal", "geo_ranges"})
 OBSERVATION_MODELS = ("obs_principal_operation_daily", "obs_key_location_daily")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+GEOIP_TABLES = ("geoip_city_blocks_ipv4", "geoip_city_locations_en", "geoip_asn_blocks_ipv4")
+GEOIP_FILE_RE = re.compile(r"^(?:seed\.)?(?P<run>[A-Za-z0-9_-]+?)(?:-part\d+)?\.jsonl\.gz$")
 PREVIOUS_LOCATION_PARAM = "sec_lake:previous_location"
 
 
@@ -336,6 +338,65 @@ def _invoke_dbt(
     return summary
 
 
+def _resolve_latest_geoip_ingest_date(
+    glue, s3, landing_db: str, *, refresh_run_id: str | None = None
+) -> str | None:
+    """Resolve a shared run, allowing legacy filenames only when no run is specified."""
+    sources = []
+    for name in GEOIP_TABLES:
+        try:
+            table = glue.get_table(DatabaseName=landing_db, Name=name)["Table"]
+        except Exception as exc:
+            if _is_entity_not_found(exc):
+                return None
+            raise
+        if table.get("Parameters", {}).get("table_type", "").upper() == "ICEBERG":
+            return None
+        location = table.get("StorageDescriptor", {}).get("Location")
+        match = re.fullmatch(r"s3://([^/]+)/([^/].*)", location or "")
+        if not match:
+            return None
+        sources.append((match[1], match[2].rstrip("/") + "/"))
+
+    listing = s3.get_paginator("list_objects_v2")
+    partitions = []
+    for bucket, prefix in sources:
+        dates = set()
+        for page in listing.paginate(Bucket=bucket, Prefix=prefix, Delimiter="/"):
+            for entry in page.get("CommonPrefixes", []):
+                part = entry["Prefix"].removeprefix(prefix)
+                match = re.fullmatch(r"ingest_date=(\d{4}-\d{2}-\d{2})/", part)
+                if match:
+                    with contextlib.suppress(ValueError):
+                        dates.add(date.fromisoformat(match[1]).isoformat())
+        partitions.append(dates)
+
+    fallback_date = None
+    for candidate in sorted(set.intersection(*partitions), reverse=True):
+        runs = []
+        for bucket, prefix in sources:
+            path = f"{prefix}ingest_date={candidate}/"
+            files = [
+                obj["Key"].rsplit("/", 1)[-1]
+                for page in listing.paginate(Bucket=bucket, Prefix=path)
+                for obj in page.get("Contents", [])
+                if obj["Key"].endswith(".jsonl.gz")
+            ]
+            if not files:
+                break
+            runs.append({m["run"] for file in files if (m := GEOIP_FILE_RE.fullmatch(file))})
+        else:
+            shared_runs = set.intersection(*runs)
+            if refresh_run_id is not None:
+                if refresh_run_id in shared_runs:
+                    return candidate
+                continue
+            if shared_runs:
+                return candidate
+            fallback_date = fallback_date or candidate
+    return fallback_date
+
+
 def _build_and_promote_dimension(
     model: str,
     base_vars: dict[str, Any],
@@ -358,6 +419,14 @@ def _build_and_promote_dimension(
         **base_vars,
         "stage_suffix": stage_suffix,
     }
+
+    if model == "geo_ranges" and base_vars.get("ingest_date") is None:
+        resolved_date = _resolve_latest_geoip_ingest_date(
+            glue, s3, config.landing_db, refresh_run_id=base_vars.get("refresh_run_id")
+        )
+        if resolved_date:
+            staged_vars["ingest_date"] = resolved_date
+            LOG.info("resolved geoip ingest_date=%s", resolved_date)
 
     promoted = False
     try:
