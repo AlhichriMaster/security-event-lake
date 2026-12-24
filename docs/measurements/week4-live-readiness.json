@@ -1,0 +1,85 @@
+{
+  "captured_at": "2026-12-24T05:13:03.975131+00:00",
+  "checks": {
+    "daily_dbt": {
+      "age_hours": 0.07,
+      "execution_name": "manual-20261224T050533Z",
+      "freshness_enforced": true,
+      "ok": true,
+      "status": "SUCCEEDED",
+      "stopped_at": "2026-12-24T05:08:53.807000+00:00"
+    },
+    "dlq_and_alarms": {
+      "alarm_count": 13,
+      "alarm_states": {
+        "sec-live-cycle-no-success": "OK",
+        "sec-live-daily-dbt-aborted": "OK",
+        "sec-live-daily-dbt-errors": "OK",
+        "sec-live-daily-dbt-failed": "OK",
+        "sec-live-daily-dbt-missed-schedule": "OK",
+        "sec-live-daily-dbt-start-errors": "OK",
+        "sec-live-daily-dbt-timed-out": "OK",
+        "sec-live-geoip-refresh-errors": "OK",
+        "sec-live-iam-snapshot-errors": "OK",
+        "sec-live-maintain-errors": "OK",
+        "sec-live-maintain-throttles": "OK",
+        "sec-live-notify-pending-stale": "OK",
+        "sec-live-raw-objects-dlq-not-empty": "OK"
+      },
+      "alarms_in_alarm": [],
+      "dlq_not_visible": 0,
+      "dlq_visible": 0,
+      "ok": true
+    },
+    "obs_freshness": {
+      "obs_build_status": "ready",
+      "obs_built_through": "2026-12-23",
+      "ok": true,
+      "required_min_date": "2026-12-23"
+    },
+    "rules_active": {
+      "age_minutes": 0.41,
+      "enabled_rule_count": 8,
+      "executed_rules": [
+        "brute_force_burst",
+        "discovery_burst",
+        "guardduty_correlation",
+        "impossible_travel",
+        "key_used_from_new_place",
+        "logging_tampering",
+        "root_account_use",
+        "unusual_api_call"
+      ],
+      "execution_name": "manual-20261224T050935Z",
+      "freshness_enforced": true,
+      "missing_rules": [],
+      "ok": true,
+      "rules_source": "repo_yaml",
+      "skipped_rules": [],
+      "stopped_at": "2026-12-24T05:12:39.207000+00:00"
+    },
+    "sandbox_activity": {
+      "max_event_time": "2026-12-24 04:57:36.000000",
+      "min_event_time": "2026-12-24 04:27:31.000000",
+      "ok": true,
+      "row_count": 36
+    },
+    "schedules": {
+      "ok": true,
+      "sandbox_schedule": {
+        "checked": true,
+        "name": "sec-sandbox-normal-activity-schedule",
+        "state": "ENABLED"
+      },
+      "schedule_states": {
+        "sec-live-cycle-schedule": "ENABLED",
+        "sec-live-daily-dbt-schedule": "ENABLED",
+        "sec-live-geoip-refresh-schedule": "ENABLED",
+        "sec-live-iam-snapshot-schedule": "ENABLED"
+      }
+    }
+  },
+  "env": "security-live",
+  "measurement_started_at": "2026-12-24T05:13:03.975131+00:00",
+  "ready": true
+}

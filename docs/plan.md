@@ -454,13 +454,14 @@ Acceptance:
 - `obs_*` tables with touched-day rebuild and gating.
 - Rules: unusual API call, discovery burst, key used from new place, GuardDuty correlation.
 - Stratus capture set and replay assertions; real-AWS recovery suite in the replay env (including the orphaned-query fence); maintenance step with before and after numbers.
-- **Live measurement starts at the end of the week.**
+- **Live measurement starts at the end of the week.** Official `T0`: `2026-12-24T05:13:03.975131+00:00` (`docs/measurements/week4-live-readiness.json`, captured with `make readiness ENV=security-live`: all 8/8 rules active with 0 skipped, `obs_built_through=2026-12-23`, `daily_dbt` `SUCCEEDED`, 0 DLQ messages, 13/13 CloudWatch alarms `OK`, all live and sandbox schedules `ENABLED`, 36 `sec-sandbox-normal-activity` rows in `sec_live_staged.api_activity`).
 
 Acceptance:
 
 - All eight rules are green on both engines.
 - The recovery suite passes.
 - Gating skips baseline rules when `obs_built_through` is stale.
+- All 8 rules enabled and evaluating in live (verified in `sec-live-cycle` `manual-20261224T050935Z`).
 
 ### Week 5: measure and document
 
