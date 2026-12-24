@@ -38,6 +38,12 @@ DAILY_DBT_STEPS: tuple[dict[str, Any], ...] = (
         "select": ("obs_principal_operation_daily", "obs_key_location_daily"),
     },
     {
+        "task_id": "maintain_curated",
+        "asl_state": "MaintainCurated",
+        "step": "maintain",
+        "select": (),
+    },
+    {
         "task_id": "audit_run",
         "asl_state": "AuditRun",
         "step": "audit",
@@ -77,7 +83,7 @@ def build_dbt_command(
         "--env",
         target_env,
         "--step",
-        "audit" if step == "audit" else "build",
+        step,
         "--run-date",
         ds,
         "--run-id",
@@ -87,7 +93,7 @@ def build_dbt_command(
         "--state-dir",
         state_dir,
     ]
-    if step == "audit":
+    if step != "build":
         return common
     return [*common, "--select", *step_spec["select"]]
 

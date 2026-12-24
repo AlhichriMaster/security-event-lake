@@ -117,6 +117,44 @@
           "Next": "AuditFailure"
         }
       ],
+      "Next": "MaintainCurated"
+    },
+    "MaintainCurated": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${dbt_function_arn}",
+        "Payload": {
+          "step": "maintain",
+          "run_date.$": "$.run_date",
+          "execution_arn.$": "$$.Execution.Id",
+          "started_at.$": "$$.Execution.StartTime"
+        }
+      },
+      "ResultSelector": {
+        "value.$": "$.Payload"
+      },
+      "ResultPath": "$.maintain_result",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 5,
+          "BackoffRate": 2,
+          "MaxAttempts": 3
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "AuditFailure"
+        }
+      ],
       "Next": "AuditRun"
     },
     "AuditRun": {
@@ -131,6 +169,7 @@
           "started_at.$": "$$.Execution.StartTime",
           "dimensions_result.$": "$.dimensions_result.value",
           "views_result.$": "$.views_result.value",
+          "maintain_result.$": "$.maintain_result.value",
           "observations_result.$": "$.observations_result.value"
         }
       },

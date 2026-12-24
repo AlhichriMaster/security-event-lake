@@ -35,6 +35,7 @@ CYCLE_BINDINGS = BINDINGS | {
     "aws_lambda_function.detect[0].arn": FUNCTION + "detect",
     "aws_lambda_function.alerts[0].arn": FUNCTION + "alerts",
     "aws_lambda_function.project[0].arn": FUNCTION + "project",
+    "aws_lambda_function.maintain[0].arn": FUNCTION + "maintain",
     "aws_lambda_function.cycle_start[0].arn": FUNCTION + "cycle-start",
     "data.aws_caller_identity.current.account_id": ACCOUNT,
     **{
@@ -117,8 +118,20 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Notify",
         "MarkSuccess",
     }
-    assert states["Maintain"]["Type"] == "Pass"  # maintenance
-    assert set(states["Maintain"]) == {"Type", "Next"}  # preserve all state data
+    assert states["Maintain?"]["Choices"] == [
+        {
+            "Or": [
+                {"Variable": "$.decision_result.value.maintain", "BooleanEquals": True},
+                {
+                    "And": [
+                        {"Variable": "$.maintain", "IsPresent": True},
+                        {"Variable": "$.maintain", "BooleanEquals": True},
+                    ]
+                },
+            ],
+            "Next": "Maintain",
+        }
+    ]
     assert states["Busy"] == {"Type": "Succeed"}
     assert states["MarkSuccess"]["End"] is True
     tasks = {name: task for name, task in states.items() if task["Type"] == "Task"}
@@ -130,6 +143,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Reconcile",
         "AssignAlerts",
         "Project",
+        "Maintain",
         "Notify",
         "MarkSuccess",
     }
@@ -146,6 +160,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Detect": common | {"step": "detect"},
         "Reconcile": common | {"step": "reconcile", "detect.$": "$.detect_result.value"},
         "AssignAlerts": common | {"step": "assign_alerts"},
+        "Maintain": common | {"step": "maintain", "options.$": "$$.Execution.Input"},
         "Project": common | {"step": "project"},
         "Notify": common | {"step": "notify"},
         "MarkSuccess": common
@@ -163,6 +178,7 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         "Reconcile": "$.reconcile_result",
         "AssignAlerts": "$.assign_result",
         "Project": "$.project_result",
+        "Maintain": "$.maintain_result",
         "Notify": "$.notify_result",
         "MarkSuccess": "$.success",
     }
@@ -176,13 +192,19 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
                 "Reconcile": "detect",
                 "AssignAlerts": "alerts",
                 "Project": "project",
+                "Maintain": "maintain",
                 "Notify": "alerts",
             }.get(name, "cycle"),
             "Payload": payloads[name],
         }
         assert task["ResultSelector"] == {"value.$": "$.Payload"}
         assert task["ResultPath"] == paths[name]
-        assert "Catch" not in task  # all task function errors propagate, including merge quality
+        if name == "Maintain":
+            assert task["Catch"] == [
+                {"ErrorEquals": ["States.ALL"], "ResultPath": "$.maintain_error", "Next": "Notify"}
+            ]
+        else:
+            assert "Catch" not in task
         expected_retries = [
             {
                 "ErrorEquals": [
@@ -196,7 +218,11 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
                 "MaxAttempts": 6,
             }
         ]
-        if name in {"Merge", "Project"}:  # reserved concurrency 1: outlast a running call
+        if name in {
+            "Merge",
+            "Project",
+            "Maintain",
+        }:  # reserved concurrency 1: outlast a running call
             expected_retries[0]["ErrorEquals"].remove("Lambda.TooManyRequestsException")
             expected_retries.append(
                 {
@@ -217,6 +243,16 @@ def test_standard_workflow_exact_tasks_retries_payloads_and_placeholders(definit
         assert task["Retry"] == expected_retries
 
 
+def matches_choice(data, choice):
+    if "Or" in choice:
+        return any(matches_choice(data, rule) for rule in choice["Or"])
+    if "And" in choice:
+        return all(matches_choice(data, rule) for rule in choice["And"])
+    if "IsPresent" in choice:
+        return (choice["Variable"].removeprefix("$.") in data) == choice["IsPresent"]
+    return read_path(data, choice["Variable"]) == choice["BooleanEquals"]
+
+
 def read_path(data, path):
     for segment in path.removeprefix("$.").split("."):
         data = data[segment]
@@ -224,16 +260,19 @@ def read_path(data, path):
 
 
 @pytest.mark.parametrize(
-    "busy,skip,hourly",
+    "busy,skip,hourly,maintain_fails",
     [
-        (True, False, False),
-        (False, False, False),
-        (False, False, True),
-        (False, True, False),
-        (False, True, True),
+        (True, False, False, False),
+        (False, False, False, False),
+        (False, False, True, False),
+        (False, True, False, False),
+        (False, True, True, False),
+        pytest.param(False, False, True, True, id="maintain-failure"),
     ],
 )
-def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, hourly):
+def test_rendered_state_paths_preserve_data_and_order(
+    definition, busy, skip, hourly, maintain_fails
+):
     # Walk the actual ASL choice/result paths and evaluate the real pure decision.
     data = {
         "slot": "2026-12-13T14:00:00Z" if hourly else "2026-12-13T14:05:00Z",
@@ -245,11 +284,7 @@ def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, ho
         task = definition["States"][name]
         if task["Type"] == "Choice":
             name = next(
-                (
-                    choice["Next"]
-                    for choice in task["Choices"]
-                    if read_path(data, choice["Variable"]) == choice["BooleanEquals"]
-                ),
+                (choice["Next"] for choice in task["Choices"] if matches_choice(data, choice)),
                 task["Default"],
             )
             continue
@@ -281,9 +316,20 @@ def test_rendered_state_paths_preserve_data_and_order(definition, busy, skip, ho
             value = {"rules": {}}
         elif name == "AssignAlerts":
             value = {"assigned": 0}
+        elif name == "Maintain":
+            if maintain_fails:
+                catch = task["Catch"][0]
+                data[catch["ResultPath"].removeprefix("$.")] = {"Error": "MaintenanceFailure"}
+                name = catch["Next"]
+                continue
+            value = {"tables_maintained": 6}
         elif name == "Notify":
             value = {"sent": 0}
         elif name == "MarkSuccess":
+            if maintain_fails:
+                assert data["maintain_error"]["Error"] == "MaintenanceFailure"
+                assert "maintain_result" not in data
+                assert data["notify_result"]["value"] == {"sent": 0}
             assert data["decision_result"]["value"]["detection_ran"] is not skip
             value = {"status": "succeeded"}
         if task["Type"] == "Task":

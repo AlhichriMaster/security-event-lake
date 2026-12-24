@@ -27,9 +27,22 @@ class Config:
 
 
 def start_input(event, now):
-    if isinstance(event, dict) and set(event) == {"manual"} and event["manual"] is True:
+    if (
+        isinstance(event, dict)
+        and event.get("manual") is True
+        and event.keys() <= {"manual", "maintain", "force_optimize"}
+        and isinstance(event.get("maintain", False), bool)
+        and (
+            "force_optimize" not in event
+            or (event.get("maintain") is True and isinstance(event["force_optimize"], bool))
+        )
+    ):
         slot = now().astimezone(UTC).replace(microsecond=0)
-        return f"manual-{slot:%Y%m%dT%H%M%SZ}", {"slot": iso(slot), "trigger": "manual"}
+        return f"manual-{slot:%Y%m%dT%H%M%SZ}", {
+            "slot": iso(slot),
+            "trigger": "manual",
+            **{k: v for k, v in event.items() if k != "manual"},
+        }
     if (
         isinstance(event, dict)
         and set(event) == {"scheduled_time"}
@@ -38,7 +51,9 @@ def start_input(event, now):
         slot = parse_time(event["scheduled_time"])
         slot = slot.replace(minute=slot.minute // 5 * 5, second=0, microsecond=0)
         return f"slot-{slot:%Y%m%dT%H%MZ}", {"slot": iso(slot), "trigger": "schedule"}
-    raise ValueError('event must be exactly {"scheduled_time": "<timestamp>"} or {"manual": true}')
+    raise ValueError(
+        "expected scheduled_time or manual=true with optional boolean maintenance flags"
+    )
 
 
 DUPLICATE_TOLERANCE = timedelta(seconds=1)

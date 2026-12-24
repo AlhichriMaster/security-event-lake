@@ -5,6 +5,8 @@ ENV ?=
 .PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check measure iam-snapshot dim-principal geoip-refresh geo-enrichment synthetic-logins
 
 help:
+	@echo "make maintain ENV=<security-live|security-replay> [OWNER=all|cycle|dbt]  run owner maintenance"
+	@echo "make maintain-measure ENV=<env> [OWNER=all] [OUT=…] [MARKDOWN=1] [FORCE_OPTIMIZE=1]  compare Iceberg files and reader queries"
 	@echo "make bootstrap-state        create the Terraform state bucket (local state, once)"
 	@echo "make init ENV=<env>         terraform init with infra/envs/<env>/backend.hcl"
 	@echo "make plan ENV=<env>         terraform plan for one environment"
@@ -200,3 +202,11 @@ synthetic-logins: export SEED_GEO := $(SEED_GEO)
 synthetic-logins: export DRY_RUN := $(DRY_RUN)
 synthetic-logins:
 	@uv run --no-sync python -m tools.synthetic_logins
+
+.PHONY: maintain maintain-measure
+maintain maintain-measure: export ENV := $(ENV)
+maintain maintain-measure: export PROFILE := $(PROFILE)
+maintain maintain-measure:
+	@uv run --no-sync python -m tools.maintain --action $(if $(filter maintain,$@),run,measure) \
+		--owner "$(or $(OWNER),all)" $(if $(OUT),--out "$(OUT)") \
+		$(if $(filter 1,$(MARKDOWN)),--markdown) $(if $(filter 1,$(FORCE_OPTIMIZE)),--force-optimize)

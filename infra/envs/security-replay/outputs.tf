@@ -78,6 +78,11 @@ output "merge_function_name" {
   value       = module.sec_lake.merge_function_name
 }
 
+output "maintain_function_name" {
+  description = "Cycle maintenance Lambda function name."
+  value       = module.sec_lake.maintain_function_name
+}
+
 output "state_table_name" {
   description = "DynamoDB cycle state table name."
   value       = module.sec_lake.state_table_name

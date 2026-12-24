@@ -484,7 +484,7 @@ Acceptance: the gate checklist (section 12).
 | Recompute cost grows with data | 24-hour horizon, partition bounds, skip-when-idle; levers in 9.3 |
 | A cycle runs past 5 minutes | Guard skips the next slot; durations in `run_log`; fold rules |
 | Orphaned Athena writes | Dedicated writer workgroup, fenced by Guard; tested in the replay env |
-| Small files, metadata growth | Hourly or daily maintenance by the table owner; VACUUM with explicit snapshot retention **[verify] property names** |
+| Small files, metadata growth | Hourly or daily maintenance by the table owner (`cycle_maintain` for cycle tables, `dbt_maintain` for dbt curated tables; maintenance `bytes_scanned` recorded only on those rows, not double-counted in `cycle` or `daily_dbt`); `ALTER TABLE ... SET TBLPROPERTIES` with verified Athena Engine 3 properties (`vacuum_max_snapshot_age_seconds`, `vacuum_min_snapshots_to_keep`, `vacuum_max_metadata_files_to_keep`, `optimize_rewrite_data_file_threshold`, `optimize_rewrite_delete_file_threshold`), `OPTIMIZE ... REWRITE DATA USING BIN_PACK` and `VACUUM` with unquoted `db.table`. Measured in `docs/measurements/week4-maintenance-before-after.json` (steady-state `api_activity` vacuum ~162s means `run_log` vacuum occasionally defers cleanly to the next hour under the 300s Lambda timeout / 60s reserve). |
 | Fixtures do not meet thresholds | Week-1 inventory; synthetic gaps disclosed |
 | Stratus leftovers | `stratus cleanup`; sandbox only; SCPs; check Budgets after sessions |
 | Licence terms | Commit only generated or licence-compatible fixtures; scripts download the rest |

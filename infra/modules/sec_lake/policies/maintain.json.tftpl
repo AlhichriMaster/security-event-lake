@@ -1,0 +1,125 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WriterQueries",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:StopQueryExecution",
+        "athena:GetQueryResults"
+      ],
+      "Resource": "${workgroup_arn}"
+    },
+    {
+      "Sid": "OwnedCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:GetPartitions",
+        "glue:BatchGetPartition",
+        "glue:UpdateTable"
+      ],
+      "Resource": [
+        "${glue_arn}:catalog",
+        "${glue_arn}:database/${staged_database}",
+        "${glue_arn}:table/${staged_database}/api_activity",
+        "${glue_arn}:table/${staged_database}/authentication",
+        "${glue_arn}:table/${staged_database}/detection_finding",
+        "${glue_arn}:database/${curated_database}",
+        "${glue_arn}:table/${curated_database}/detections",
+        "${glue_arn}:table/${curated_database}/alerts",
+        "${glue_arn}:database/${ops_database}",
+        "${glue_arn}:table/${ops_database}/run_log"
+      ]
+    },
+    {
+      "Sid": "PlatformObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Resource": [
+        "arn:aws:s3:::${platform_bucket}/warehouse/${staged_database}/*",
+        "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/detections/*",
+        "arn:aws:s3:::${platform_bucket}/warehouse/${curated_database}/alerts/*",
+        "arn:aws:s3:::${platform_bucket}/warehouse/${ops_database}/run_log/*",
+        "arn:aws:s3:::${platform_bucket}/athena-results/writer/*"
+      ]
+    },
+    {
+      "Sid": "PlatformList",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::${platform_bucket}",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "warehouse/${staged_database}/*",
+            "warehouse/${curated_database}/detections/*",
+            "warehouse/${curated_database}/alerts/*",
+            "warehouse/${ops_database}/run_log/*",
+            "athena-results/writer/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "BucketLocations",
+      "Effect": "Allow",
+      "Action": "s3:GetBucketLocation",
+      "Resource": "arn:aws:s3:::${platform_bucket}"
+    },
+    {
+      "Sid": "LakeKey",
+      "Effect": "Allow",
+      "Action": [
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:DescribeKey"
+      ],
+      "Resource": "${kms_key_arn}"
+    },
+    {
+      "Sid": "StateMarkers",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:ConditionCheckItem",
+        "dynamodb:UpdateItem"
+      ],
+      "Resource": "${state_table_arn}",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "dynamodb:LeadingKeys": [
+            "STATE"
+          ]
+        },
+        "Null": {
+          "dynamodb:LeadingKeys": "false"
+        }
+      }
+    },
+    {
+      "Sid": "OpsAlert",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "${ops_topic_arn}"
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "${log_group_arn}:log-stream:*"
+    }
+  ]
+}

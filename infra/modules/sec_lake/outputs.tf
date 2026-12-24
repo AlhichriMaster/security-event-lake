@@ -83,6 +83,11 @@ output "merge_function_name" {
   value       = one(aws_lambda_function.merge[*].function_name)
 }
 
+output "maintain_function_name" {
+  description = "Cycle maintenance Lambda function name."
+  value       = one(aws_lambda_function.maintain[*].function_name)
+}
+
 output "state_table_name" {
   description = "DynamoDB cycle state table name."
   value       = one(aws_dynamodb_table.state[*].name)
