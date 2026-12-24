@@ -182,11 +182,16 @@ def test_week_latency_and_review(lake, capsys):
         "AND d.rn = 1",
         "json_format(CAST(d.evidence_event_uids AS JSON))",
         "a.notified_severity",
-        "d.severity AS first_severity",
+        "FIRST_VALUE(d.severity) OVER",
+        "d.first_severity",
+        'JOIN "sec_live_curated"."alerts" a ON a.alert_id = d.alert_id',
+        "d.severity = a.notified_severity THEN 0 ELSE 1 END ASC",
+        "d.condition_staged_at <= a.notified_at THEN 0 ELSE 1 END ASC",
         "a.created_at >=",
         "a.created_at <",
     ):
         assert part in sql
+    assert sql.count("WHERE a.created_at >=") == 2
     latency = data["latency"]
     assert latency["late_count"] == 1 and latency["late_rate"] == 0.3333
     assert latency["unnotified_count"] == 1 and latency["meets_15min_target"] is True
@@ -209,6 +214,7 @@ def test_week_latency_and_review(lake, capsys):
         "active_alerts": 3,
         "withdrawn_alerts": 0,
         "alerts_per_day": 0.429,
+        "active_alerts_per_day": 0.429,
         "acked_alerts": 1,
         "closed_alerts": 2,
         "false_positive_alerts": 0,
@@ -237,7 +243,8 @@ def test_review_outcomes_and_withdrawals(lake, capsys):
     data = report(lake, capsys)
     stats = data["alerts_per_rule"]["total"]
     assert stats["total_alerts"] == 7 and stats["active_alerts"] == 5
-    assert stats["withdrawn_alerts"] == 2 and stats["alerts_per_day"] == 0.714
+    assert stats["withdrawn_alerts"] == 2 and stats["alerts_per_day"] == 1
+    assert stats["active_alerts_per_day"] == 0.714
     assert stats["closed_alerts"] == 3 and stats["reviewed_alerts"] == 4
     assert stats["false_positive_alerts"] == 1
     assert stats["false_positives"] == 2 and stats["true_positives"] == 0
@@ -245,7 +252,28 @@ def test_review_outcomes_and_withdrawals(lake, capsys):
     latency = data["latency"]
     assert latency["withdrawn_count"] == 2 and latency["unnotified_count"] == 1
     assert latency["all_live"]["n"] == 4 and latency["missing_condition_count"] == 0
-    assert "Withdrawn | Active | Active/day" in live.format_markdown(data)
+    assert "Withdrawn | Active | Alerts/day | Active/day" in live.format_markdown(data)
+
+
+def test_late_joining_detection_and_missing_condition(lake, capsys):
+    missing = alert("missing", 10, 20)
+    missing[7:9] = [None, None]
+    lake.alerts = [
+        alert("valid", 10, 20),
+        alert("joined-after-notification", 800, 700),
+        alert("late", 900, 950),
+        missing,
+    ]
+    data = report(lake, capsys)
+    latency = data["latency"]
+    assert latency["negative_pipeline_delay_count"] == 1
+    assert latency["missing_condition_count"] == 1
+    assert latency["measured_count"] == 2
+    assert latency["late_count"] == 1 and latency["late_rate"] == 0.25
+    assert latency["all_live"]["pipeline_delay_s"]["mean"] == 30
+    assert latency["on_time"]["n"] == 1
+    assert latency["on_time"]["end_to_end_s"]["p95"] == 20
+    assert data["alerts_review"][1]["on_time"] is None
 
 
 def test_escalation_uses_last_notification(lake, capsys):
@@ -297,6 +325,7 @@ def test_source(lake, capsys):
     ]
     assert src["unique_objects"] == 2 and src["unresolved_objects"] == 1
     assert src["count"] == 2 and src["sampled_event_uids"] == 4
+    assert src["matched_event_uids"] == 2 and src["unmatched_event_uids"] == 2
     assert (src["p50"], src["p95"], src["max"], src["mean"]) == (9, 10, 10, 9.5)
     sql = lake.sql[1]
     for name in ("api_activity", "authentication", "detection_finding"):
@@ -309,6 +338,7 @@ def test_batches_and_skip(lake, capsys):
     lake.alerts = [alert("a", 1, 2, uids=["a'b", *[f"e{i:02}" for i in reversed(range(51))]])]
     src = report(lake, capsys, "--max-source-events", "51")["source_delay"]
     assert src["capped"] and src["sampled_event_uids"] == 51
+    assert src["matched_event_uids"] == 0 and src["unmatched_event_uids"] == 51
     assert len(lake.sql) == 4
     assert "event_uid IN ('a''b', 'e00'" in lake.sql[1] and "'e49'" not in lake.sql[1]
     assert "event_uid IN ('e49')" in lake.sql[2]
@@ -469,6 +499,11 @@ def test_readiness_markdown_and_redaction(lake, capsys, tmp_path, monkeypatch):
         assert "[redacted]" in output
 
 
+def test_end_allows_clock_skew(lake, capsys):
+    end = (END + timedelta(seconds=120)).isoformat()
+    assert report(lake, capsys, "--end", end)["window"]["end"] == end
+
+
 def test_empty_replay(lake, capsys):
     data = report(lake, capsys, "--env", "security-replay", "--days", "0.5")
     assert '"sec_replay_curated"' in lake.sql[0]
@@ -486,6 +521,7 @@ def test_empty_replay(lake, capsys):
     [
         ("--env", "management"),
         ("--start", END.isoformat()),
+        ("--end", (END + timedelta(seconds=121)).isoformat()),
         ("--days", "0"),
         ("--max-source-events", "-1"),
         ("--max-history-samples", "0"),

@@ -35,7 +35,10 @@ def window_bounds(args, now):
         or args.max_history_samples <= 0
     ):
         raise ValueError("Invalid evaluation limits")
-    end = detect.parse_timestamp(args.end, "end") if args.end else measure.utc(now())
+    current = measure.utc(now())
+    end = detect.parse_timestamp(args.end, "end") if args.end else current
+    if end > current + timedelta(seconds=120):
+        raise ValueError("end cannot be in the future")
     if args.start:
         start = detect.parse_timestamp(args.start, "start")
     elif args.readiness_file:
@@ -49,29 +52,42 @@ def window_bounds(args, now):
 
 
 def alerts_sql(db, start, end):
+    window = f"a.created_at >= {timestamp(start)} AND a.created_at < {timestamp(end)}"
     return f"""WITH ranked AS (
     SELECT d.alert_id, d.severity, d.condition_event_time, d.condition_staged_at,
            d.evidence_event_uids,
-           ROW_NUMBER() OVER (
+           FIRST_VALUE(d.severity) OVER (
                PARTITION BY d.alert_id
                ORDER BY CASE WHEN d.status = 'retracted' THEN 1 ELSE 0 END ASC,
                         d.condition_event_time ASC, d.occurrence_id ASC
+           ) AS first_severity,
+           ROW_NUMBER() OVER (
+               PARTITION BY d.alert_id
+               ORDER BY CASE WHEN d.status = 'retracted' THEN 1 ELSE 0 END ASC,
+                        CASE WHEN a.notified_severity IS NOT NULL
+                                  AND d.severity = a.notified_severity THEN 0 ELSE 1 END ASC,
+                        CASE WHEN a.notified_at IS NOT NULL
+                                  AND d.condition_staged_at <= a.notified_at THEN 0 ELSE 1 END ASC,
+                        d.condition_event_time ASC, d.occurrence_id ASC
            ) AS rn
     FROM {table(db, "detections")} d
+    JOIN {table(db, "alerts")} a ON a.alert_id = d.alert_id
+    WHERE {window}
 )
 SELECT a.alert_id, a.rule_id, a.status, a.close_reason, a.max_severity,
        a.created_at, a.notified_at, d.condition_event_time, d.condition_staged_at,
        json_format(CAST(d.evidence_event_uids AS JSON)),
-       a.notified_severity, d.severity AS first_severity
+       a.notified_severity, d.first_severity
 FROM {table(db, "alerts")} a
 LEFT JOIN ranked d ON a.alert_id = d.alert_id AND d.rn = 1
-WHERE a.created_at >= {timestamp(start)} AND a.created_at < {timestamp(end)}
+WHERE {window}
 ORDER BY a.created_at, a.alert_id"""  # noqa: S608 -- quoted identifiers and typed bounds
 
 
 def analyze_alerts(rows):
     reviews, staging, conditions = [], [], []
     evidence = set()
+    negative_pipeline_delay_count = 0
     for (
         aid,
         rule,
@@ -114,11 +130,15 @@ def analyze_alerts(rows):
         if notified and staged:
             sent = detect.parse_timestamp(notified, "notified_at")
             arrival = detect.parse_timestamp(staged, "condition_staged_at")
+            pipeline_delay = (sent - arrival).total_seconds()
+            if pipeline_delay < 0:
+                negative_pipeline_delay_count += 1
+                continue
             delay = (arrival - condition).total_seconds()
             staging.append(delay)
             review.update(
                 on_time=delay < 900,
-                pipeline_delay_s=(sent - arrival).total_seconds(),
+                pipeline_delay_s=pipeline_delay,
                 end_to_end_s=(sent - condition).total_seconds(),
             )
 
@@ -133,18 +153,22 @@ def analyze_alerts(rows):
 
     measured = [r for r in reviews if r["on_time"] is not None]
     timely = summarize([r for r in measured if r["on_time"]])
-    late = len(measured) - timely["n"]
+    late_count = len(measured) - timely["n"]
     withdrawn = sum(r["status"] == "withdrawn" for r in reviews)
     unnotified = sum(r["status"] != "withdrawn" and not r["notified_at"] for r in reviews)
+    notified_count = len(reviews) - withdrawn - unnotified
+    late_rate = round(late_count / notified_count, 4) if notified_count > 0 else None
     latency = {
         "all_live": summarize(measured) | {"staging_delay_s": measure.summarize_numbers(staging)},
         "on_time": timely,
-        "late_count": late,
-        "late_rate": round(late / len(measured), 4) if measured else None,
+        "measured_count": len(measured),
+        "negative_pipeline_delay_count": negative_pipeline_delay_count,
+        "late_count": late_count,
+        "late_rate": late_rate,
         "unnotified_count": unnotified,
         "withdrawn_count": withdrawn,
         "escalated_count": sum(r["escalated"] for r in reviews),
-        "missing_condition_count": len(reviews) - withdrawn - unnotified - len(measured),
+        "missing_condition_count": notified_count - len(measured) - negative_pipeline_delay_count,
         "meets_15min_target": timely["end_to_end_s"]["p95"] <= 900 if timely["n"] else None,
     }
     return reviews, latency, sorted(evidence), conditions
@@ -191,6 +215,8 @@ def source_delay(query, db, s3, evidence, conditions, limit, skip):
         "unresolved_objects": sum(v is None for v in objects.values()),
         "capped": len(evidence) > limit,
         "sampled_event_uids": len(sample),
+        "matched_event_uids": len(delays),
+        "unmatched_event_uids": len(sample) - len(delays),
         "skipped": skip,
     }
 
@@ -204,15 +230,17 @@ def rule_summary(reviews, days):
     def stats(group):
         statuses = Counter(r["status"] for r in group)
         reasons = [r["close_reason"] for r in group if r["status"] == "closed"]
-        active = len(group) - statuses["withdrawn"]
+        total = len(group)
+        active = total - statuses["withdrawn"]
         n = statuses["closed"] + statuses["false_positive"]
         fp = statuses["false_positive"] + reasons.count("fp")
         rate = round(fp / n, 4) if n else None
         return {
-            "total_alerts": len(group),
+            "total_alerts": total,
             "active_alerts": active,
             "withdrawn_alerts": statuses["withdrawn"],
-            "alerts_per_day": round(active / days, 3),
+            "alerts_per_day": round(total / days, 3),
+            "active_alerts_per_day": round(active / days, 3),
             "open_alerts": statuses["open"],
             "acked_alerts": statuses["acknowledged"],
             "closed_alerts": statuses["closed"],
@@ -451,6 +479,8 @@ def format_markdown(report):
     delay("Evidence events", "Source delay", src)
     heading(
         "Latency coverage",
+        "Measured",
+        "Negative pipeline delay",
         "Late",
         "Late rate",
         "Unnotified",
@@ -459,6 +489,8 @@ def format_markdown(report):
         "On-time p95 ≤ 15 min",
     )
     row(
+        lat["measured_count"],
+        lat["negative_pipeline_delay_count"],
         lat["late_count"],
         percent(lat["late_rate"]),
         lat["unnotified_count"],
@@ -475,6 +507,7 @@ def format_markdown(report):
             "Source delay skipped."
             if src["skipped"]
             else f"Sampled {src['sampled_event_uids']} event IDs (capped: {src['capped']}). "
+            f"{src['matched_event_uids']} matched, {src['unmatched_event_uids']} unmatched. "
             f"{src['unresolved_objects']} of {src['unique_objects']} objects unresolved.",
         ]
     )
@@ -485,6 +518,7 @@ def format_markdown(report):
         "Alerts",
         "Withdrawn",
         "Active",
+        "Alerts/day",
         "Active/day",
         "Open",
         "Acknowledged",
@@ -502,6 +536,7 @@ def format_markdown(report):
             stats["withdrawn_alerts"],
             stats["active_alerts"],
             stats["alerts_per_day"],
+            stats["active_alerts_per_day"],
             stats["open_alerts"],
             stats["acked_alerts"],
             stats["closed_alerts"],
