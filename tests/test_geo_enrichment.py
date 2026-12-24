@@ -634,3 +634,35 @@ def test_build_on_athena_aborts_on_invariant_failure_and_cleans_staging():
     glue.create_table.assert_not_called()
     glue.delete_table.assert_called_once()
     s3.delete_objects.assert_called_once()
+
+
+def test_geo_ranges_prunes_every_landing_scan_to_pinned_date():
+    pinned = "2026-12-23"
+    sql = geo_enrichment.render_geo_ranges_sql(ingest_date=pinned)
+    for cte, alias in (("locations", "l"), ("city_ranges", "cb"), ("asn_ranges", "ab")):
+        body = sql.split(f"{cte} AS (", 1)[1].split("\n),", 1)[0]
+        assert f"WHERE {alias}.ingest_date = '{pinned}'" in body
+
+    dates = [pinned, "2026-12-24"]
+    with duckdb.connect(":memory:") as con:
+        geo_enrichment.load_geoip_to_duckdb(
+            con,
+            {
+                "geoip_city_blocks_ipv4": [
+                    _city_block("198.51.100.0/24", geoname_id=1, ingest_date=d) for d in dates
+                ],
+                "geoip_city_locations_en": [
+                    _location(1, country_iso_code="US", city_name="NY", ingest_date=d)
+                    for d in dates
+                ],
+                "geoip_asn_blocks_ipv4": [
+                    _asn_block("198.51.100.0/24", asn=64512, asn_org="Ex", ingest_date=d)
+                    for d in dates
+                ],
+            },
+        )
+        rows = geo_enrichment.build_geo_ranges_on_duckdb(con, ingest_date=pinned)
+        assert sorted((r["range_kind"], r["_source_ingest_date"]) for r in rows) == [
+            ("asn", pinned),
+            ("city", pinned),
+        ]

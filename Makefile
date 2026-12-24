@@ -2,7 +2,7 @@ SHELL := /bin/bash
 TF_ENVS := management security-live security-replay sandbox
 ENV ?=
 
-.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check measure iam-snapshot dim-principal geoip-refresh geo-enrichment synthetic-logins
+.PHONY: help bootstrap-state init plan apply fmt fmt-check validate tflint lint test check readiness measure iam-snapshot dim-principal geoip-refresh geo-enrichment synthetic-logins
 
 help:
 	@echo "make maintain ENV=<security-live|security-replay> [OWNER=all|cycle|dbt]  run owner maintenance"
@@ -20,6 +20,7 @@ help:
 	@echo "make replay CAPTURE=<name|all> [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make recovery [SCENARIO=all] [PROFILE=...]  exercise real AWS recovery in security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
+	@echo "make readiness ENV=<security-live|security-replay> [PROFILE=...] [SANDBOX_PROFILE=...] [OUT=...] [MARKDOWN=1]  check measurement readiness"
 	@echo "make measure ENV=<security-live|security-replay> [HOURS=24] [PROFILE=...] [MARKDOWN=1]  measure Athena bytes, SFN transitions, and durations"
 	@echo "make iam-snapshot ENV=security-live [PROFILE=...]  invoke cross-account IAM inventory snapshot"
 	@echo "make dim-principal ENV=<security-live|security-replay> [START=YYYY-MM-DD END=YYYY-MM-DD] [PROFILE=...]  build curated.dim_principal"
@@ -156,6 +157,14 @@ replay: export CAPTURE := $(CAPTURE)
 replay: export EXPECTED := $(EXPECTED)
 replay:
 	@uv run --no-sync python -m tools.replay
+
+readiness: export ENV := $(ENV)
+readiness: export PROFILE := $(PROFILE)
+readiness: export SANDBOX_PROFILE := $(SANDBOX_PROFILE)
+readiness: export OUT := $(OUT)
+readiness: export MARKDOWN := $(MARKDOWN)
+readiness:
+	@uv run --no-sync python -m tools.readiness $(ARGS)
 
 measure: export ENV := $(ENV)
 measure: export HOURS := $(if $(HOURS),$(HOURS),24)

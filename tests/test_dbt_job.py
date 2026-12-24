@@ -901,3 +901,87 @@ def test_lambda_mp_lock_fallback_when_semlock_missing(monkeypatch):
     finally:
         mp_context.BaseContext.Lock = orig_lock
         mp_context.BaseContext.RLock = orig_rlock
+
+
+@pytest.mark.parametrize("shared, expected", [(True, "2026-12-21"), (False, "2026-12-22")])
+def test_geoip_resolver_prefers_shared_run_then_newest_nonempty_partition(shared, expected):
+    tables = dbt_handler.GEOIP_TABLES
+    glue, s3, _ = _make_fake_aws(
+        "plat", "curated", existing_locs={name: (f"s3://raw/geoip/{name}", "") for name in tables}
+    )
+
+    def paginate(*, Bucket, Prefix, Delimiter=None):  # noqa: N803
+        assert Bucket == "raw"
+        name = Prefix.split("/")[1]
+        if Delimiter:
+            assert Delimiter == "/" and Prefix == f"geoip/{name}/"
+            for day in (20, 21, 22, 23, 24):
+                if day != 24 or name != tables[-1]:
+                    yield {"CommonPrefixes": [{"Prefix": f"{Prefix}ingest_date=2026-12-{day}/"}]}
+            return
+        day = int(Prefix.rstrip("/")[-2:])
+        assert day != 24
+        yield {"Contents": [{"Key": Prefix + "_SUCCESS"}]}
+        if day == 23 and name == tables[-1]:
+            return
+        run = "shared-run" if shared and day <= 21 else name
+        suffix = "-part00" if name == tables[0] else ""
+        yield {"Contents": [{"Key": f"{Prefix}{run}{suffix}.jsonl.gz"}]}
+
+    s3.get_paginator = lambda name: SimpleNamespace(paginate=paginate)
+    assert dbt_handler._resolve_latest_geoip_ingest_date(glue, s3, "landing") == expected
+
+
+@pytest.mark.parametrize("source", ["missing", "iceberg", "no-prefix"])
+def test_geoip_resolver_ignores_unsupported_sources(source):
+    glue, s3, _ = _make_fake_aws("plat", "curated", existing_locs={})
+    if source != "missing":
+        glue.tables[dbt_handler.GEOIP_TABLES[0]] = {
+            "Parameters": {"table_type": source},
+            "StorageDescriptor": {
+                "Location": "s3://raw/data/" if source == "iceberg" else "s3://raw/"
+            },
+        }
+    assert dbt_handler._resolve_latest_geoip_ingest_date(glue, s3, "landing") is None
+
+
+@pytest.mark.parametrize("explicit", [None, "2026-12-16"])
+def test_geo_ranges_staged_build_pins_ingest_date(tmp_path, monkeypatch, explicit):
+    cfg = dbt_handler.Config(
+        workgroup="dbt",
+        platform_bucket="plat",
+        landing_db="landing",
+        staged_db="staged",
+        curated_db="curated",
+        run_log_table="ops.run_log",
+        profiles_dir=tmp_path / "profiles",
+        target_path=tmp_path / "target",
+        log_path=tmp_path / "logs",
+    )
+    glue, s3, athena = _make_fake_aws("plat", "curated", existing_locs={})
+    calls = []
+
+    def resolve(*args):
+        calls.append(args)
+        return "2026-12-23"
+
+    monkeypatch.setattr(dbt_handler, "_resolve_latest_geoip_ingest_date", resolve)
+
+    def invoke(args):
+        variables = json.loads(args[args.index("--vars") + 1])
+        assert variables["ingest_date"] == (explicit or "2026-12-23")
+        name = "geo_ranges" + variables["stage_suffix"]
+        glue.tables[name] = {"Name": name, "StorageDescriptor": {"Location": "s3://plat/data/"}}
+        return True, None
+
+    dbt_handler._build_and_promote_dimension(
+        "geo_ranges",
+        {"ingest_date": explicit} if explicit else {},
+        config=cfg,
+        runner=invoke,
+        glue=glue,
+        s3=s3,
+        athena=athena,
+        now=lambda: datetime.now(UTC),
+    )
+    assert calls == ([] if explicit else [(glue, s3, "landing")])
