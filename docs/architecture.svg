@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-labelledby="title description">
+  <title id="title">Security Event Lake</title>
+  <desc id="description">Management and sandbox activity flows through an organization trail into security. The cycle merges events, reconciles DynamoDB state, publishes Iceberg projections and sends SNS alerts. Replay is isolated.</desc>
+  <defs>
+    <style>
+      text { font: 18px 'DejaVu Sans', sans-serif; fill: #233f56 }
+      .title { font-size: 34px; font-weight: bold; fill: #102e45 }
+      .label { font-size: 15px; font-weight: bold; letter-spacing: 1.6px; fill: #176963 }
+      .head { font-size: 21px; font-weight: bold; fill: #102e45 }
+      .light { fill: #f6faff }
+      .box { fill: white; stroke: #b7ccda; stroke-width: 1.5 }
+      .flow { fill: none; stroke: #187b79; stroke-width: 3; marker-end: url(#arrow) }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#187b79"/></marker>
+  </defs>
+  <rect width="1280" height="720" fill="#f3f7fa"/>
+  <text class="title" x="38" y="54">Security Event Lake</text>
+  <text class="label" x="1238" y="50" text-anchor="end">AWS ORGANIZATION  /  US EAST 1</text>
+  <rect class="box" x="36" y="91" width="253" height="162" rx="15"/>
+  <text class="label" x="56" y="123">MANAGEMENT</text>
+  <text class="head" x="56" y="163">Organization</text>
+  <text x="56" y="196">Trail delegation</text>
+  <text x="56" y="224">Policies and budget</text>
+  <rect class="box" x="36" y="279" width="253" height="167" rx="15"/>
+  <text class="label" x="56" y="311">SANDBOX</text>
+  <text class="head" x="56" y="350">Routine activity</text>
+  <text x="56" y="383">Read-only Lambda</text>
+  <text x="56" y="411">Every 15 minutes</text>
+  <rect x="331" y="89" width="913" height="487" rx="20" fill="#e0eef1" stroke="#9cbfc4"/>
+  <text class="label" x="355" y="122">SECURITY ACCOUNT  /  SECURITY-LIVE</text>
+  <path class="flow" d="M289 179H354"/>
+  <path class="flow" d="M289 365H309V231H354"/>
+  <rect x="356" y="145" width="248" height="119" rx="12" fill="#fff1d8" stroke="#dcb978"/>
+  <text class="label" x="374" y="174">01  /  BRONZE</text>
+  <text class="head" x="374" y="208">Raw S3</text>
+  <text x="374" y="239">CloudTrail + GuardDuty</text>
+  <path class="flow" d="M604 204H651"/>
+  <rect class="box" x="653" y="145" width="267" height="119" rx="12"/>
+  <text class="label" x="671" y="174">OBJECT DELIVERY</text>
+  <text class="head" x="671" y="208">EventBridge → SQS</text>
+  <text x="671" y="239">Normaliser → Parquet</text>
+  <path class="flow" d="M920 204H967"/>
+  <rect x="969" y="145" width="251" height="119" rx="12" fill="#f7fbff" stroke="#93b1c8"/>
+  <text class="label" x="987" y="174">02  /  SILVER</text>
+  <text class="head" x="987" y="208">Staged Iceberg</text>
+  <text x="987" y="239">Natural-key merge</text>
+  <path class="flow" d="M1094 264V299"/>
+  <rect x="356" y="301" width="864" height="90" rx="12" fill="#103c52"/>
+  <text class="head light" x="378" y="337">Step Functions  /  5-minute cycle</text>
+  <text class="light" x="378" y="369">Guard → merge → evaluate 8 rules → reconcile → project → maintain → notify</text>
+  <path class="flow" d="M480 391V428"/>
+  <path class="flow" d="M787 391V428"/>
+  <path class="flow" d="M1094 391V428"/>
+  <rect class="box" x="356" y="430" width="248" height="120" rx="12"/>
+  <text class="label" x="374" y="458">STATE</text>
+  <text class="head" x="374" y="493">DynamoDB</text>
+  <text x="374" y="525">Alerts and markers</text>
+  <path class="flow" d="M604 491H651"/>
+  <rect x="653" y="430" width="267" height="120" rx="12" fill="#fff1d8" stroke="#dcb978"/>
+  <text class="label" x="671" y="458">03  /  GOLD</text>
+  <text class="head" x="671" y="493">Curated Iceberg</text>
+  <text x="671" y="525">Projections + baselines</text>
+  <path class="flow" d="M920 491H967"/>
+  <rect class="box" x="969" y="430" width="251" height="120" rx="12"/>
+  <text class="label" x="987" y="458">SERVING</text>
+  <text class="head" x="987" y="493">SNS email alerts</text>
+  <text x="982" y="525" style="font-size:16px">Athena · Grafana (5 panels)</text>
+  <rect class="box" x="36" y="471" width="253" height="105" rx="15"/>
+  <text class="label" x="56" y="504">DAILY DBT JOB</text>
+  <text x="56" y="535">IAM + GeoIP dimensions</text>
+  <text x="56" y="560">Observation tables</text>
+  <path class="flow" d="M162 576V595H787V552"/>
+  <rect x="36" y="616" width="1208" height="75" rx="14" fill="#eceafa" stroke="#8779b5" stroke-dasharray="7 5"/>
+  <text class="head" x="56" y="661">security-replay</text>
+  <text x="267" y="660">Isolated deployment in security  /  Captures + synthetic logins  /  Separate S3, Glue, state and SNS</text>
+</svg>

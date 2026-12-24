@@ -492,15 +492,17 @@ Acceptance: the gate checklist (section 12).
 
 ## 12. Gate checklist
 
-- [ ] Repo public; CI green, including the Athena rule job and `dbt build`
-- [ ] Bootstrap documented; replay env destroyed and re-applied from a clean clone
-- [ ] 8 rules with full fixture sets on both engines
-- [ ] Alert property tests and crash harness green (CI and replay env)
-- [ ] ≥ 7 days of live measurement: latency (all live and on-time), alerts per rule per day, FP or N/A, cost, with sample sizes
-- [ ] README with deliberate limits and the Security Lake comparison; diagram, GIF, 5 ADRs, data dictionary, data sources
-- [ ] `platform` module reusable
-- [ ] GuardDuty budgeted or off; Budgets alert active
-- [ ] Resume bullet written with measured numbers
+See the [gate evidence and resume bullet](gate-checklist.md) for prior runs and owner decisions.
+
+- [x] Repo public; CI green, including the Athena rule job and `dbt build`
+- [ ] Bootstrap documented. Clean-clone `security-replay` destroy and re-apply (#45) skipped by owner decision.
+- [x] 8 rules with full fixture sets on both engines
+- [x] Alert property tests and crash harness green (CI and replay env)
+- [ ] Seven-day live evaluation (#43) skipped by owner decision. Partial latency and cost samples only. Full-week all-live and on-time latency, daily rule counts and false-positive review remain open.
+- [x] README with deliberate limits and the Security Lake comparison; diagram, GIF, 5 ADRs, data dictionary, data sources
+- [x] `platform` module reusable
+- [x] GuardDuty budgeted or off; Budgets alert active
+- [x] Resume bullet written with measured numbers
 
 ## 13. Requirement coverage
 

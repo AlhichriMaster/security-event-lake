@@ -13,6 +13,10 @@ import yaml
 from tools.capture import capture as cap
 from tools.replay import replay as rep
 
+ARN_PREFIX = ":".join(("arn", "aws", ""))
+ACCOUNT = "1" * 12
+OTHER_ACCOUNT = "123456" * 2
+
 
 def sample_records():
     return [
@@ -25,7 +29,7 @@ def sample_records():
             "awsRegion": "us-east-1",
             "userIdentity": {
                 "type": "AssumedRole",
-                "arn": "arn:aws:sts::111111111111:assumed-role/r/s",
+                "arn": f"{ARN_PREFIX}sts::{ACCOUNT}:assumed-role/r/s",
             },
         },
         {
@@ -37,7 +41,7 @@ def sample_records():
             "awsRegion": "us-east-1",
             "userIdentity": {
                 "type": "AssumedRole",
-                "arn": "arn:aws:sts::111111111111:assumed-role/r/s",
+                "arn": f"{ARN_PREFIX}sts::{ACCOUNT}:assumed-role/r/s",
             },
         },
     ]
@@ -73,10 +77,10 @@ def test_capture_resolves_defaults_and_writes_manifest(tmp_path, capsys):
     def run(args, **kwargs):
         calls.append(args)
         if args[0] == "terraform" and args[-1] == "raw_bucket":
-            return subprocess.CompletedProcess(args, 0, "sec-live-raw-8b41e614\n", "")
+            return subprocess.CompletedProcess(args, 0, "sec-live-raw-example\n", "")
         if args[0] == "terraform" and args[-1] == "stratus_runner_role_arn":
             return subprocess.CompletedProcess(
-                args, 0, "arn:aws:iam::111111111111:role/sec-stratus-runner\n", ""
+                args, 0, f"{ARN_PREFIX}iam::{ACCOUNT}:role/sec-stratus-runner\n", ""
             )
         if args[0] == "aws" and "list-objects-v2" in args:
             body = json.dumps({"CommonPrefixes": [{"Prefix": "cloudtrail/AWSLogs/o-exampleorg1/"}]})
@@ -103,9 +107,9 @@ def test_capture_resolves_defaults_and_writes_manifest(tmp_path, capsys):
         now=lambda: datetime(2026, 12, 14, 20, 0, 0, tzinfo=UTC),
     )
     assert rc == 0
-    assert collected["args"].bucket == "sec-live-raw-8b41e614"
+    assert collected["args"].bucket == "sec-live-raw-example"
     assert collected["args"].organization_id == "o-exampleorg1"
-    assert collected["args"].account_id == "111111111111"
+    assert collected["args"].account_id == ACCOUNT
     manifest = json.loads((tmp_path / "cloudtrail-stop/manifest.json").read_text())
     assert manifest == {
         "name": "cloudtrail-stop",
@@ -143,9 +147,9 @@ def test_capture_refuses_overwrite_without_force(tmp_path):
         name="cloudtrail-stop",
         start="2026-12-14T19:30:00Z",
         end="2026-12-14T19:50:00Z",
-        bucket="sec-live-raw-8b41e614",
+        bucket="sec-live-raw-example",
         organization_id="o-exampleorg1",
-        account_id="111111111111",
+        account_id=ACCOUNT,
         force=True,
         captures_root=tmp_path,
         run=forbidden,
@@ -172,10 +176,10 @@ def test_capture_main_catches_collect_errors_without_traceback(monkeypatch, caps
 def test_capture_uses_role_name_from_sandbox_arn_unless_overridden(tmp_path):
     def run(args, **kwargs):
         if args[0] == "terraform" and args[-1] == "raw_bucket":
-            return subprocess.CompletedProcess(args, 0, "sec-live-raw-8b41e614\n", "")
+            return subprocess.CompletedProcess(args, 0, "sec-live-raw-example\n", "")
         if args[0] == "terraform" and args[-1] == "stratus_runner_role_arn":
             return subprocess.CompletedProcess(
-                args, 0, "arn:aws:iam::111111111111:role/custom-stratus-role\n", ""
+                args, 0, f"{ARN_PREFIX}iam::{ACCOUNT}:role/custom-stratus-role\n", ""
             )
         if args[0] == "aws" and "list-objects-v2" in args:
             body = json.dumps({"CommonPrefixes": [{"Prefix": "cloudtrail/AWSLogs/o-exampleorg1/"}]})
@@ -276,18 +280,18 @@ def test_replay_refuses_non_replay_environment(env):
 
 def test_terraform_outputs_rejects_live_resources():
     live_outputs = {
-        "raw_bucket": {"value": "sec-live-raw-8b41e614"},
+        "raw_bucket": {"value": "sec-live-raw-example"},
         "landing_bucket": {"value": "sec-replay-landing-1111"},
         "raw_queue_url": {
-            "value": "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects"
+            "value": f"https://sqs.us-east-1.amazonaws.com/{ACCOUNT}/sec-replay-raw-objects"
         },
         "raw_dlq_url": {
-            "value": "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects-dlq"
+            "value": f"https://sqs.us-east-1.amazonaws.com/{ACCOUNT}/sec-replay-raw-objects-dlq"
         },
         "state_table_name": {"value": "sec-replay-state"},
         "cycle_start_function_name": {"value": "sec-replay-cycle-start"},
         "cycle_state_machine_arn": {
-            "value": "arn:aws:states:us-east-1:111111111111:stateMachine:sec-replay-cycle"
+            "value": f"{ARN_PREFIX}states:us-east-1:{ACCOUNT}:stateMachine:sec-replay-cycle"
         },
         "merge_read_settle_seconds": {"value": 120},
     }
@@ -301,18 +305,18 @@ def test_terraform_outputs_rejects_live_resources():
 
 def make_replay_outputs():
     return {
-        "raw_bucket": {"value": "sec-replay-raw-11112222"},
-        "landing_bucket": {"value": "sec-replay-landing-11112222"},
+        "raw_bucket": {"value": "sec-replay-raw-example"},
+        "landing_bucket": {"value": "sec-replay-landing-example"},
         "raw_queue_url": {
-            "value": "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects"
+            "value": f"https://sqs.us-east-1.amazonaws.com/{ACCOUNT}/sec-replay-raw-objects"
         },
         "raw_dlq_url": {
-            "value": "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects-dlq"
+            "value": f"https://sqs.us-east-1.amazonaws.com/{ACCOUNT}/sec-replay-raw-objects-dlq"
         },
         "state_table_name": {"value": "sec-replay-state"},
         "cycle_start_function_name": {"value": "sec-replay-cycle-start"},
         "cycle_state_machine_arn": {
-            "value": "arn:aws:states:us-east-1:111111111111:stateMachine:sec-replay-cycle"
+            "value": f"{ARN_PREFIX}states:us-east-1:{ACCOUNT}:stateMachine:sec-replay-cycle"
         },
         "merge_read_settle_seconds": {"value": 120},
     }
@@ -439,7 +443,7 @@ def test_end_to_end_replay_orchestration_waits_for_merge_settle_and_retries_busy
             bucket = args[args.index("--bucket") + 1]
             key = args[args.index("--key") + 1]
             body = Path(args[args.index("--body") + 1]).read_bytes()
-            assert bucket == "sec-replay-raw-11112222"
+            assert bucket == "sec-replay-raw-example"
             assert (
                 key.startswith("cloudtrail/AWSLogs/")
                 and "/CloudTrail/" in key
@@ -585,7 +589,7 @@ def test_run_cycle_fails_when_merge_outputs_zero_rows():
     with pytest.raises(RuntimeError, match="merged zero rows"):
         rep.run_cycle(
             function_name="sec-replay-cycle-start",
-            state_machine_arn="arn:aws:states:us-east-1:111111111111:stateMachine:sec-replay-cycle",
+            state_machine_arn=f"{ARN_PREFIX}states:us-east-1:{ACCOUNT}:stateMachine:sec-replay-cycle",
             run=run,
             sleep=lambda _: None,
         )
@@ -623,10 +627,10 @@ def test_wait_for_receipt_spans_utc_midnight_and_reports_queues():
     ):
         rep.wait_for_receipt(
             "sec-replay-landing-1111",
-            "https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects-dlq",
+            f"https://sqs.us-east-1.amazonaws.com/{ACCOUNT}/sec-replay-raw-objects-dlq",
             "0" * 64,
             upload_time=datetime(2026, 12, 15, 23, 59, 58, tzinfo=UTC),
-            raw_queue_url="https://sqs.us-east-1.amazonaws.com/111111111111/sec-replay-raw-objects",
+            raw_queue_url=f"https://sqs.us-east-1.amazonaws.com/{ACCOUNT}/sec-replay-raw-objects",
             timeout_seconds=3,
             run=run,
             now=lambda: clock_state["now"],
@@ -779,7 +783,7 @@ def test_capture_private_output(tmp_path, monkeypatch):
         end="2026-12-14T20:00:00Z",
         bucket="raw-test",
         organization_id="o-exampleorg1",
-        account_id="111111111111",
+        account_id=ACCOUNT,
         out=args.out,
         collect_fn=collect,
     )
@@ -814,7 +818,7 @@ def test_capture_mapping_is_private_and_atomic(tmp_path, monkeypatch):
         end="2026-12-14T20:00:00Z",
         bucket="raw-test",
         organization_id="o-exampleorg1",
-        account_id="111111111111",
+        account_id=ACCOUNT,
         mapping=args.mapping,
         follow_assumed_roles=args.follow_assumed_roles,
         captures_root=tmp_path,
@@ -840,8 +844,8 @@ def test_capture_mapping_is_private_and_atomic(tmp_path, monkeypatch):
 
 def test_principal_isolation_preserves_paths_and_sessions():
     role = "x" * 64
-    iam = f"arn:aws:iam::111111111111:role/path/{role}"
-    sts = f"arn:aws:sts::111111111111:assumed-role/{role}/s"
+    iam = f"{ARN_PREFIX}iam::{ACCOUNT}:role/path/{role}"
+    sts = f"{ARN_PREFIX}sts::{ACCOUNT}:assumed-role/{role}/s"
     record = sample_records()[0] | {
         "eventSource": "sts.amazonaws.com",
         "eventName": "AssumeRole",
@@ -878,7 +882,7 @@ def test_aws_discovery_and_terraform_defaults():
         if args[0] == "terraform":
             data = outputs
         elif args[4:6] == ["sts", "get-caller-identity"]:
-            data = {"Account": "111111111111"}
+            data = {"Account": ACCOUNT}
         elif args[4:6] == ["events", "describe-rule"]:
             assert args[7] == "sec-replay-raw-cloudtrail"
             pattern = {"detail": {"bucket": {"name": [outputs["raw_bucket"]["value"]]}}}
@@ -961,7 +965,7 @@ def test_batch_replay_one_cycle_and_independent_evidence(tmp_path, monkeypatch, 
     for name in ("b", "a"):
         write_capture(tmp_path, name)
     write_capture(tmp_path, "local-private")
-    alert_id = "abcdef" * 4 + "123456789012" + "abcd" * 7
+    alert_id = "abcdef" * 4 + OTHER_ACCOUNT + "abcd" * 7
     (tmp_path / "incomplete").mkdir()
     outputs = {k: v["value"] for k, v in make_replay_outputs().items()}
     monkeypatch.setattr(rep, "resolve_outputs", lambda *a, **kw: outputs)
@@ -1001,7 +1005,7 @@ def test_batch_replay_one_cycle_and_independent_evidence(tmp_path, monkeypatch, 
     def cycle(**kw):
         assert kw["require_merged_rows"]
         calls.append("cycle")
-        return "123456789012 arn:aws:iam::123456789012:role/test", {}
+        return f"{OTHER_ACCOUNT} {ARN_PREFIX}iam::{OTHER_ACCOUNT}:role/test", {}
 
     monkeypatch.setattr(rep, "upload_capture", upload)
     monkeypatch.setattr(rep, "wait_for_receipt", receipt)
@@ -1015,9 +1019,7 @@ def test_batch_replay_one_cycle_and_independent_evidence(tmp_path, monkeypatch, 
     ) == int(fail)
     assert calls == ["baseline", "a", "b", "receipt", "receipt", 127, "cycle", "scan"]
     raw = capsys.readouterr().out
-    assert all(
-        token not in raw for token in ("private", "111111111111", "arn:", "sec-replay-", "https:")
-    )
+    assert all(token not in raw for token in ("private", ACCOUNT, "arn:", "sec-replay-", "https:"))
     result = json.loads(raw)
     assert result["captures"][0]["alert_ids"] == [alert_id]
     assert result["execution_name"] == "[redacted] [redacted]"
@@ -1027,7 +1029,7 @@ def test_batch_replay_one_cycle_and_independent_evidence(tmp_path, monkeypatch, 
 
 
 def test_public_error_redaction():
-    private = "arn:aws:iam::123456789012:role/test s3://bucket/key https://sqs.example/id"
+    private = f"{ARN_PREFIX}iam::{OTHER_ACCOUNT}:role/test s3://bucket/key https://sqs.example/id"
     exc = subprocess.CalledProcessError(
         3,
         [
@@ -1043,7 +1045,7 @@ def test_public_error_redaction():
         stderr=private,
     )
     assert rep.redact_error(exc) == "command aws s3api put-object failed (exit 3)"
-    message = private + " 123456789012 sec-replay-raw-test sec-replay-landing-ab-1"
+    message = private + f" {OTHER_ACCOUNT} sec-replay-raw-test sec-replay-landing-ab-1"
     assert rep.redact_error(ValueError(message)).split() == ["[redacted]"] * 6
 
 

@@ -1,0 +1,285 @@
+{
+  "uid": "security-event-lake",
+  "schemaVersion": 39,
+  "title": "Security Event Lake",
+  "timezone": "utc",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "curated_db",
+        "type": "textbox",
+        "query": "sec_live_curated",
+        "current": {
+          "text": "sec_live_curated",
+          "value": "sec_live_curated"
+        }
+      },
+      {
+        "name": "staged_db",
+        "type": "textbox",
+        "query": "sec_live_staged",
+        "current": {
+          "text": "sec_live_staged",
+          "value": "sec_live_staged"
+        }
+      },
+      {
+        "name": "ops_db",
+        "type": "textbox",
+        "query": "sec_live_ops",
+        "current": {
+          "text": "sec_live_ops",
+          "value": "sec_live_ops"
+        }
+      },
+      {
+        "name": "principal",
+        "type": "textbox",
+        "query": "All",
+        "current": {
+          "text": "All",
+          "value": "All"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Open Alerts",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "sec-lake-athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "sec-lake-athena"
+          },
+          "rawSQL": "SELECT max_severity, rule_id, status, last_seen, first_seen, event_count, alert_id\nFROM ${curated_db}.alerts\nWHERE status IN ('open', 'acknowledged')\nORDER BY CASE max_severity WHEN 'critical' THEN 1 WHEN 'high' THEN 2\n         WHEN 'medium' THEN 3 WHEN 'low' THEN 4 ELSE 5 END, last_seen DESC",
+          "format": 1,
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "${curated_db}",
+            "region": "__default"
+          }
+        }
+      ],
+      "options": {},
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Principal Timeline",
+      "type": "table",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "sec-lake-athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "sec-lake-athena"
+          },
+          "rawSQL": "SELECT event_time, principal_key, event_source, event_name, src_ip, geo_country, status_id\nFROM ${curated_db}.v_api_activity\nWHERE $__timeFilter(event_time)\n  AND ('${principal}' = 'All' OR principal_key = '${principal}')\nORDER BY event_time DESC LIMIT 500",
+          "format": 1,
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "${curated_db}",
+            "region": "__default"
+          }
+        }
+      ],
+      "options": {},
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Login Map",
+      "type": "geomap",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 10,
+        "h": 16
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "sec-lake-athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "sec-lake-athena"
+          },
+          "rawSQL": "SELECT geo_country, geo_city, geo_lat, geo_lon, outcome, count(*) AS logins\nFROM ${curated_db}.v_authentication\nWHERE geo_lat IS NOT NULL AND geo_lon IS NOT NULL AND $__timeFilter(event_time)\nGROUP BY geo_country, geo_city, geo_lat, geo_lon, outcome",
+          "format": 1,
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "${curated_db}",
+            "region": "__default"
+          }
+        }
+      ],
+      "options": {
+        "view": {
+          "id": "coords",
+          "lat": 20,
+          "lon": 0,
+          "zoom": 1
+        },
+        "basemap": {
+          "type": "default"
+        },
+        "layers": [
+          {
+            "type": "markers",
+            "name": "Console logins",
+            "location": {
+              "mode": "coords",
+              "latitude": "geo_lat",
+              "longitude": "geo_lon"
+            },
+            "config": {
+              "style": {
+                "size": {
+                  "field": "logins",
+                  "min": 4,
+                  "max": 22
+                },
+                "color": {
+                  "fixed": "orange"
+                },
+                "opacity": 0.75
+              }
+            }
+          }
+        ]
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Detection Latency",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 10,
+        "y": 9,
+        "w": 14,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "sec-lake-athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "sec-lake-athena"
+          },
+          "rawSQL": "WITH ranked AS (\n  SELECT d.alert_id, d.condition_event_time, d.condition_staged_at,\n         row_number() OVER (PARTITION BY d.alert_id ORDER BY\n           CASE WHEN d.status = 'retracted' THEN 1 ELSE 0 END,\n           CASE WHEN d.severity = a.notified_severity THEN 0 ELSE 1 END,\n           CASE WHEN d.condition_staged_at <= a.notified_at THEN 0 ELSE 1 END,\n           d.condition_event_time ASC, d.occurrence_id ASC) AS rn\n  FROM ${curated_db}.detections d\n  JOIN ${curated_db}.alerts a ON a.alert_id = d.alert_id\n  WHERE $__timeFilter(a.created_at) AND a.notified_at IS NOT NULL\n)\nSELECT date_trunc('hour', a.created_at) AS time,\n       approx_percentile(date_diff('millisecond', d.condition_event_time, a.notified_at) / 1000.0, 0.50) AS p50_e2e_s,\n       approx_percentile(date_diff('millisecond', d.condition_event_time, a.notified_at) / 1000.0, 0.95) AS p95_e2e_s,\n       approx_percentile(date_diff('millisecond', d.condition_staged_at, a.notified_at) / 1000.0, 0.95) AS p95_pipeline_s\nFROM ${curated_db}.alerts a JOIN ranked d ON a.alert_id = d.alert_id AND d.rn = 1\nWHERE $__timeFilter(a.created_at)\nGROUP BY 1 ORDER BY 1",
+          "format": 0,
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "${curated_db}",
+            "region": "__default"
+          }
+        }
+      ],
+      "options": {},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Pipeline Health",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 10,
+        "y": 17,
+        "w": 14,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-athena-datasource",
+        "uid": "sec-lake-athena"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-athena-datasource",
+            "uid": "sec-lake-athena"
+          },
+          "rawSQL": "SELECT date_trunc('hour', started_at) AS time, step,\n       count_if(status = 'succeeded') AS succeeded_runs,\n       count_if(status = 'failed') AS failed_runs,\n       approx_percentile(duration_ms, 0.95) AS p95_duration_ms\nFROM ${ops_db}.run_log\nWHERE $__timeFilter(started_at)\nGROUP BY 1, step ORDER BY 1, step",
+          "format": 0,
+          "connectionArgs": {
+            "catalog": "AwsDataCatalog",
+            "database": "${ops_db}",
+            "region": "__default"
+          }
+        }
+      ],
+      "options": {},
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p95_duration_ms"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -20,6 +20,7 @@ help:
 	@echo "make replay CAPTURE=<name|all> [EXPECTED=…]  replay a capture into security-replay"
 	@echo "make recovery [SCENARIO=all] [PROFILE=...]  exercise real AWS recovery in security-replay"
 	@echo "make rules-athena            every rule's fixture cases on real Athena (security account)"
+	@echo "make grafana-config ENV=<security-live|security-replay> [PROFILE=...] [OUT=...]  write local Grafana settings"
 	@echo "make readiness ENV=<security-live|security-replay> [PROFILE=...] [SANDBOX_PROFILE=...] [OUT=...] [MARKDOWN=1]  check measurement readiness"
 	@echo "make evaluate-live ENV=<security-live|security-replay> [START=...|READINESS_FILE=...] [END=...] [PROFILE=...] [MANAGEMENT_PROFILE=...] [OUT=...] [MARKDOWN=1]  evaluate live detection and cost"
 	@echo "make measure ENV=<security-live|security-replay> [HOURS=24] [PROFILE=...] [MARKDOWN=1]  measure Athena bytes, SFN transitions, and durations"
@@ -231,3 +232,10 @@ maintain maintain-measure:
 	@uv run --no-sync python -m tools.maintain --action $(if $(filter maintain,$@),run,measure) \
 		--owner "$(or $(OWNER),all)" $(if $(OUT),--out "$(OUT)") \
 		$(if $(filter 1,$(MARKDOWN)),--markdown) $(if $(filter 1,$(FORCE_OPTIMIZE)),--force-optimize)
+
+.PHONY: grafana-config
+grafana-config: export ENV := $(ENV)
+grafana-config: export PROFILE := $(PROFILE)
+grafana-config: export OUT := $(OUT)
+grafana-config:
+	@uv run --no-sync python -m tools.grafana_config

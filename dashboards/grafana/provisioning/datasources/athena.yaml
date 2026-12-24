@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: Security Lake Athena
+    uid: sec-lake-athena
+    type: grafana-athena-datasource
+    access: proxy
+    editable: false
+    jsonData:
+      authType: default
+      profile: ${AWS_PROFILE}
+      defaultRegion: ${AWS_REGION}
+      catalog: AwsDataCatalog
+      database: ${SEC_LAKE_CURATED_DB}
+      workgroup: ${SEC_LAKE_ATHENA_WORKGROUP}
+      outputLocation: ${SEC_LAKE_OUTPUT_LOCATION}

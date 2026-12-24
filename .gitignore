@@ -29,3 +29,4 @@ captures/**/*-private*
 .env
 orchestration/airflow/.env.outputs.json
 .DS_Store
+dashboards/grafana/.env
