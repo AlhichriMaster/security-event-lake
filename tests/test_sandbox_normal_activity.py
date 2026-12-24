@@ -177,7 +177,7 @@ def test_deadline_skips_remaining_operations_and_logs_summary(monkeypatch, clien
     factory = Mock(return_value=clients.sts)
     monkeypatch.setattr(handler.boto3, "client", factory)
     context = Mock()
-    context.get_remaining_time_in_millis.side_effect = [3_001, 3_000] + [2_999] * 6
+    context.get_remaining_time_in_millis.side_effect = [12_001, 12_000] + [11_999] * 6
 
     with pytest.raises(RuntimeError, match="7 sandbox activity operations failed"):
         handler.lambda_handler(None, context)
@@ -242,7 +242,7 @@ def test_entry_point_configures_clients(monkeypatch, clients, region):
     ("name", "value"),
     [
         ("function_name", ""),
-        ("function_name", "a" * 65),
+        ("function_name", "a" * 56),
         ("function_name", "bad/name"),
         ("schedule_expression", "rate()"),
         ("schedule_expression", "every(15 minutes)"),
@@ -274,7 +274,7 @@ def test_defaults_and_overrides(tmp_path):
     overrides = {
         "normal_activity_enabled": False,
         "normal_activity_schedule_enabled": False,
-        "normal_activity_function_name": "Az0_" + "-" * 60,
+        "normal_activity_function_name": "Az0_" + "-" * 51,
         "normal_activity_schedule_expression": "cron(0 12 * * ? *)",
         "normal_activity_log_retention_days": 1,
     }

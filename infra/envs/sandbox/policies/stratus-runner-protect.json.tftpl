@@ -24,6 +24,7 @@
       ],
       "Resource": [
         "arn:aws:lambda:${region}:${sandbox_account_id}:function:${normal_activity_role_name}",
+        "arn:aws:lambda:${region}:${sandbox_account_id}:function:${normal_activity_role_name}:*",
         "arn:aws:events:${region}:${sandbox_account_id}:rule/${normal_activity_role_name}-schedule",
         "arn:aws:logs:${region}:${sandbox_account_id}:log-group:/aws/lambda/${normal_activity_role_name}",
         "arn:aws:logs:${region}:${sandbox_account_id}:log-group:/aws/lambda/${normal_activity_role_name}:*"

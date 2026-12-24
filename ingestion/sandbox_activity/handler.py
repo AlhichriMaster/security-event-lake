@@ -73,7 +73,7 @@ def run_activity(
     results = []
     for service, operation, kwargs, _ in OPERATIONS:
         result = {"service": service, "operation": operation, "ok": True}
-        if remaining_ms is not None and remaining_ms() <= 3_000:
+        if remaining_ms is not None and remaining_ms() <= 12_000:
             result.update(ok=False, error_code="DeadlineExceeded", duration_ms=0)
             results.append(result)
             continue

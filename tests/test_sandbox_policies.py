@@ -164,6 +164,7 @@ def test_protection_denies_changes_to_identities_and_normal_activity(policies):
                 ],
                 "Resource": [
                     f"arn:aws:lambda:{region}:{account}:function:{activity_role}",
+                    f"arn:aws:lambda:{region}:{account}:function:{activity_role}:*",
                     f"arn:aws:events:{region}:{account}:rule/{activity_role}-schedule",
                     log_group,
                     f"{log_group}:*",

@@ -134,8 +134,8 @@ variable "normal_activity_function_name" {
   default     = "sec-sandbox-normal-activity"
 
   validation {
-    condition     = can(regex("^[A-Za-z0-9_-]{1,64}$", var.normal_activity_function_name))
-    error_message = "normal_activity_function_name must be 1-64 letters, digits, underscores or hyphens."
+    condition     = can(regex("^[A-Za-z0-9_-]{1,55}$", var.normal_activity_function_name))
+    error_message = "normal_activity_function_name must be 1-55 letters, digits, underscores or hyphens so the -schedule rule stays within 64 characters."
   }
 }
 
