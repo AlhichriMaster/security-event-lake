@@ -1,0 +1,25 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RoutineReadOnlyActivity",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetAccountSummary",
+        "iam:ListRoles",
+        "s3:ListAllMyBuckets",
+        "ec2:DescribeRegions",
+        "ec2:DescribeVpcs",
+        "events:ListRules",
+        "lambda:ListFunctions"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "${log_group_arn}:log-stream:*"
+    }
+  ]
+}

@@ -143,7 +143,12 @@ def test_role_bindings_and_defaults(tmp_path, stack):
     ]
     policies = blocks(hcl, 'resource "aws_iam_role_policy"')
     assert set(policies) == (
-        {"ci_plan_deny_object_reads", "protect_identity", "iam_snapshot_read_policy"}
+        {
+            "ci_plan_deny_object_reads",
+            "protect_identity",
+            "iam_snapshot_read_policy",
+            "normal_activity",
+        }
         if stack == "sandbox"
         else {"ci_plan_deny_object_reads", "ci_rules"}
     )

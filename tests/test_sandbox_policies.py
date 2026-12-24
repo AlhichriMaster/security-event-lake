@@ -53,6 +53,7 @@ def console(tmp_path, expression, overrides=None):
             "sandbox_account_id": "333333333333",
             "stratus_runner_role_name": "custom-stratus-runner",
             "ci_plan_role_name": "custom-ci-plan",
+            "normal_activity_function_name": "custom-activity",
             "sso_admin_role_name_pattern": "AWSReservedSSO_AdministratorAccess_test*",
         },
     ],
@@ -68,6 +69,7 @@ def policies(request, tmp_path_factory):
         found = resources(resource_type)
         assert set(found) == {
             name,
+            "normal_activity",
             "ci_plan" if resource_type == "aws_iam_role" else "ci_plan_deny_object_reads",
             (
                 "iam_snapshot_read"
@@ -123,6 +125,7 @@ def test_protection_denies_changes_to_runner_sso_and_ci_identities(policies):
     account = inputs["sandbox_account_id"]
     role_name = inputs.get("stratus_runner_role_name", "sec-stratus-runner")
     ci_role_name = inputs.get("ci_plan_role_name", "sec-ci-plan-sandbox")
+    activity_role = inputs.get("normal_activity_function_name", "sec-sandbox-normal-activity")
     assert rendered["protect_identity"]["Statement"][0] == {
         "Effect": "Deny",
         "NotAction": ["iam:Get*", "iam:List*"],
@@ -132,6 +135,7 @@ def test_protection_denies_changes_to_runner_sso_and_ci_identities(policies):
             f"arn:aws:iam::{account}:saml-provider/AWSSSO_*",
             f"arn:aws:iam::{account}:role/{ci_role_name}",
             f"arn:aws:iam::{account}:role/sec-iam-snapshot-read",
+            f"arn:aws:iam::{account}:role/{activity_role}",
             f"arn:aws:iam::{account}:oidc-provider/token.actions.githubusercontent.com",
         ],
     }

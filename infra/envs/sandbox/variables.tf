@@ -121,3 +121,48 @@ variable "iam_snapshot_lambda_role_name" {
     error_message = "iam_snapshot_lambda_role_name must be 1-64 characters using letters, digits, or _+=,.@-."
   }
 }
+
+variable "normal_activity_enabled" {
+  description = "Create the sandbox normal-activity Lambda and its execution role."
+  type        = bool
+  default     = true
+}
+
+variable "normal_activity_function_name" {
+  description = "Name of the normal-activity Lambda and its execution role."
+  type        = string
+  default     = "sec-sandbox-normal-activity"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_-]{1,64}$", var.normal_activity_function_name))
+    error_message = "normal_activity_function_name must be 1-64 letters, digits, underscores or hyphens."
+  }
+}
+
+variable "normal_activity_schedule_enabled" {
+  description = "Run normal activity on a schedule during measurement."
+  type        = bool
+  default     = true
+}
+
+variable "normal_activity_schedule_expression" {
+  description = "EventBridge schedule for routine sandbox activity."
+  type        = string
+  default     = "rate(15 minutes)"
+
+  validation {
+    condition     = can(regex("^(rate|cron)\\(.+\\)$", var.normal_activity_schedule_expression))
+    error_message = "normal_activity_schedule_expression must be a rate(...) or cron(...) expression."
+  }
+}
+
+variable "normal_activity_log_retention_days" {
+  description = "Days to retain normal-activity Lambda logs."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.normal_activity_log_retention_days > 0 && floor(var.normal_activity_log_retention_days) == var.normal_activity_log_retention_days
+    error_message = "normal_activity_log_retention_days must be a positive integer."
+  }
+}
