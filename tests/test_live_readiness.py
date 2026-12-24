@@ -128,6 +128,8 @@ def test_ready_walks_past_idle_and_sanitizes(lake, capsys):
     checks = report["checks"]
     assert len(checks) == 6 and all(check["ok"] for check in checks.values())
     active = checks["rules_active"]
+    assert active["freshness_enforced"] is True
+    assert checks["daily_dbt"]["freshness_enforced"] is True
     assert active["rules_source"] == "repo_yaml"
     assert active["execution_name"] == "active" and active["age_minutes"] == 10
     assert active["enabled_rule_count"] == len(active["executed_rules"]) == 8
@@ -220,6 +222,8 @@ def test_replay_accepts_stale_runs_but_requires_success_and_complete_rules(lake,
     lake.cycle["stopDate"] = lake.daily["stopDate"] = NOW - timedelta(days=2)
     assert lake.cli(env="security-replay") == 0
     checks = json.loads(capsys.readouterr().out)["checks"]
+    assert checks["rules_active"]["freshness_enforced"] is False
+    assert checks["daily_dbt"]["freshness_enforced"] is False
     assert checks["rules_active"]["age_minutes"] == 2880
     assert checks["daily_dbt"]["age_hours"] == 48
     assert checks["schedules"] == {"ok": True, "skipped": True}
@@ -239,9 +243,11 @@ def test_replay_skips_activity_unless_required(lake, capsys):
         "skipped": True,
     }
     lake.clients["athena"].start_query_execution.assert_not_called()
-    assert lake.cli("--require-sandbox", env="security-replay") == 0
+    assert lake.cli("--require-sandbox", env="security-replay") == 1
     checks = json.loads(capsys.readouterr().out)["checks"]
-    assert checks["schedules"]["skipped"] and checks["sandbox_activity"]["row_count"] == 7
+    assert checks["schedules"]["ok"] is False
+    assert checks["schedules"]["sandbox_schedule"] == {"checked": False}
+    assert checks["sandbox_activity"]["row_count"] == 7
 
 
 def test_optional_sandbox_schedule_and_profiles(lake, capsys):

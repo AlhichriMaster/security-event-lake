@@ -44,6 +44,7 @@ def rules_active(sfn, arn, now, max_age, enforce_freshness: bool = True):
     enabled, source = _enabled_rules()
     result = {
         "ok": False,
+        "freshness_enforced": enforce_freshness,
         "rules_source": source,
         "enabled_rule_count": len(enabled),
         "execution_name": None,
@@ -113,6 +114,7 @@ def daily_dbt(sfn, arn, now, max_age, enforce_freshness: bool = True):
             "status": None,
             "execution_name": None,
             "stopped_at": None,
+            "freshness_enforced": enforce_freshness,
             "age_hours": None,
         }
     item = executions[0]
@@ -125,6 +127,7 @@ def daily_dbt(sfn, arn, now, max_age, enforce_freshness: bool = True):
         "execution_name": item["name"],
         "status": item["status"],
         "stopped_at": stopped.isoformat(),
+        "freshness_enforced": enforce_freshness,
         "age_hours": round(age_hours, 2),
     }
 
@@ -168,7 +171,7 @@ def schedules(events, prefix, sandbox_events, require_sandbox):
         for task in ("cycle", "daily-dbt", "iam-snapshot", "geoip-refresh"):
             name = f"{prefix}{task}-schedule"
             required_states[name] = states.get(name, "MISSING")
-    elif sandbox_events is None:
+    elif sandbox_events is None and not require_sandbox:
         return {"ok": True, "skipped": True}
 
     sandbox = {"checked": False}

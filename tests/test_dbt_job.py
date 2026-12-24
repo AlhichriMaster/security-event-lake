@@ -945,8 +945,8 @@ def test_geoip_resolver_ignores_unsupported_sources(source):
     assert dbt_handler._resolve_latest_geoip_ingest_date(glue, s3, "landing") is None
 
 
-def test_geoip_resolver_prefers_newer_seed_over_archived_run():
-    glue, s3, _ = _make_fake_aws(
+def _geoip_aws_with_archived_run():
+    glue, s3, athena = _make_fake_aws(
         "plat",
         "curated",
         existing_locs={name: (f"s3://raw/geoip/{name}", "") for name in dbt_handler.GEOIP_TABLES},
@@ -964,13 +964,27 @@ def test_geoip_resolver_prefers_newer_seed_over_archived_run():
             yield {"Contents": [{"Key": Prefix + files[day]}]}
 
     s3.get_paginator = lambda name: SimpleNamespace(paginate=paginate)
+    return glue, s3, athena
+
+
+def test_geoip_resolver_prefers_newer_seed_over_archived_run():
+    glue, s3, _ = _geoip_aws_with_archived_run()
     assert dbt_handler._resolve_latest_geoip_ingest_date(glue, s3, "landing") == "2026-12-22"
+    assert (
+        dbt_handler._resolve_latest_geoip_ingest_date(glue, s3, "landing", refresh_run_id="missing")
+        is None
+    )
 
 
 @pytest.mark.parametrize(
-    "explicit", [{}, {"ingest_date": "2026-12-16"}, {"refresh_run_id": "synthgeo-abc123"}]
+    "explicit, expected_date",
+    [
+        ({}, "2026-12-22"),
+        ({"ingest_date": "2026-12-16"}, "2026-12-16"),
+        ({"refresh_run_id": "254f8abd-478d-4a73-baf2-91b913364015"}, "2026-12-21"),
+    ],
 )
-def test_geo_ranges_staged_build_respects_explicit_vars(tmp_path, monkeypatch, explicit):
+def test_geo_ranges_staged_build_respects_explicit_vars(tmp_path, explicit, expected_date):
     cfg = dbt_handler.Config(
         workgroup="dbt",
         platform_bucket="plat",
@@ -982,19 +996,12 @@ def test_geo_ranges_staged_build_respects_explicit_vars(tmp_path, monkeypatch, e
         target_path=tmp_path / "target",
         log_path=tmp_path / "logs",
     )
-    glue, s3, athena = _make_fake_aws("plat", "curated", existing_locs={})
-    calls = []
-
-    def resolve(*args):
-        calls.append(args)
-        return "2026-12-23"
-
-    monkeypatch.setattr(dbt_handler, "_resolve_latest_geoip_ingest_date", resolve)
+    glue, s3, athena = _geoip_aws_with_archived_run()
 
     def invoke(args):
         variables = json.loads(args[args.index("--vars") + 1])
         name = "geo_ranges" + variables.pop("stage_suffix")
-        assert variables == (explicit or {"ingest_date": "2026-12-23"})
+        assert variables == {**explicit, "ingest_date": expected_date}
         glue.tables[name] = {"Name": name, "StorageDescriptor": {"Location": "s3://plat/data/"}}
         return True, None
 
@@ -1008,4 +1015,3 @@ def test_geo_ranges_staged_build_respects_explicit_vars(tmp_path, monkeypatch, e
         athena=athena,
         now=lambda: datetime.now(UTC),
     )
-    assert calls == ([] if explicit else [(glue, s3, "landing")])

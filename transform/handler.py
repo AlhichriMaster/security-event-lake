@@ -338,8 +338,10 @@ def _invoke_dbt(
     return summary
 
 
-def _resolve_latest_geoip_ingest_date(glue, s3, landing_db: str) -> str | None:
-    """Prefer a shared refresh run, falling back to file presence for legacy names."""
+def _resolve_latest_geoip_ingest_date(
+    glue, s3, landing_db: str, *, refresh_run_id: str | None = None
+) -> str | None:
+    """Resolve a shared run, allowing legacy filenames only when no run is specified."""
     sources = []
     for name in GEOIP_TABLES:
         try:
@@ -384,7 +386,12 @@ def _resolve_latest_geoip_ingest_date(glue, s3, landing_db: str) -> str | None:
                 break
             runs.append({m["run"] for file in files if (m := GEOIP_FILE_RE.fullmatch(file))})
         else:
-            if set.intersection(*runs):
+            shared_runs = set.intersection(*runs)
+            if refresh_run_id is not None:
+                if refresh_run_id in shared_runs:
+                    return candidate
+                continue
+            if shared_runs:
                 return candidate
             fallback_date = fallback_date or candidate
     return fallback_date
@@ -413,15 +420,13 @@ def _build_and_promote_dimension(
         "stage_suffix": stage_suffix,
     }
 
-    if (
-        model == "geo_ranges"
-        and base_vars.get("ingest_date") is None
-        and base_vars.get("refresh_run_id") is None
-    ):
-        resolved_date = _resolve_latest_geoip_ingest_date(glue, s3, config.landing_db)
+    if model == "geo_ranges" and base_vars.get("ingest_date") is None:
+        resolved_date = _resolve_latest_geoip_ingest_date(
+            glue, s3, config.landing_db, refresh_run_id=base_vars.get("refresh_run_id")
+        )
         if resolved_date:
             staged_vars["ingest_date"] = resolved_date
-            LOG.info("resolved latest complete geoip ingest_date=%s", resolved_date)
+            LOG.info("resolved geoip ingest_date=%s", resolved_date)
 
     promoted = False
     try:
