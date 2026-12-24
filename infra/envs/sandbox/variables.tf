@@ -121,3 +121,69 @@ variable "iam_snapshot_lambda_role_name" {
     error_message = "iam_snapshot_lambda_role_name must be 1-64 characters using letters, digits, or _+=,.@-."
   }
 }
+
+variable "normal_activity_enabled" {
+  description = "Create the sandbox normal-activity Lambda and its execution role."
+  type        = bool
+  default     = true
+}
+
+variable "normal_activity_function_name" {
+  description = "Name of the normal-activity Lambda and its execution role."
+  type        = string
+  default     = "sec-sandbox-normal-activity"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_-]{1,55}$", var.normal_activity_function_name))
+    error_message = "normal_activity_function_name must be 1-55 letters, digits, underscores or hyphens so the -schedule rule stays within 64 characters."
+  }
+}
+
+variable "normal_activity_schedule_enabled" {
+  description = "Run normal activity on a schedule during measurement."
+  type        = bool
+  default     = true
+}
+
+variable "normal_activity_schedule_expression" {
+  description = "EventBridge schedule for routine sandbox activity."
+  type        = string
+  default     = "rate(15 minutes)"
+
+  validation {
+    condition     = can(regex("^(rate|cron)\\(.+\\)$", var.normal_activity_schedule_expression))
+    error_message = "normal_activity_schedule_expression must be a rate(...) or cron(...) expression."
+  }
+}
+
+variable "normal_activity_log_retention_days" {
+  description = "Days to retain normal-activity Lambda logs."
+  type        = number
+  default     = 30
+
+  validation {
+    condition = contains(
+      [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653],
+      var.normal_activity_log_retention_days
+    )
+    error_message = "normal_activity_log_retention_days must be a supported CloudWatch Logs retention period."
+  }
+}
+
+variable "normal_activity_reserved_concurrency" {
+  description = "Optional reserved concurrency for the normal-activity Lambda. Null leaves unreserved concurrency untouched for accounts with the default 10-execution quota."
+  type        = number
+  default     = null
+
+  validation {
+    condition = (
+      var.normal_activity_reserved_concurrency == null
+      ? true
+      : (
+        var.normal_activity_reserved_concurrency >= 1 &&
+        floor(var.normal_activity_reserved_concurrency) == var.normal_activity_reserved_concurrency
+      )
+    )
+    error_message = "normal_activity_reserved_concurrency must be null or a positive whole number."
+  }
+}

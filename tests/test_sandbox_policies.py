@@ -53,6 +53,9 @@ def console(tmp_path, expression, overrides=None):
             "sandbox_account_id": "333333333333",
             "stratus_runner_role_name": "custom-stratus-runner",
             "ci_plan_role_name": "custom-ci-plan",
+            "region": "us-west-2",
+            "normal_activity_enabled": False,
+            "normal_activity_function_name": "custom-activity",
             "sso_admin_role_name_pattern": "AWSReservedSSO_AdministratorAccess_test*",
         },
     ],
@@ -68,6 +71,7 @@ def policies(request, tmp_path_factory):
         found = resources(resource_type)
         assert set(found) == {
             name,
+            "normal_activity",
             "ci_plan" if resource_type == "aws_iam_role" else "ci_plan_deny_object_reads",
             (
                 "iam_snapshot_read"
@@ -92,9 +96,8 @@ def policies(request, tmp_path_factory):
     result = console(tmp_path_factory.mktemp("sandbox-policies"), expression, overrides)
     assert result.returncode == 0, result.stderr
     rendered = json.loads(json.loads(result.stdout))
-    for policy in rendered.values():
-        assert policy["Version"] == "2012-10-17"
-        assert len(policy["Statement"]) == 1
+    assert rendered["stratus_runner"]["Version"] == "2012-10-17"
+    assert len(rendered["stratus_runner"]["Statement"]) == 1
     return rendered, INPUTS | overrides
 
 
@@ -118,12 +121,13 @@ def test_trust_is_only_sandbox_sso_admin_with_labelled_session(policies):
     }
 
 
-def test_protection_denies_changes_to_runner_sso_and_ci_identities(policies):
+def test_protection_denies_changes_to_identities_and_normal_activity(policies):
     rendered, inputs = policies
     account = inputs["sandbox_account_id"]
     role_name = inputs.get("stratus_runner_role_name", "sec-stratus-runner")
     ci_role_name = inputs.get("ci_plan_role_name", "sec-ci-plan-sandbox")
-    assert rendered["protect_identity"]["Statement"][0] == {
+    activity_role = inputs.get("normal_activity_function_name", "sec-sandbox-normal-activity")
+    identity = {
         "Effect": "Deny",
         "NotAction": ["iam:Get*", "iam:List*"],
         "Resource": [
@@ -132,7 +136,40 @@ def test_protection_denies_changes_to_runner_sso_and_ci_identities(policies):
             f"arn:aws:iam::{account}:saml-provider/AWSSSO_*",
             f"arn:aws:iam::{account}:role/{ci_role_name}",
             f"arn:aws:iam::{account}:role/sec-iam-snapshot-read",
+            f"arn:aws:iam::{account}:role/{activity_role}",
             f"arn:aws:iam::{account}:oidc-provider/token.actions.githubusercontent.com",
+        ],
+    }
+    region = inputs["region"]
+    log_group = f"arn:aws:logs:{region}:{account}:log-group:/aws/lambda/{activity_role}"
+    assert rendered["protect_identity"] == {
+        "Version": "2012-10-17",
+        "Statement": [
+            identity,
+            {
+                "Sid": "ProtectNormalActivity",
+                "Effect": "Deny",
+                "Action": [
+                    "lambda:Update*",
+                    "lambda:Delete*",
+                    "lambda:Put*",
+                    "lambda:AddPermission",
+                    "lambda:RemovePermission",
+                    "events:Delete*",
+                    "events:Disable*",
+                    "events:Put*",
+                    "events:Remove*",
+                    "logs:Delete*",
+                    "logs:Put*",
+                ],
+                "Resource": [
+                    f"arn:aws:lambda:{region}:{account}:function:{activity_role}",
+                    f"arn:aws:lambda:{region}:{account}:function:{activity_role}:*",
+                    f"arn:aws:events:{region}:{account}:rule/{activity_role}-schedule",
+                    log_group,
+                    f"{log_group}:*",
+                ],
+            },
         ],
     }
 
