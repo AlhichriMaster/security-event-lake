@@ -20,12 +20,11 @@ from tools.dbt_daily import terraform_outputs
 
 def _enabled_rules():
     # Terraform packages rules.json inside the Lambda archive only.
-    rules = (
-        detect.load_rules(detect.RULES_PATH)
-        if detect.RULES_PATH.exists()
-        else rule_fixtures.load_rules()
-    )
-    return {key for key, rule in rules.items() if rule.get("enabled", True)}
+    if detect.RULES_PATH.exists():
+        rules, source = detect.load_rules(detect.RULES_PATH), "packaged"
+    else:
+        rules, source = rule_fixtures.load_rules(), "repo_yaml"
+    return {key for key, rule in rules.items() if rule.get("enabled", True)}, source
 
 
 def _recent(sfn, arn, **filters):
@@ -41,10 +40,11 @@ def _recent(sfn, arn, **filters):
     return sorted(terminal, key=lambda item: item["stopDate"], reverse=True)
 
 
-def rules_active(sfn, arn, now, max_age):
-    enabled = _enabled_rules()
+def rules_active(sfn, arn, now, max_age, enforce_freshness: bool = True):
+    enabled, source = _enabled_rules()
     result = {
         "ok": False,
+        "rules_source": source,
         "enabled_rule_count": len(enabled),
         "execution_name": None,
         "stopped_at": None,
@@ -66,15 +66,17 @@ def rules_active(sfn, arn, now, max_age):
         if not isinstance(detection, dict):
             continue
         stopped = measure.utc(item["stopDate"])
-        age = (now - stopped).total_seconds() / 60
+        age_seconds = (now - stopped).total_seconds()
+        age_minutes = age_seconds / 60
+        age_ok = age_seconds >= -120 and (not enforce_freshness or age_minutes <= max_age)
         executed = sorted(detection.get("queries", {}).keys())
         skipped = sorted(detection.get("skipped", []))
         missing = sorted(enabled.difference(executed))
         result.update(
-            ok=bool(enabled) and 0 <= age <= max_age and not skipped and not missing,
+            ok=bool(enabled) and age_ok and not skipped and not missing,
             execution_name=item["name"],
             stopped_at=stopped.isoformat(),
-            age_minutes=round(age, 2),
+            age_minutes=round(age_minutes, 2),
             executed_rules=executed,
             skipped_rules=skipped,
             missing_rules=missing,
@@ -103,7 +105,7 @@ def obs_freshness(state, now):
     }
 
 
-def daily_dbt(sfn, arn, now, max_age):
+def daily_dbt(sfn, arn, now, max_age, enforce_freshness: bool = True):
     executions = _recent(sfn, arn)
     if not executions:
         return {
@@ -115,13 +117,15 @@ def daily_dbt(sfn, arn, now, max_age):
         }
     item = executions[0]
     stopped = measure.utc(item["stopDate"])
-    age = (now - stopped).total_seconds() / 3600
+    age_seconds = (now - stopped).total_seconds()
+    age_hours = age_seconds / 3600
+    age_ok = age_seconds >= -120 and (not enforce_freshness or age_hours <= max_age)
     return {
-        "ok": item["status"] == "SUCCEEDED" and 0 <= age <= max_age,
+        "ok": item["status"] == "SUCCEEDED" and age_ok,
         "execution_name": item["name"],
         "status": item["status"],
         "stopped_at": stopped.isoformat(),
-        "age_hours": round(age, 2),
+        "age_hours": round(age_hours, 2),
     }
 
 
@@ -158,12 +162,15 @@ def _schedule_states(events, prefix):
 
 
 def schedules(events, prefix, sandbox_events, require_sandbox):
-    required = ["cycle", "daily-dbt"]
+    required_states = {}
     if prefix == "sec-live-":
-        required.extend(["iam-snapshot", "geoip-refresh"])
-    states = _schedule_states(events, prefix)
-    names = [f"{prefix}{name}-schedule" for name in required]
-    required_states = {name: states.get(name, "MISSING") for name in names}
+        states = _schedule_states(events, prefix)
+        for task in ("cycle", "daily-dbt", "iam-snapshot", "geoip-refresh"):
+            name = f"{prefix}{task}-schedule"
+            required_states[name] = states.get(name, "MISSING")
+    elif sandbox_events is None:
+        return {"ok": True, "skipped": True}
+
     sandbox = {"checked": False}
     sandbox_ok = not require_sandbox
     if sandbox_events is not None:
@@ -228,6 +235,7 @@ def collect_readiness(
 ):
     now = measure.utc(now)
     prefix = f"sec-{env.removeprefix('security-')}-"
+    live = env == "security-live"
     checks = {}
 
     def check(name, function, *args):
@@ -243,9 +251,12 @@ def collect_readiness(
         targets["cycle_state_machine_arn"],
         now,
         max_cycle_age_minutes,
+        live,
     )
     check("obs_freshness", obs_freshness, dynamodb.Table(targets["state_table_name"]), now)
-    check("daily_dbt", daily_dbt, sfn, targets["dbt_state_machine_arn"], now, max_dbt_age_hours)
+    check(
+        "daily_dbt", daily_dbt, sfn, targets["dbt_state_machine_arn"], now, max_dbt_age_hours, live
+    )
     check("dlq_and_alarms", dlq_and_alarms, sqs, cloudwatch, prefix, targets.get("raw_dlq_url"))
     check("schedules", schedules, events, prefix, sandbox_events, require_sandbox)
     check(
@@ -253,7 +264,7 @@ def collect_readiness(
         sandbox_activity,
         athena,
         targets,
-        env == "security-live" or require_sandbox,
+        live or require_sandbox,
     )
     ready = all(result["ok"] for result in checks.values())
     buckets = [

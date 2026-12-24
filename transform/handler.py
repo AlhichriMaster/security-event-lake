@@ -39,7 +39,7 @@ STAGED_DIMENSIONS = frozenset({"dim_principal", "geo_ranges"})
 OBSERVATION_MODELS = ("obs_principal_operation_daily", "obs_key_location_daily")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 GEOIP_TABLES = ("geoip_city_blocks_ipv4", "geoip_city_locations_en", "geoip_asn_blocks_ipv4")
-GEOIP_FILE_RE = re.compile(r"^(?P<run>[A-Za-z0-9_-]+?)(?:-part\d+)?\.jsonl\.gz$")
+GEOIP_FILE_RE = re.compile(r"^(?:seed\.)?(?P<run>[A-Za-z0-9_-]+?)(?:-part\d+)?\.jsonl\.gz$")
 PREVIOUS_LOCATION_PARAM = "sec_lake:previous_location"
 
 
@@ -413,7 +413,11 @@ def _build_and_promote_dimension(
         "stage_suffix": stage_suffix,
     }
 
-    if model == "geo_ranges" and base_vars.get("ingest_date") is None:
+    if (
+        model == "geo_ranges"
+        and base_vars.get("ingest_date") is None
+        and base_vars.get("refresh_run_id") is None
+    ):
         resolved_date = _resolve_latest_geoip_ingest_date(glue, s3, config.landing_db)
         if resolved_date:
             staged_vars["ingest_date"] = resolved_date

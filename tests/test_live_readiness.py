@@ -21,7 +21,8 @@ def _pages(client, pages):
 
 
 @pytest.fixture
-def lake(monkeypatch):
+def lake(monkeypatch, tmp_path):
+    monkeypatch.setattr(detect, "RULES_PATH", tmp_path / "rules.json")
     for key in ("PROFILE", "SANDBOX_PROFILE", "OUT", "MARKDOWN"):
         monkeypatch.delenv(key, raising=False)
     targets = {
@@ -72,8 +73,7 @@ def lake(monkeypatch):
     alarm = {"AlarmName": "sec-live-errors", "StateValue": "OK", "AlarmArn": ARN}
     _pages(clients["cloudwatch"], [{}, {"MetricAlarms": [alarm]}])
     rules = [
-        {"Name": f"sec-{env}-{task}-schedule", "State": "ENABLED", "Arn": ARN}
-        for env in ("live", "replay")
+        {"Name": f"sec-live-{task}-schedule", "State": "ENABLED", "Arn": ARN}
         for task in ("cycle", "daily-dbt", "geoip-refresh", "iam-snapshot")
     ]
     _pages(clients["events"], [{"Rules": rules[:1]}, {"Rules": rules[1:]}])
@@ -128,6 +128,7 @@ def test_ready_walks_past_idle_and_sanitizes(lake, capsys):
     checks = report["checks"]
     assert len(checks) == 6 and all(check["ok"] for check in checks.values())
     active = checks["rules_active"]
+    assert active["rules_source"] == "repo_yaml"
     assert active["execution_name"] == "active" and active["age_minutes"] == 10
     assert active["enabled_rule_count"] == len(active["executed_rules"]) == 8
     assert active["missing_rules"] == active["skipped_rules"] == []
@@ -185,9 +186,9 @@ def test_packaged_loader_and_missing_rule(lake, capsys, tmp_path, monkeypatch):
     lake.outputs[lake.cycle["executionArn"]] = {"detect": lake.detection}
     assert lake.cli() == 1
     loader.assert_called_once_with(path)
-    assert json.loads(capsys.readouterr().out)["checks"]["rules_active"]["missing_rules"] == [
-        "unusual_api_call"
-    ]
+    active = json.loads(capsys.readouterr().out)["checks"]["rules_active"]
+    assert active["rules_source"] == "packaged"
+    assert active["missing_rules"] == ["unusual_api_call"]
 
 
 def test_markdown_json_file_and_queue_fallback(lake, tmp_path, capsys):
@@ -206,6 +207,31 @@ def test_markdown_json_file_and_queue_fallback(lake, tmp_path, capsys):
         assert sensitive not in markdown + path.read_text()
 
 
+@pytest.mark.parametrize("ahead,ok", [(30, True), (120, True), (180, False)])
+def test_execution_clock_skew(lake, capsys, ahead, ok):
+    lake.cycle["stopDate"] = lake.daily["stopDate"] = NOW + timedelta(seconds=ahead)
+    assert lake.cli() == (0 if ok else 1)
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert checks["rules_active"]["ok"] is ok
+    assert checks["daily_dbt"]["ok"] is ok
+
+
+def test_replay_accepts_stale_runs_but_requires_success_and_complete_rules(lake, capsys):
+    lake.cycle["stopDate"] = lake.daily["stopDate"] = NOW - timedelta(days=2)
+    assert lake.cli(env="security-replay") == 0
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert checks["rules_active"]["age_minutes"] == 2880
+    assert checks["daily_dbt"]["age_hours"] == 48
+    assert checks["schedules"] == {"ok": True, "skipped": True}
+    lake.clients["events"].get_paginator.assert_not_called()
+
+    lake.detection["skipped"] = ["unusual_api_call"]
+    lake.daily["status"] = "FAILED"
+    assert lake.cli(env="security-replay") == 1
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert not checks["rules_active"]["ok"] and not checks["daily_dbt"]["ok"]
+
+
 def test_replay_skips_activity_unless_required(lake, capsys):
     assert lake.cli(env="security-replay") == 0
     assert json.loads(capsys.readouterr().out)["checks"]["sandbox_activity"] == {
@@ -213,9 +239,9 @@ def test_replay_skips_activity_unless_required(lake, capsys):
         "skipped": True,
     }
     lake.clients["athena"].start_query_execution.assert_not_called()
-    assert lake.cli("--require-sandbox", env="security-replay") == 1
+    assert lake.cli("--require-sandbox", env="security-replay") == 0
     checks = json.loads(capsys.readouterr().out)["checks"]
-    assert not checks["schedules"]["ok"] and checks["sandbox_activity"]["row_count"] == 7
+    assert checks["schedules"]["skipped"] and checks["sandbox_activity"]["row_count"] == 7
 
 
 def test_optional_sandbox_schedule_and_profiles(lake, capsys):
@@ -241,10 +267,11 @@ def test_age_overrides_and_sanitized_service_error(lake, capsys):
     assert not checks["rules_active"]["ok"] and not checks["daily_dbt"]["ok"]
 
 
-def test_no_active_cycle_or_terminal_dbt_fails_closed(lake, capsys):
+@pytest.mark.parametrize("env", ["security-live", "security-replay"])
+def test_no_active_cycle_or_terminal_dbt_fails_closed(lake, capsys, env):
     lake.outputs[lake.cycle["executionArn"]]["decision_result"] = {"value": {"skip": True}}
     lake.daily["status"] = "RUNNING"
-    assert lake.cli() == 1
+    assert lake.cli(env=env) == 1
     checks = json.loads(capsys.readouterr().out)["checks"]
     assert checks["rules_active"]["execution_name"] is None
     assert len(checks["rules_active"]["missing_rules"]) == 8

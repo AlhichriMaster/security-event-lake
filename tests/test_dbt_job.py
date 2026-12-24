@@ -945,8 +945,32 @@ def test_geoip_resolver_ignores_unsupported_sources(source):
     assert dbt_handler._resolve_latest_geoip_ingest_date(glue, s3, "landing") is None
 
 
-@pytest.mark.parametrize("explicit", [None, "2026-12-16"])
-def test_geo_ranges_staged_build_pins_ingest_date(tmp_path, monkeypatch, explicit):
+def test_geoip_resolver_prefers_newer_seed_over_archived_run():
+    glue, s3, _ = _make_fake_aws(
+        "plat",
+        "curated",
+        existing_locs={name: (f"s3://raw/geoip/{name}", "") for name in dbt_handler.GEOIP_TABLES},
+    )
+    files = {
+        "2026-12-21": "254f8abd-478d-4a73-baf2-91b913364015-part00.jsonl.gz",
+        "2026-12-22": "seed.synthgeo-abc123.jsonl.gz",
+    }
+
+    def paginate(*, Bucket, Prefix, Delimiter=None):  # noqa: N803
+        if Delimiter:
+            yield {"CommonPrefixes": [{"Prefix": f"{Prefix}ingest_date={day}/"} for day in files]}
+        else:
+            day = Prefix.rstrip("/").split("=")[-1]
+            yield {"Contents": [{"Key": Prefix + files[day]}]}
+
+    s3.get_paginator = lambda name: SimpleNamespace(paginate=paginate)
+    assert dbt_handler._resolve_latest_geoip_ingest_date(glue, s3, "landing") == "2026-12-22"
+
+
+@pytest.mark.parametrize(
+    "explicit", [{}, {"ingest_date": "2026-12-16"}, {"refresh_run_id": "synthgeo-abc123"}]
+)
+def test_geo_ranges_staged_build_respects_explicit_vars(tmp_path, monkeypatch, explicit):
     cfg = dbt_handler.Config(
         workgroup="dbt",
         platform_bucket="plat",
@@ -969,14 +993,14 @@ def test_geo_ranges_staged_build_pins_ingest_date(tmp_path, monkeypatch, explici
 
     def invoke(args):
         variables = json.loads(args[args.index("--vars") + 1])
-        assert variables["ingest_date"] == (explicit or "2026-12-23")
-        name = "geo_ranges" + variables["stage_suffix"]
+        name = "geo_ranges" + variables.pop("stage_suffix")
+        assert variables == (explicit or {"ingest_date": "2026-12-23"})
         glue.tables[name] = {"Name": name, "StorageDescriptor": {"Location": "s3://plat/data/"}}
         return True, None
 
     dbt_handler._build_and_promote_dimension(
         "geo_ranges",
-        {"ingest_date": explicit} if explicit else {},
+        explicit,
         config=cfg,
         runner=invoke,
         glue=glue,
