@@ -169,3 +169,21 @@ variable "normal_activity_log_retention_days" {
     error_message = "normal_activity_log_retention_days must be a supported CloudWatch Logs retention period."
   }
 }
+
+variable "normal_activity_reserved_concurrency" {
+  description = "Optional reserved concurrency for the normal-activity Lambda. Null leaves unreserved concurrency untouched for accounts with the default 10-execution quota."
+  type        = number
+  default     = null
+
+  validation {
+    condition = (
+      var.normal_activity_reserved_concurrency == null
+      ? true
+      : (
+        var.normal_activity_reserved_concurrency >= 1 &&
+        floor(var.normal_activity_reserved_concurrency) == var.normal_activity_reserved_concurrency
+      )
+    )
+    error_message = "normal_activity_reserved_concurrency must be null or a positive whole number."
+  }
+}

@@ -252,6 +252,9 @@ def test_entry_point_configures_clients(monkeypatch, clients, region):
         ("log_retention_days", 1.5),
         ("log_retention_days", 2),
         ("log_retention_days", 31),
+        ("reserved_concurrency", 0),
+        ("reserved_concurrency", -1),
+        ("reserved_concurrency", 1.5),
     ],
 )
 def test_rejects_invalid_settings(tmp_path, name, value):
@@ -268,6 +271,7 @@ def test_defaults_and_overrides(tmp_path):
         "normal_activity_schedule_enabled": True,
         "normal_activity_schedule_expression": "rate(15 minutes)",
         "normal_activity_log_retention_days": 30,
+        "normal_activity_reserved_concurrency": None,
     }
     expression = "{" + ",".join(f"{key}=var.{key}" for key in defaults) + "}"
     assert evaluate(tmp_path, expression) == defaults
@@ -277,6 +281,7 @@ def test_defaults_and_overrides(tmp_path):
         "normal_activity_function_name": "Az0_" + "-" * 51,
         "normal_activity_schedule_expression": "cron(0 12 * * ? *)",
         "normal_activity_log_retention_days": 1,
+        "normal_activity_reserved_concurrency": 1,
     }
     assert evaluate(tmp_path, expression, overrides) == overrides
 
@@ -342,7 +347,7 @@ def test_function_and_schedule_wiring():
     setting(function, "architectures", '["arm64"]')
     setting(function, "memory_size", "128")
     setting(function, "timeout", "30")
-    setting(function, "reserved_concurrent_executions", "1")
+    setting(function, "reserved_concurrent_executions", "var.normal_activity_reserved_concurrency")
     setting(function, "filename", "data.archive_file.normal_activity[0].output_path")
     setting(
         function, "source_code_hash", "data.archive_file.normal_activity[0].output_base64sha256"

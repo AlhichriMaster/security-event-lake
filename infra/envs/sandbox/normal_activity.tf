@@ -50,7 +50,7 @@ resource "aws_lambda_function" "normal_activity" {
   architectures                  = ["arm64"]
   memory_size                    = 128
   timeout                        = 30
-  reserved_concurrent_executions = 1
+  reserved_concurrent_executions = var.normal_activity_reserved_concurrency
   filename                       = data.archive_file.normal_activity[0].output_path
   source_code_hash               = data.archive_file.normal_activity[0].output_base64sha256
   depends_on                     = [aws_iam_role_policy.normal_activity, aws_cloudwatch_log_group.normal_activity]
