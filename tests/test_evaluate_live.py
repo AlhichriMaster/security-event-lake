@@ -22,7 +22,7 @@ URI = f"s3://{BUCKET}/example?versionId=v+1"
 RULE = "unusual_api_call"
 
 
-def alert(aid, stage, sent, status="open", reason=None, rule=RULE, uids=()):
+def alert(aid, stage, sent, status="open", reason=None, rule=RULE, uids=(), first_severity="high"):
     return [
         aid,
         rule,
@@ -34,6 +34,8 @@ def alert(aid, stage, sent, status="open", reason=None, rule=RULE, uids=()):
         "2026-12-24 00:00:00.000000",
         (START + timedelta(seconds=stage)).isoformat(),
         json.dumps(uids),
+        "high" if sent else None,
+        first_severity,
     ]
 
 
@@ -158,7 +160,7 @@ def test_week_latency_and_review(lake, capsys):
     lake.alerts = [
         alert("a", 60, 120, "closed", "fp"),
         alert("b", 800, 900, "closed", "tp"),
-        alert("c", 900, 1200, "acked"),
+        alert("c", 900, 1200, "acknowledged"),
         alert("d", 100, None, rule="root_account_use"),
     ]
     data = report(lake, capsys)
@@ -179,6 +181,8 @@ def test_week_latency_and_review(lake, capsys):
         "LEFT JOIN ranked d",
         "AND d.rn = 1",
         "json_format(CAST(d.evidence_event_uids AS JSON))",
+        "a.notified_severity",
+        "d.severity AS first_severity",
         "a.created_at >=",
         "a.created_at <",
     ):
@@ -202,9 +206,12 @@ def test_week_latency_and_review(lake, capsys):
     assert list(rules["by_rule"]) == sorted(rule_fixtures.load_rules())
     assert rules["by_rule"][RULE] == {
         "total_alerts": 3,
+        "active_alerts": 3,
+        "withdrawn_alerts": 0,
         "alerts_per_day": 0.429,
         "acked_alerts": 1,
         "closed_alerts": 2,
+        "false_positive_alerts": 0,
         "open_alerts": 0,
         "reviewed_alerts": 2,
         "false_positives": 1,
@@ -215,6 +222,59 @@ def test_week_latency_and_review(lake, capsys):
     assert rules["total"]["alerts_per_day"] == 0.571
     assert rules["by_rule"]["root_account_use"]["fp_display"] == "N/A (n=0)"
     assert rules["by_rule"]["discovery_burst"]["total_alerts"] == 0
+
+
+def test_review_outcomes_and_withdrawals(lake, capsys):
+    lake.alerts = [
+        alert("a", 10, 20, "false_positive"),
+        alert("b", 10, 20, "closed", "fp"),
+        alert("c", 10, 20, "closed"),
+        alert("d", 10, 20, "closed", ""),
+        alert("e", 10, None, "withdrawn"),
+        alert("f", 10, 20, "withdrawn"),
+        alert("g", 10, None),
+    ]
+    data = report(lake, capsys)
+    stats = data["alerts_per_rule"]["total"]
+    assert stats["total_alerts"] == 7 and stats["active_alerts"] == 5
+    assert stats["withdrawn_alerts"] == 2 and stats["alerts_per_day"] == 0.714
+    assert stats["closed_alerts"] == 3 and stats["reviewed_alerts"] == 4
+    assert stats["false_positive_alerts"] == 1
+    assert stats["false_positives"] == 2 and stats["true_positives"] == 0
+    assert stats["fp_rate"] == 0.5
+    latency = data["latency"]
+    assert latency["withdrawn_count"] == 2 and latency["unnotified_count"] == 1
+    assert latency["all_live"]["n"] == 4 and latency["missing_condition_count"] == 0
+    assert "Withdrawn | Active | Active/day" in live.format_markdown(data)
+
+
+def test_escalation_uses_last_notification(lake, capsys):
+    lake.alerts = [
+        alert("a", 10, 1000, first_severity="medium"),
+        alert("b", 10, 20),
+        alert("c", 10, 20, first_severity=None),
+        alert("d", 10, None, first_severity="low"),
+    ]
+    data = report(lake, capsys)
+    reviews = data["alerts_review"]
+    assert [r["escalated"] for r in reviews] == [True, False, False, False]
+    assert reviews[0]["first_severity"] == "medium" and reviews[0]["notified_severity"] == "high"
+    assert reviews[0]["end_to_end_s"] == 1000
+    assert data["latency"]["escalated_count"] == 1
+    md = live.format_markdown(data)
+    assert "most recent notification" in md and "Escalated alerts: 1" in md
+
+
+def test_only_preserve_canonical_alert_ids(lake, capsys):
+    aid = "ab" + "123456789012" + "cd" * 25
+    lake.alerts = [
+        alert(aid, 1, 2, reason=aid),
+        alert(aid.upper(), 1, 2),
+        alert("prefix123456789012suffix", 1, 2),
+    ]
+    reviews = report(lake, capsys)["alerts_review"]
+    assert [r["alert_id"] for r in reviews] == [aid, "[redacted]", "[redacted]"]
+    assert reviews[0]["close_reason"] == "[redacted]"
 
 
 def test_source(lake, capsys):
@@ -260,11 +320,13 @@ def test_batches_and_skip(lake, capsys):
 
 def test_baselines(lake, capsys):
     cursor = {"PK": "OCC#unusual_api_call", "SK": "cursor"}
-    low = {"baseline_confidence": "low"}
+    low = {"SK": detect.iso(START) + "#a", "baseline_confidence": "low"}
+    last = {"SK": detect.iso(END - timedelta(microseconds=1)) + "#b", "baseline_confidence": "high"}
+    boundary = {"SK": detect.iso(END) + "#c", "baseline_confidence": "high"}
     lake.state.query.side_effect = [
         {"Items": [low, low | {"status": "retracted"}], "LastEvaluatedKey": cursor},
-        {"Items": [{"baseline_confidence": "high"}]},
-        {"Items": [{}, low]},
+        {"Items": [last, boundary, {"SK": detect.iso(END)}]},
+        {"Items": [{"SK": detect.iso(START) + "#d"}, low]},
     ]
     stats = report(lake, capsys)["baseline"]
     lake.clients["dynamodb"].Table.assert_called_once_with("state")
@@ -322,6 +384,7 @@ def test_cost_and_reliability(lake, capsys):
     )
     assert "state_machine_arn" not in json.dumps(data)
     assert ce.get_cost_and_usage.call_args_list[0] == call(
+        Filter={"Dimensions": {"Key": "LINKED_ACCOUNT", "Values": ["123456789012"]}},
         TimePeriod={"Start": "2026-12-24", "End": "2026-12-31"},
         Granularity="DAILY",
         Metrics=["UnblendedCost"],
@@ -329,6 +392,12 @@ def test_cost_and_reliability(lake, capsys):
     )
     assert ce.get_cost_and_usage.call_args.kwargs["NextPageToken"] == "last"
     costs = data["cost_explorer"]
+    assert costs["scope"] == "security_account"
+    assert "123456789012" not in json.dumps(data)
+    assert all(
+        c.kwargs["Filter"] == ce.get_cost_and_usage.call_args.kwargs["Filter"]
+        for c in ce.get_cost_and_usage.call_args_list
+    )
     assert costs["by_service"] == {"Athena": 1.75, "S3": 1.75}
     assert (
         costs["total_usd"] == 3.5
@@ -341,6 +410,14 @@ def test_cost_and_reliability(lake, capsys):
         "ok": False,
         "error": "RuntimeError",
     }
+
+
+def test_unfiltered_cost_scope():
+    ce = Mock()
+    ce.get_cost_and_usage.return_value = billing_page("S3", "1")
+    costs = live.cost_explorer(ce, None, START, END)
+    assert costs["scope"] == "unfiltered"
+    assert "Filter" not in ce.get_cost_and_usage.call_args.kwargs
 
 
 def test_readiness_markdown_and_redaction(lake, capsys, tmp_path, monkeypatch):
@@ -364,6 +441,9 @@ def test_readiness_markdown_and_redaction(lake, capsys, tmp_path, monkeypatch):
     assert data["window"]["start"] == "2026-12-30T05:13:03.975131+00:00"
     assert data["window"]["meets_seven_day_gate"] is False
     assert data["cost_explorer"]["days_queried"] == 1
+    assert data["cost_explorer"]["start_date"] == "2026-12-30"
+    assert data["cost_explorer"]["end_date_exclusive"] == "2026-12-31"
+    assert "whole UTC calendar days" in md and "security_account" in md
     assert "unexpected" in data["alerts_per_rule"]["by_rule"]
     for title in (
         "Window & Gate",

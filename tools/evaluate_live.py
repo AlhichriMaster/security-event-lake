@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from collections import Counter, defaultdict
@@ -16,7 +17,7 @@ import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.config import Config
 
-from pipeline import detect
+from pipeline import alerts, detect
 from pipeline.merge_sql import literal, table, timestamp
 from tools import dbt_daily, measure, readiness
 
@@ -49,7 +50,8 @@ def window_bounds(args, now):
 
 def alerts_sql(db, start, end):
     return f"""WITH ranked AS (
-    SELECT d.alert_id, d.condition_event_time, d.condition_staged_at, d.evidence_event_uids,
+    SELECT d.alert_id, d.severity, d.condition_event_time, d.condition_staged_at,
+           d.evidence_event_uids,
            ROW_NUMBER() OVER (
                PARTITION BY d.alert_id
                ORDER BY CASE WHEN d.status = 'retracted' THEN 1 ELSE 0 END ASC,
@@ -59,7 +61,8 @@ def alerts_sql(db, start, end):
 )
 SELECT a.alert_id, a.rule_id, a.status, a.close_reason, a.max_severity,
        a.created_at, a.notified_at, d.condition_event_time, d.condition_staged_at,
-       json_format(CAST(d.evidence_event_uids AS JSON))
+       json_format(CAST(d.evidence_event_uids AS JSON)),
+       a.notified_severity, d.severity AS first_severity
 FROM {table(db, "alerts")} a
 LEFT JOIN ranked d ON a.alert_id = d.alert_id AND d.rn = 1
 WHERE a.created_at >= {timestamp(start)} AND a.created_at < {timestamp(end)}
@@ -69,15 +72,30 @@ ORDER BY a.created_at, a.alert_id"""  # noqa: S608 -- quoted identifiers and typ
 def analyze_alerts(rows):
     reviews, staging, conditions = [], [], []
     evidence = set()
-    for aid, rule, status, reason, severity, created, notified, event, staged, uids in rows:
-        if uids:
-            evidence.update(json.loads(uids) or [])
+    for (
+        aid,
+        rule,
+        status,
+        reason,
+        severity,
+        created,
+        notified,
+        event,
+        staged,
+        uids,
+        notified_severity,
+        first_severity,
+    ) in rows:
         review = dict(
             alert_id=aid,
             rule_id=rule,
             status=status,
             close_reason=reason,
             max_severity=severity,
+            first_severity=first_severity,
+            notified_severity=notified_severity,
+            escalated=first_severity in alerts.SEVERITY_RANK
+            and alerts.rank(notified_severity) > alerts.rank(first_severity),
             created_at=created,
             notified_at=notified,
             end_to_end_s=None,
@@ -85,6 +103,10 @@ def analyze_alerts(rows):
             on_time=None,
         )
         reviews.append(review)
+        if status == "withdrawn":
+            continue
+        if uids:
+            evidence.update(json.loads(uids) or [])
         if not event:
             continue
         condition = detect.parse_timestamp(event, "condition_event_time")
@@ -112,14 +134,17 @@ def analyze_alerts(rows):
     measured = [r for r in reviews if r["on_time"] is not None]
     timely = summarize([r for r in measured if r["on_time"]])
     late = len(measured) - timely["n"]
-    unnotified = sum(not r["notified_at"] for r in reviews)
+    withdrawn = sum(r["status"] == "withdrawn" for r in reviews)
+    unnotified = sum(r["status"] != "withdrawn" and not r["notified_at"] for r in reviews)
     latency = {
         "all_live": summarize(measured) | {"staging_delay_s": measure.summarize_numbers(staging)},
         "on_time": timely,
         "late_count": late,
         "late_rate": round(late / len(measured), 4) if measured else None,
         "unnotified_count": unnotified,
-        "missing_condition_count": len(reviews) - unnotified - len(measured),
+        "withdrawn_count": withdrawn,
+        "escalated_count": sum(r["escalated"] for r in reviews),
+        "missing_condition_count": len(reviews) - withdrawn - unnotified - len(measured),
         "meets_15min_target": timely["end_to_end_s"]["p95"] <= 900 if timely["n"] else None,
     }
     return reviews, latency, sorted(evidence), conditions
@@ -179,14 +204,19 @@ def rule_summary(reviews, days):
     def stats(group):
         statuses = Counter(r["status"] for r in group)
         reasons = [r["close_reason"] for r in group if r["status"] == "closed"]
-        n, fp = len(reasons), reasons.count("fp")
+        active = len(group) - statuses["withdrawn"]
+        n = statuses["closed"] + statuses["false_positive"]
+        fp = statuses["false_positive"] + reasons.count("fp")
         rate = round(fp / n, 4) if n else None
         return {
             "total_alerts": len(group),
-            "alerts_per_day": round(len(group) / days, 3),
+            "active_alerts": active,
+            "withdrawn_alerts": statuses["withdrawn"],
+            "alerts_per_day": round(active / days, 3),
             "open_alerts": statuses["open"],
-            "acked_alerts": statuses["acked"],
-            "closed_alerts": n,
+            "acked_alerts": statuses["acknowledged"],
+            "closed_alerts": statuses["closed"],
+            "false_positive_alerts": statuses["false_positive"],
             "reviewed_alerts": n,
             "false_positives": fp,
             "true_positives": sum(reason not in (None, "", "fp") for reason in reasons),
@@ -212,19 +242,18 @@ def baseline_summary(state, start, end):
             "low_confidence_rate": round(counts["low"] / n, 4) if n else None,
         }
 
+    lower, upper = detect.iso(start), detect.iso(end)
     overall, by_rule = Counter(), {}
     for rule in BASELINES:
         counts = Counter()
-        condition = Key("PK").eq(f"OCC#{rule}") & Key("SK").between(
-            detect.iso(start), detect.iso(end) + "~"
-        )
+        condition = Key("PK").eq(f"OCC#{rule}") & Key("SK").between(lower, upper + "~")
         options = {}
         while True:
             page = state.query(KeyConditionExpression=condition, **options)
             counts.update(
                 item.get("baseline_confidence")
                 for item in page["Items"]
-                if item.get("status") != "retracted"
+                if lower <= item["SK"] < upper and item.get("status") != "retracted"
             )
             if not page.get("LastEvaluatedKey"):
                 break
@@ -234,7 +263,7 @@ def baseline_summary(state, start, end):
     return {"by_rule": by_rule, "total": stats(overall)}
 
 
-def cost_explorer(ce, profile, start, end):
+def cost_explorer(ce, profile, start, end, *, account_id=None):
     if ce is None and not profile:
         return {"checked": False}
     try:
@@ -242,12 +271,15 @@ def cost_explorer(ce, profile, start, end):
             ce = boto3.Session(profile_name=profile, region_name="us-east-1").client(
                 "ce", config=SDK
             )
+        start, end = measure.utc(start), measure.utc(end)
         first = start.date()
         stop = (end - timedelta(microseconds=1)).date() + timedelta(days=1)
         days = (stop - first).days
         period = {"Start": first.isoformat(), "End": stop.isoformat()}
         costs = defaultdict(Decimal)
         options = {}
+        if account_id:
+            options["Filter"] = {"Dimensions": {"Key": "LINKED_ACCOUNT", "Values": [account_id]}}
         while True:
             page = ce.get_cost_and_usage(
                 TimePeriod=period,
@@ -266,7 +298,10 @@ def cost_explorer(ce, profile, start, end):
         return {
             "checked": True,
             "ok": True,
+            "scope": "security_account" if account_id else "unfiltered",
             "time_period": period,
+            "start_date": period["Start"],
+            "end_date_exclusive": period["End"],
             "days_queried": days,
             "by_service": {name: float(cost) for name, cost in costs.items()},
             "total_usd": float(total),
@@ -274,6 +309,23 @@ def cost_explorer(ce, profile, start, end):
         }
     except Exception as exc:
         return {"checked": True, "ok": False, "error": type(exc).__name__}
+
+
+def _sanitize_report(value, buckets):
+    if isinstance(value, dict):
+        return {
+            readiness._sanitize(key, buckets): (
+                item
+                if key == "alert_id"
+                and isinstance(item, str)
+                and re.fullmatch(r"[0-9a-f]{64}", item)
+                else _sanitize_report(item, buckets)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_sanitize_report(item, buckets) for item in value]
+    return readiness._sanitize(value, buckets)
 
 
 def collect(args, targets, start, end, *, athena, sfn, dynamodb, s3, ce=None):
@@ -318,6 +370,8 @@ def collect(args, targets, start, end, *, athena, sfn, dynamodb, s3, ce=None):
         stats["state_machine_name"] = stats.pop("state_machine_arn").rsplit(":", 1)[-1]
         machines[name] = stats
 
+    cycle_arn = targets["cycle_state_machine_arn"]
+    account_id = cycle_arn.split(":")[4] if measure.STATE_MACHINE_RE.fullmatch(cycle_arn) else None
     report = {
         "env": args.env,
         "window": {
@@ -341,7 +395,9 @@ def collect(args, targets, start, end, *, athena, sfn, dynamodb, s3, ce=None):
             ),
         },
         "step_functions": machines,
-        "cost_explorer": cost_explorer(ce, args.management_profile, start, end),
+        "cost_explorer": cost_explorer(
+            ce, args.management_profile, start, end, account_id=account_id
+        ),
     }
     buckets = [
         v
@@ -349,7 +405,7 @@ def collect(args, targets, start, end, *, athena, sfn, dynamodb, s3, ce=None):
         for k, v in mapping.items()
         if k.endswith("_bucket") and isinstance(v, str) and v
     ]
-    return readiness._sanitize(report, buckets)
+    return _sanitize_report(report, buckets)
 
 
 def format_markdown(report):
@@ -398,6 +454,7 @@ def format_markdown(report):
         "Late",
         "Late rate",
         "Unnotified",
+        "Withdrawn",
         "Missing condition",
         "On-time p95 ≤ 15 min",
     )
@@ -405,11 +462,15 @@ def format_markdown(report):
         lat["late_count"],
         percent(lat["late_rate"]),
         lat["unnotified_count"],
+        lat["withdrawn_count"],
         lat["missing_condition_count"],
         lat["meets_15min_target"],
     )
     lines.extend(
         [
+            "",
+            "`notified_at` reflects the most recent notification, including escalation re-sends. "
+            f"Escalated alerts: {lat['escalated_count']}.",
             "",
             "Source delay skipped."
             if src["skipped"]
@@ -422,11 +483,14 @@ def format_markdown(report):
         "Alerts per Rule per Day & False-Positive Review",
         "Rule",
         "Alerts",
-        "Alerts/day",
+        "Withdrawn",
+        "Active",
+        "Active/day",
         "Open",
-        "Acked",
+        "Acknowledged",
         "Closed",
-        "FP",
+        "FP status",
+        "FP outcomes",
         "TP",
         "FP rate",
     )
@@ -435,10 +499,13 @@ def format_markdown(report):
         row(
             rule,
             stats["total_alerts"],
+            stats["withdrawn_alerts"],
+            stats["active_alerts"],
             stats["alerts_per_day"],
             stats["open_alerts"],
             stats["acked_alerts"],
             stats["closed_alerts"],
+            stats["false_positive_alerts"],
             stats["false_positives"],
             stats["true_positives"],
             stats["fp_display"],
@@ -516,6 +583,14 @@ def format_markdown(report):
             row(service, f"{cost:.6f}")
         row("Total", f"{ce['total_usd']:.6f}")
         row("Projected 30d", f"{ce['projected_monthly_usd']:.6f}")
+        lines.extend(
+            [
+                "",
+                f"Scope: {ce['scope']}. Cost Explorer uses whole UTC calendar days "
+                f"from {ce['start_date']} to {ce['end_date_exclusive']} (exclusive). "
+                "Partial start or end days widen the range.",
+            ]
+        )
     elif ce["checked"]:
         lines.extend(["", f"Cost Explorer unavailable ({ce['error']})."])
     return "\n".join(lines)
