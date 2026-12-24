@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-labelledby="title description">
   <title id="title">Security Event Lake</title>
-  <desc id="description">Management and sandbox activity flows through an organization trail into security. The cycle merges events, reconciles DynamoDB state, publishes Iceberg projections and sends SNS alerts. Replay is isolated.</desc>
+  <desc id="description">Management and sandbox activity flows through an organization trail into security. The cycle merges events, reconciles DynamoDB state, publishes Iceberg projections and sends SNS alerts. The daily dbt job runs in the security account. Replay is isolated.</desc>
   <defs>
     <style>
       text { font: 18px 'DejaVu Sans', sans-serif; fill: #233f56 }
@@ -26,7 +26,8 @@
   <text class="head" x="56" y="350">Routine activity</text>
   <text x="56" y="383">Read-only Lambda</text>
   <text x="56" y="411">Every 15 minutes</text>
-  <rect x="331" y="89" width="913" height="487" rx="20" fill="#e0eef1" stroke="#9cbfc4"/>
+  <path fill="#e0eef1" stroke="#9cbfc4"
+        d="M351 89H1224Q1244 89 1244 109V565Q1244 585 1224 585H44Q24 585 24 565V478Q24 458 44 458H311Q331 458 331 438V109Q331 89 351 89Z"/>
   <text class="label" x="355" y="122">SECURITY ACCOUNT  /  SECURITY-LIVE</text>
   <path class="flow" d="M289 179H354"/>
   <path class="flow" d="M289 365H309V231H354"/>
@@ -66,8 +67,9 @@
   <text class="head" x="987" y="493">SNS email alerts</text>
   <text x="982" y="525" style="font-size:16px">Athena · Grafana (5 panels)</text>
   <rect class="box" x="36" y="471" width="253" height="105" rx="15"/>
-  <text class="label" x="56" y="504">DAILY DBT JOB</text>
-  <text x="56" y="535">IAM + GeoIP dimensions</text>
+  <text class="label" x="56" y="493">DAILY DBT JOB</text>
+  <text x="56" y="514" style="font-size:15px;fill:#176963">Runs in the security account</text>
+  <text x="56" y="538">IAM + GeoIP dimensions</text>
   <text x="56" y="560">Observation tables</text>
   <path class="flow" d="M162 576V595H787V552"/>
   <rect x="36" y="616" width="1208" height="75" rx="14" fill="#eceafa" stroke="#8779b5" stroke-dasharray="7 5"/>

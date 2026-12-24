@@ -11,6 +11,14 @@ make grafana-config ENV=security-live
 docker compose -f dashboards/grafana/docker-compose.yml up
 ```
 
+The Grafana image runs as UID 472 with `HOME=/usr/share/grafana`. If your
+`~/.aws/credentials` or `~/.aws/sso/cache` files have mode `0600`, set
+`user: "1000:"` under the Grafana service (replace 1000 with your host UID)
+or mount a dedicated reader profile directory that UID 472 can read.
+For SSO, run `aws sso login --profile lake-reader` on the host before startup
+and when tokens expire. The read-only mount prevents Grafana from updating
+the cache. Refreshed files still need to be readable by the container user.
+
 Terraform needs permission to read its state. If that requires a separate profile,
 run the Make target with that identity and set `PROFILE=lake-reader` for the generated
 file. Shell variables override Compose defaults, so switch back to the reader before
@@ -23,3 +31,5 @@ all dates. The other panels follow the time picker. Queries incur Athena charges
 For replay regenerate with `ENV=security-replay`, recreate Grafana and change all
 three dashboard database text boxes from `sec_live_*` to `sec_replay_*`.
 Grafana stores their live defaults in the dashboard JSON independently of provisioning.
+`SEC_LAKE_STAGED_DB` and `SEC_LAKE_OPS_DB` in the generated `.env` are informational.
+Enter their replay values in `staged_db` and `ops_db`, respectively.

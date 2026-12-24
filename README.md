@@ -14,7 +14,7 @@ The organization trail and GuardDuty export to S3. EventBridge and SQS deliver o
 
 ![Five slides covering rules, readiness, live samples, compaction and Grafana](docs/demo.gif)
 
-The [Pillow renderer](tools/render_demo_gif.py) recreates this illustrated walkthrough with `/usr/bin/python3 tools/render_demo_gif.py`. The measurements below provide a text equivalent.
+The [renderer](tools/render_demo_gif.py) requires Pillow and regular and bold DejaVu Sans fonts (`fonts-dejavu-core` on Debian/Ubuntu). Run `uv run --with pillow python tools/render_demo_gif.py` or, if the system Python has Pillow, `/usr/bin/python3 tools/render_demo_gif.py`. The measurements below provide a text equivalent.
 
 ## Data model
 

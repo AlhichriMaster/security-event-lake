@@ -1,15 +1,14 @@
-"""Rebuild the illustrated walkthrough with /usr/bin/python3 and Pillow."""
+"""Rebuild the demo with Pillow and DejaVu Sans (regular and bold).
+
+Run `uv run --with pillow python tools/render_demo_gif.py` or use /usr/bin/python3 with Pillow.
+"""
 
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
-FONTS = next(
-    path
-    for path in (Path("/usr/share/fonts/TTF"), Path("/usr/share/fonts/truetype/dejavu"))
-    if (path / "DejaVuSans-Bold.ttf").exists()
-)
+FONT_DIRS = (Path("/usr/share/fonts/TTF"), Path("/usr/share/fonts/truetype/dejavu"))
 INK, PAPER, TEAL, MUTED = "#103c52", "#f3f7fa", "#08766f", "#436174"
 
 SLIDES = [
@@ -71,13 +70,21 @@ SLIDES = [
 ]
 
 
+def find_font(filename: str) -> Path:
+    paths = [directory / filename for directory in FONT_DIRS]
+    for path in paths:
+        if path.is_file():
+            return path
+    raise RuntimeError(f"Missing DejaVu font. Searched {', '.join(map(str, paths))}")
+
+
 def render(index, title, subtitle, rows, footer):
     image = Image.new("RGB", (1200, 675), PAPER)
     draw = ImageDraw.Draw(image)
 
     def label(x, y, text, size, color=INK, *, bold=False, right=1148):
         filename = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
-        font = ImageFont.truetype(FONTS / filename, size)
+        font = ImageFont.truetype(find_font(filename), size)
         if x + draw.textlength(text, font) > right:
             raise ValueError(f"Text exceeds slide bounds: {text}")
         draw.text((x, y), text, font=font, fill=color, anchor="lm")

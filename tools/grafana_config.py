@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from tools.dbt_daily import ROOT, terraform_outputs
@@ -29,9 +30,18 @@ def write_config(env: str, out: Path, profile: str = "", *, run=subprocess.run) 
     out.write_text("".join(f"{key}={value}\n" for key, value in settings.items()))
 
 
+def main() -> int:
+    try:
+        write_config(
+            os.environ.get("ENV", ""),
+            Path(os.environ.get("OUT") or DEFAULT_OUT),
+            os.environ.get("PROFILE") or os.environ.get("AWS_PROFILE", ""),
+        )
+    except Exception as exc:
+        print(f"grafana-config failed: {type(exc).__name__}", file=sys.stderr)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
-    write_config(
-        os.environ.get("ENV", ""),
-        Path(os.environ.get("OUT") or DEFAULT_OUT),
-        os.environ.get("PROFILE") or os.environ.get("AWS_PROFILE", ""),
-    )
+    raise SystemExit(main())

@@ -1,6 +1,9 @@
 services:
   grafana:
     image: grafana/grafana:11.4.0
+    # UID 472 (HOME=/usr/share/grafana) needs read access to ~/.aws.
+    # For 0600 files, match the host UID (e.g. user: "1000:") or mount a
+    # reader profile accessible to 472. Refresh SSO on the host before startup.
     ports:
       - "127.0.0.1:3000:3000"
     env_file:

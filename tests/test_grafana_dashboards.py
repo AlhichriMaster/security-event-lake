@@ -108,6 +108,10 @@ def test_athena_sql(panel):
     assert panel["datasource"] == target["datasource"] == DS
     assert target["format"] == (0 if panel["type"] == "timeseries" else 1)
     sql = target["rawSQL"]
+    assert "${principal}" not in sql
+    if panel["title"] == "Principal Timeline":
+        assert "(${principal:sqlstring} = 'All' OR principal_key = ${principal:sqlstring})" in sql
+    sql = sql.replace("${principal:sqlstring}", "'O''Brien'")
     for key, value in DEFAULTS.items():
         sql = sql.replace("${" + key + "}", value)
     sql, count = re.subn(
@@ -154,6 +158,23 @@ def test_write_config(tmp_path, short, profile):
     if profile:
         expected["AWS_PROFILE"] = profile
     assert dict(line.split("=", 1) for line in out.read_text().splitlines()) == expected
+
+
+def test_detection_latency_filters():
+    panel = next(p for p in DASH["panels"] if p["title"] == "Detection Latency")
+    ranked, outer = panel["targets"][0]["rawSQL"].rsplit("WHERE", 1)
+    assert "a.status <> 'withdrawn'" in ranked
+    assert "d.condition_staged_at <= a.notified_at" in outer
+
+
+def test_config_failure(monkeypatch, capsys):
+    monkeypatch.setattr(
+        grafana_config, "terraform_outputs", Mock(side_effect=ValueError("sensitive output"))
+    )
+    assert grafana_config.main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "grafana-config failed: ValueError\n"
 
 
 def test_no_dashboard_credentials():
