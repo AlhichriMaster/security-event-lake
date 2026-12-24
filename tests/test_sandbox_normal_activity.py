@@ -80,10 +80,20 @@ def test_execution_policy_matches_golden_and_operations(tmp_path):
     }
 
 
-def test_activity_stays_below_discovery_and_outside_sensitive_events():
-    def params(rule):
-        return yaml.safe_load((ROOT / f"detections/rules/{rule}.yaml").read_text())["params"]
+def params(rule):
+    return yaml.safe_load((ROOT / f"detections/rules/{rule}.yaml").read_text())["params"]
 
+
+def test_async_retries_stay_below_discovery_denial_threshold():
+    invoke = resources("aws_lambda_function_event_invoke_config")["normal_activity"]
+    retries = re.search(r"^\s*maximum_retry_attempts\s*=\s*(\d+)\s*$", invoke, re.M)
+    assert retries
+    deniable = sum(action != "sts:GetCallerIdentity" for *_, action in handler.OPERATIONS)
+    assert deniable == 7
+    assert deniable * (1 + int(retries[1])) < params("discovery_burst")["min_denied"]
+
+
+def test_activity_stays_below_discovery_and_outside_sensitive_events():
     # Compare CloudTrail event names, including ListBuckets (IAM uses ListAllMyBuckets).
     events = {
         f"{service}.amazonaws.com:{''.join(word.title() for word in method.split('_'))}"
@@ -163,6 +173,34 @@ def test_failure_finishes_and_redacts(clients, caplog, error, code):
     assert failure["duration_ms"] >= 0
 
 
+def test_deadline_skips_remaining_operations_and_logs_summary(monkeypatch, clients, caplog):
+    factory = Mock(return_value=clients.sts)
+    monkeypatch.setattr(handler.boto3, "client", factory)
+    context = Mock()
+    context.get_remaining_time_in_millis.side_effect = [3_001, 3_000] + [2_999] * 6
+
+    with pytest.raises(RuntimeError, match="7 sandbox activity operations failed"):
+        handler.lambda_handler(None, context)
+
+    factory.assert_called_once()
+    assert clients.mock_calls == [call.sts.get_caller_identity()]
+    (message,) = caplog.messages
+    summary = json.loads(message)
+    assert summary["status"] == "failed"
+    assert summary["executed"] == len(summary["operations"]) == 8
+    assert summary["succeeded"] == 1
+    assert summary["operations"][1:] == [
+        {
+            "service": service,
+            "operation": method,
+            "ok": False,
+            "error_code": "DeadlineExceeded",
+            "duration_ms": 0,
+        }
+        for service, method, _, _ in EXPECTED[1:]
+    ]
+
+
 def test_client_creation_failure_does_not_skip_later_calls(clients, caplog):
     def factory(service):
         if service == "iam":
@@ -196,8 +234,8 @@ def test_entry_point_configures_clients(monkeypatch, clients, region):
     for invocation in factory.call_args_list:
         assert invocation.kwargs["region_name"] == result["region"]
         config = invocation.kwargs["config"]
-        assert (config.connect_timeout, config.read_timeout) == (3, 10)
-        assert config.retries == {"max_attempts": 3, "mode": "standard"}
+        assert (config.connect_timeout, config.read_timeout) == (2, 3)
+        assert config.retries == {"max_attempts": 2, "mode": "standard"}
 
 
 @pytest.mark.parametrize(
@@ -212,6 +250,8 @@ def test_entry_point_configures_clients(monkeypatch, clients, region):
         ("log_retention_days", 0),
         ("log_retention_days", -1),
         ("log_retention_days", 1.5),
+        ("log_retention_days", 2),
+        ("log_retention_days", 31),
     ],
 )
 def test_rejects_invalid_settings(tmp_path, name, value):
@@ -312,6 +352,10 @@ def test_function_and_schedule_wiring():
         "depends_on",
         "[aws_iam_role_policy.normal_activity, aws_cloudwatch_log_group.normal_activity]",
     )
+    invoke = activity("aws_lambda_function_event_invoke_config")
+    setting(invoke, "function_name", "aws_lambda_function.normal_activity[0].function_name")
+    setting(invoke, "maximum_retry_attempts", "0")
+    setting(invoke, "maximum_event_age_in_seconds", "60")
     rule = activity("aws_cloudwatch_event_rule", scheduled=True)
     setting(rule, "name", '"${var.normal_activity_function_name}-schedule"')
     setting(rule, "schedule_expression", "var.normal_activity_schedule_expression")

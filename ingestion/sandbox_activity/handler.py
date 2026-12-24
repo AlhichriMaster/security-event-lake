@@ -29,9 +29,9 @@ OPERATIONS = (
 )
 
 DEFAULT_CONFIG = Config(
-    connect_timeout=3,
-    read_timeout=10,
-    retries={"max_attempts": 3, "mode": "standard"},
+    connect_timeout=2,
+    read_timeout=3,
+    retries={"max_attempts": 2, "mode": "standard"},
 )
 
 
@@ -62,17 +62,23 @@ def run_activity(
     *,
     region: str = "us-east-1",
     client_factory: Callable[[str], Any] | None = None,
+    remaining_ms: Callable[[], int] | None = None,
     monotonic: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
-    """Attempt every operation and report failures only after emitting the summary."""
+    """Account for every operation and report failures only after emitting the summary."""
     started = monotonic()
     if client_factory is None:
         client_factory = partial(boto3.client, region_name=region, config=DEFAULT_CONFIG)
     client = cache(client_factory)
     results = []
     for service, operation, kwargs, _ in OPERATIONS:
-        before = monotonic()
         result = {"service": service, "operation": operation, "ok": True}
+        if remaining_ms is not None and remaining_ms() <= 3_000:
+            result.update(ok=False, error_code="DeadlineExceeded", duration_ms=0)
+            results.append(result)
+            continue
+
+        before = monotonic()
         try:
             getattr(client(service), operation)(**kwargs)
         except Exception as exc:
@@ -97,4 +103,7 @@ def run_activity(
 
 
 def lambda_handler(event: dict[str, Any] | None, context: Any) -> dict[str, Any]:
-    return run_activity(region=os.environ.get("AWS_REGION", "us-east-1"))
+    return run_activity(
+        region=os.environ.get("AWS_REGION", "us-east-1"),
+        remaining_ms=getattr(context, "get_remaining_time_in_millis", None),
+    )

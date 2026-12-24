@@ -56,6 +56,14 @@ resource "aws_lambda_function" "normal_activity" {
   depends_on                     = [aws_iam_role_policy.normal_activity, aws_cloudwatch_log_group.normal_activity]
 }
 
+# Replaying failed batches can trip the discovery_burst denied-call threshold.
+resource "aws_lambda_function_event_invoke_config" "normal_activity" {
+  count                        = var.normal_activity_enabled ? 1 : 0
+  function_name                = aws_lambda_function.normal_activity[0].function_name
+  maximum_retry_attempts       = 0
+  maximum_event_age_in_seconds = 60
+}
+
 resource "aws_cloudwatch_event_rule" "normal_activity_schedule" {
   count               = var.normal_activity_enabled && var.normal_activity_schedule_enabled ? 1 : 0
   name                = "${var.normal_activity_function_name}-schedule"

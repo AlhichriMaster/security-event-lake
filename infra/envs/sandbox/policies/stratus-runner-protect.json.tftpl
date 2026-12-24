@@ -13,6 +13,21 @@
         "arn:aws:iam::${sandbox_account_id}:role/${normal_activity_role_name}",
         "arn:aws:iam::${sandbox_account_id}:oidc-provider/token.actions.githubusercontent.com"
       ]
+    },
+    {
+      "Sid": "ProtectNormalActivity",
+      "Effect": "Deny",
+      "Action": [
+        "lambda:Update*", "lambda:Delete*", "lambda:Put*", "lambda:AddPermission", "lambda:RemovePermission",
+        "events:Delete*", "events:Disable*", "events:Put*", "events:Remove*",
+        "logs:Delete*", "logs:Put*"
+      ],
+      "Resource": [
+        "arn:aws:lambda:${region}:${sandbox_account_id}:function:${normal_activity_role_name}",
+        "arn:aws:events:${region}:${sandbox_account_id}:rule/${normal_activity_role_name}-schedule",
+        "arn:aws:logs:${region}:${sandbox_account_id}:log-group:/aws/lambda/${normal_activity_role_name}",
+        "arn:aws:logs:${region}:${sandbox_account_id}:log-group:/aws/lambda/${normal_activity_role_name}:*"
+      ]
     }
   ]
 }

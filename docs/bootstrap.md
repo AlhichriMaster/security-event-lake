@@ -156,7 +156,9 @@ job completion. Athena rule tests and `dbt build` arrive later.
 
 ## Running Stratus Red Team
 
-After the management protections and `security-live` stack are in place, initialise, review and apply `infra/envs/sandbox` with `make init ENV=sandbox`, `make plan ENV=sandbox`, then `make apply ENV=sandbox`. GuardDuty membership for `sandbox` is managed from `security-live` (`aws_guardduty_member.sandbox`); this stack creates the runner role, and the normal-activity Lambda comes later.
+After the management protections and `security-live` stack are in place, initialise, review and apply `infra/envs/sandbox` with `make init ENV=sandbox`, `make plan ENV=sandbox`, then `make apply ENV=sandbox`. GuardDuty membership for `sandbox` is managed from `security-live` (`aws_guardduty_member.sandbox`). The sandbox stack creates the Stratus runner role and a normal-activity Lambda that makes read-only calls to generate baseline CloudTrail events.
+
+EventBridge invokes the Lambda on `rate(15 minutes)` by default. Set `normal_activity_schedule_enabled = false` to remove the schedule while keeping the function available for manual runs. The Terraform outputs `normal_activity_function_name`, `normal_activity_role_arn` and `normal_activity_schedule_rule_name` identify the function, execution role and schedule. The schedule output is null when scheduling is disabled.
 
 Add this profile to your local `~/.aws/config` (not this repo), using the `stratus_runner_role_arn` output for `role_arn`:
 
@@ -180,7 +182,7 @@ AWS_PROFILE=sec-stratus-runner stratus cleanup <technique>
 AWS_PROFILE=sec-stratus-runner stratus status
 ```
 
-Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner, IAM Identity Center roles and SAML provider, and the sandbox CI plan role and GitHub OIDC provider from direct IAM changes.
+Run `stratus cleanup <technique>` after each run, including failed runs, then use `stratus status` to confirm nothing is left warm or detonated. `stratus cleanup --all` cleans up everything; use the runner profile for cleanup and status too. Check AWS Budgets afterwards for leftover resource costs ([plan risk table](plan.md#11-risks)). The runner has AdministratorAccess for techniques that create and destroy resources; the sandbox account and organization SCPs are its limits, with an inline deny protecting the runner, IAM Identity Center roles and SAML provider, and the sandbox CI plan role and GitHub OIDC provider from direct IAM changes. The deny also protects the IAM snapshot read role and the normal-activity execution role, function, schedule and logs.
 
 ## Enabling GuardDuty (Week 3)
 

@@ -100,7 +100,7 @@ security-event-lake/
 │   ├── modules/platform/      # budgets, Athena workgroups, KMS, run_log, OIDC roles
 │   ├── modules/sec_lake/      # parameterised by env: buckets, EventBridge, SQS, Lambdas, state machines, DynamoDB, SNS, Glue
 │   └── envs/{bootstrap-state,management,security-live,security-replay,sandbox}/
-├── ingestion/{normaliser,iam_snapshot,geoip_refresh}/
+├── ingestion/{normaliser,iam_snapshot,geoip_refresh,sandbox_activity}/
 ├── tools/{synthetic_logins,capture,replay}/      # write only to the replay env
 ├── transform/                 # dbt: geo_ranges, dim_principal, obs_* tables, enrichment views, metrics
 ├── detections/
