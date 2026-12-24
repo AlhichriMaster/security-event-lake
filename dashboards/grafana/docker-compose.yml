@@ -1,0 +1,24 @@
+services:
+  grafana:
+    image: grafana/grafana:11.4.0
+    # UID 472 (HOME=/usr/share/grafana) needs read access to ~/.aws.
+    # For 0600 files, match the host UID (e.g. user: "1000:") or mount a
+    # reader profile accessible to 472. Refresh SSO on the host before startup.
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      GF_INSTALL_PLUGINS: grafana-athena-datasource
+      AWS_PROFILE: ${AWS_PROFILE:-default}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      SEC_LAKE_ATHENA_WORKGROUP: ${SEC_LAKE_ATHENA_WORKGROUP:-sec-live-reader}
+      SEC_LAKE_OUTPUT_LOCATION: ${SEC_LAKE_OUTPUT_LOCATION:-}
+      SEC_LAKE_CURATED_DB: ${SEC_LAKE_CURATED_DB:-sec_live_curated}
+      SEC_LAKE_STAGED_DB: ${SEC_LAKE_STAGED_DB:-sec_live_staged}
+      SEC_LAKE_OPS_DB: ${SEC_LAKE_OPS_DB:-sec_live_ops}
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+      - ${HOME}/.aws:/usr/share/grafana/.aws:ro

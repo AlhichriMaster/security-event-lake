@@ -1,8 +1,9 @@
-# Normaliser landing data dictionary
+# Security Event Lake Data Dictionary
 
-Issue #15; code complete, not deployed. The normaliser owns external landing files
-and their receipts/rejects in `<prefix>_<env>_landing`. The cycle owns staged
-Iceberg tables (#16); this change creates none of those staged tables.
+The normaliser writes landing files, receipts and rejects to the external
+tables in `<prefix>_<env>_landing`. The cycle merges events into staged Iceberg
+tables. Daily dbt maintains dimensions and observations. DynamoDB owns alert
+state and the cycle publishes its Iceberg projections.
 
 The three event tables contain only flat snake_case scalar columns. The OCSF
 paths below describe their semantic mapping; these files are not nested OCSF
@@ -272,10 +273,7 @@ Both `security-live` (live org trail, `data_origin = "live"`) and
 `security-replay` (no trail, `data_origin = "capture"`) use `sec_lake` and expose
 `landing_database_name`. The module's `data_origin` variable defaults to `live` and
 accepts `live`, `capture`, `synthetic` or `import`. No synthetic or capture data is
-sent to live. The frozen normaliser IAM policy
-still reads only cloudtrail/*: D5 must add guardduty/* read scope alongside the
-GuardDuty export and EventBridge configuration before live GuardDuty processing.
-Those D5 resources are not part of this issue.
+sent to live. Both native export paths feed the normaliser via EventBridge and SQS.
 
 ## Offline proofs
 
@@ -305,11 +303,11 @@ Terraform owns the Iceberg v2 tables under
 `day(event_time)`. The merge Lambda owns their data and uses the platform writer
 workgroup. Both `security-live` and `security-replay` enable these resources;
 the five-minute schedule is enabled only in `security-live`.
-Reserved concurrency is one on `merge` (and one on `project`), serializing
+Reserved concurrency is one each on `merge`, `project`, and `maintain`, serializing
 invocations per environment. Before deploying `security-live` or `security-replay`,
 the host must check `aws lambda get-account-settings` and ensure the account's
 Lambda concurrency quota leaves at least 10 unreserved after those reservations
-(at least 14 when both stacks share the security account). #17's cycle guard
+(at least 16 when both stacks share the security account). #17's cycle guard
 remains the real writer fence.
 
 | Table | Natural key |
@@ -607,7 +605,9 @@ retracted and new ones created. Occurrences of a rule deleted from the repo, and
 anchors older than the horizon, are left untouched. A conditional-write conflict
 fails the step; the next cycle repeats it.
 
-### Rules shipped (#21)
+### Rules shipped
+
+All eight [rule definitions](../detections/rules/) use version 1.
 
 | Rule | Occurrence | Severity | Dedup |
 | --- | --- | --- | --- |
@@ -817,7 +817,7 @@ Shared column definitions live in `ingestion/iam_snapshot/schema.json`.
 | `data_origin` | `string` | `DATA_ORIGIN` env var | `live`, `capture`, `synthetic`, or `import`. |
 | `principal_count` | `int` | Emitted principal count for the account | Non-null on `account_snapshot`; null on `principal`. |
 | `principal_key` | `string` | User/role ARN or `root:<account_id>` | Matches normaliser `principal_key`; null on `account_snapshot`. |
-| `principal_arn` | `string` | Full IAM ARN (`arn:aws:iam::<acct>:root` for Root) | Null on `account_snapshot`. |
+| `principal_arn` | `string` | Full IAM ARN (`<partition-qualified IAM root ARN>` for Root) | Null on `account_snapshot`. |
 | `principal_id` | `string` | `UserId`, `RoleId`, or `account_id` (Root) | Null on `account_snapshot`. |
 | `principal_type` | `string` | `IAMUser`, `IAMRole`, or `Root` | Null on `account_snapshot`. |
 | `principal_name` | `string` | `UserName`, `RoleName`, or `root` | Null on `account_snapshot`. |
@@ -945,17 +945,13 @@ partitions of `curated.geo_ranges` on `ip_bucket_16` equality and
 live `staged.*` tables, every newly arrived IPv4 event is enriched in the cycle
 it appears without rebuilding `geo_ranges`. Per decision D6, IPv6, null, or
 non-IP `src_ip` values are skipped cleanly with null `geo_country`, `geo_city`,
-`geo_lat`, `geo_lon`, `asn`, `asn_org`, and `geo_version`. Note: when Week 4
-location rules begin querying `v_authentication` / `v_api_activity` during
-cycles, grant `detect` read access (`glue:GetTable` on `${curated_database}`
-views and `geo_ranges`, plus `s3:GetObject`/`ListBucket` on
-`warehouse/${curated_database}/geo_ranges_data/*`) in `detect.json.tftpl`.
+`geo_lat`, `geo_lon`, `asn`, `asn_org`, and `geo_version`.
 
 ## Synthetic login generator (`security-replay` only, #28)
 
 `tools/synthetic_logins/` generates CloudTrail v1.09 `ConsoleLogin` objects
 (`eventSource = signin.amazonaws.com`, `eventName = ConsoleLogin`, account
-`111111111111`, disjoint RFC 5737 / RFC 3849 documentation IPs, covering both
+`<synthetic-account>`, disjoint RFC 5737 / RFC 3849 documentation IPs, covering both
 `IAMUser` and `AssumedRole` identities plus `HIDDEN_DUE_TO_SECURITY_REASONS`)
 for impossible-travel and brute-force burst scenarios from `docs/plan.md` 7.4
 and 8.2. Optional `SEED_GEO=1` seeds non-overlapping RFC 5737 geography (`New York`
@@ -1079,3 +1075,29 @@ dimensions are tracked independently with non-null keys. Unique key:
 - `pipeline/detect.py:baseline_ready()` fails closed on missing or malformed `obs_built_through`
   or when `obs_build_status` is not `'ready'` (or absent), and skips `requires_baseline: true`
   rules with a `baseline_gated` ops SNS notification when `obs_built_through < slot_date - 1 day`.
+
+## Owner-scoped Iceberg maintenance
+
+The [maintenance table lists](../pipeline/maintain.py) keep Athena `OPTIMIZE`
+and `VACUUM` with the job that maintains each table. The hourly
+`cycle_maintain` step covers staged `api_activity`, `authentication`,
+`detection_finding`, curated `detections` and `alerts`, and ops `run_log`.
+Daily `dbt_maintain` covers `dim_principal`, `geo_ranges`,
+`obs_principal_operation_daily` and `obs_key_location_daily`.
+A time budget can defer work to a later run. Inspect `step`, `started_at`,
+`status` and `duration_ms` in `run_log` for the audit trail.
+
+## Sandbox normal activity
+
+The [sandbox Lambda](../ingestion/sandbox_activity/handler.py) makes routine
+read-only API calls every 15 minutes by default. The organization trail
+delivers them as ordinary live `api_activity` rows. Readiness checks for
+recent activity from the sandbox execution role.
+
+## Operational CLIs
+
+| Make target | Inputs and output |
+| --- | --- |
+| `readiness` | With `ENV=security-live`, checks rule execution, observations, daily dbt, schedules, sandbox events, alarms and DLQ. Save JSON with `OUT` for the measurement start. |
+| `evaluate-live` | Supply `ENV` and `START` or `READINESS_FILE`, optionally `END`. Reports latency samples, alerts, baseline confidence and costs. `MARKDOWN=1` selects readable output. |
+| `grafana-config` | Reads Terraform outputs for `ENV` and writes reader settings to the ignored Grafana `.env`. Override the profile with `PROFILE` and path with `OUT`. |

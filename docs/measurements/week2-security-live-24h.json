@@ -133,7 +133,7 @@
     "projected_monthly_transitions_observed": 104371,
     "projected_monthly_transitions_steady_288_per_day": 104371,
     "sampled_executions": 50,
-    "state_machine_arn": "arn:aws:states:us-east-1:395850919392:stateMachine:sec-live-cycle",
+    "state_machine_arn": "[redacted]",
     "transitions_all": {
       "count": 50,
       "max": 13,

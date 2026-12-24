@@ -1,89 +1,125 @@
-# Security event lake
+# Security Event Lake
 
-A detection pipeline that turns AWS CloudTrail and GuardDuty data into deduplicated, tested alerts within about 15 minutes. The data is normalised to OCSF, stored in Apache Iceberg on S3, and queried with Athena.
+## Problem
 
-> Work in progress (Weeks 1–4 complete, live in `security-live` and `security-replay`; 7-day live measurement running since `2026-12-24T05:13:03Z`). The full design is in [`docs/plan.md`](docs/plan.md); this README will expand to the full section 1 layout once Week 5 live measurements and docs are complete.
+AWS audit events arrive late, out of order and sometimes twice. A security team needs one actionable alert per incident, even when new evidence changes the severity or invalidates an earlier conclusion.
 
-## Status
+## Architecture
 
-- [x] **Week 1 — Foundations**: multi-account bootstrap, `management` stack (SCPs, CloudTrail delegation, GitHub OIDC roles), `platform` module (KMS, Athena workgroups, `run_log`, Budgets), raw bucket + organization trail + EventBridge -> SQS landing, Athena/Stratus spikes, and fixture inventory
-- [x] **Week 2 — One rule end to end**: normaliser receipts/rejects, staging `MERGE` + blocking checks, 5-minute Step Functions cycle with Guard + skip logic, `detect`/`reconcile` (`logging_tampering` rule on DuckDB + Athena), alert grouping/dedup + SNS email notifications, Iceberg `detections`/`alerts` projection, `security-replay` deployment + capture/replay harness, `moto` + DuckDB crash-and-recovery harness (`tests/test_crash_recovery.py`), and first live cost/duration measurements
-- [x] **Week 3 — Authentication rules & enrichment**: GuardDuty delegation + S3 export, IAM inventory snapshot + SCD2 `dim_principal`, MaxMind GeoLite2 refresh + `/16` `geo_ranges` + `v_authentication`/`v_api_activity` enrichment views, replay-only synthetic logins generator, rules (`root_account_use`, `brute_force_burst` with late-success escalation, `impossible_travel`), daily `dbt` container Lambda + Step Functions job, local Airflow DAG, and `dbt-ci` workflow
-- [x] **Week 4 — Baseline & correlation rules**: touched-day `obs_principal_operation_daily` and `obs_key_location_daily` baselines with staleness gating, remaining rules (`unusual_api_call`, `discovery_burst`, `key_used_from_new_place`, `guardduty_correlation`), Stratus capture set + replay assertions, real-AWS recovery suite (including orphaned-query fence), owner-scoped Iceberg `OPTIMIZE`/`VACUUM` maintenance + before/after measurements, `sandbox` normal-activity Lambda, `geo_ranges` partition pruning + `make readiness`, and live measurement started (`T0 = 2026-12-24T05:13:03Z`, 8/8 rules live)
-- [ ] **Week 5 — Measure & document**: 7-day live evaluation, Grafana dashboards, clean `security-replay` rebuild test, ADRs, and final gate documentation
+![Account boundaries and the path from CloudTrail to alerts](docs/architecture.svg)
 
-### Week 2 live snapshot (`security-live`, 24 h)
+The organization trail and GuardDuty export to S3. EventBridge and SQS deliver object notifications to a Lambda normaliser. Every five minutes Step Functions drives staging, detection and notification. Daily dbt builds enrichment and baseline tables. A separate deployment handles replay.
 
-Measured with `make measure ENV=security-live HOURS=24` (raw report in [`docs/measurements/week2-security-live-24h.json`](docs/measurements/week2-security-live-24h.json), full breakdown and comparison in [`docs/plan.md`](docs/plan.md#93-cost)):
+## Demo
 
-- **Active cycle latency**: p50 **38.0 s**, p95 **49.0 s**, max **60.0 s** across 287 active cycles (`merge` accounts for ~74% of cycle time; 0 failures).
-- **Athena writer (`sec-live-writer`)**: 5,317 statements/day (1.04 MiB/query mean; 51.94 GiB/day billed at the 10 MiB minimum) -> **$7.61/mo** projected (within the $3–9/mo estimate).
-- **Step Functions (`sec-live-cycle`)**: 288 executions/day at 12.08 mean transitions -> **$2.51/mo** with 4,000/mo free tier (**$2.61/mo** without, shared account-wide).
+![Five slides covering rules, readiness, live samples, compaction and Grafana](docs/demo.gif)
 
-### Week 4 live readiness & maintenance (`security-live`)
+The [renderer](tools/render_demo_gif.py) requires Pillow and regular and bold DejaVu Sans fonts (`fonts-dejavu-core` on Debian/Ubuntu). Run `uv run --with pillow python tools/render_demo_gif.py` or, if the system Python has Pillow, `/usr/bin/python3 tools/render_demo_gif.py`. The measurements below provide a text equivalent.
 
-- **Iceberg maintenance** ([`docs/measurements/week4-maintenance-before-after.json`](docs/measurements/week4-maintenance-before-after.json), `make maintain-measure ENV=security-live`):
-  - `api_activity`: **2,939 -> 11** data files (**-99.6%**)
-  - `run_log`: **5,902 -> 13** data files (**-99.8%**); `run_log_7d_summary`: **-94.1%** scan bytes (`650,878 -> 38,258`) and **-77.1%** engine time (`3,310 -> 758 ms`)
-- **Live measurement start (`T0 = 2026-12-24T05:13:03Z`)** ([`docs/measurements/week4-live-readiness.json`](docs/measurements/week4-live-readiness.json), `make readiness ENV=security-live`):
-  - **8/8 detection rules** actively evaluating (`skipped_rules: []`, `missing_rules: []`)
-  - `obs_built_through = 2026-12-23` (`obs_build_status = ready`)
-  - `daily_dbt` succeeded (`geo_ranges` partition-pruned to `ingest_date=2026-12-23`, **~805 MiB** dimensions scan vs >5 GiB pre-deploy failure)
-  - **13/13** CloudWatch alarms `OK`, DLQ `0/0`, all live and `sandbox` normal-activity schedules `ENABLED` (36 `sec-sandbox-normal-activity` events observed in `sec_live_staged.api_activity`)
+## Data model
+
+| Layer | Contents and ownership |
+| --- | --- |
+| Bronze | Native exports, IAM snapshots and GeoIP archives in S3. The normaliser writes flat, OCSF-mapped landing events with receipts and rejects. |
+| Silver | The cycle merges natural keys into Iceberg `api_activity`, `authentication` and `detection_finding`. |
+| Gold | dbt maintains principal history, GeoIP ranges, enriched views and daily observations. The cycle projects `detections` and `alerts` for Athena. |
+| Operational state | DynamoDB holds authoritative occurrences, alert groups, notification state and progress markers. Iceberg `run_log` records job steps. |
+
+See the [data dictionary](docs/data-dictionary.md) for field semantics and [data sources](docs/data-sources.md) for provenance, terms and refresh schedules.
+
+## The hard part and how we solved it
+
+A late login between A and C changes which journeys were consecutive. A late success after a burst of failures can turn a medium alert into a critical one. Both cases require revisiting previous decisions.
+
+| [Rule](detections/rules/) | Condition |
+| --- | --- |
+| `brute_force_burst` | 10 failed console logins in 5 minutes by IP or known user. A matching success within 30 minutes escalates the alert. |
+| `discovery_burst` | 30 distinct discovery operations or 20 access denials per principal in 10 minutes. |
+| `guardduty_correlation` | Sensitive call with the same account and access key within the finding activity interval extended one hour on either side. |
+| `impossible_travel` | Consecutive successful logins within 24 hours, at least 500 km apart and over 900 km/h, including simultaneous distant logins. |
+| `key_used_from_new_place` | Long-term key used from a new country or ASN, tested independently against the prior 30 days. |
+| `logging_tampering` | Attempts to disable or narrow logging or delete a detector, including denied attempts. |
+| `root_account_use` | Root API or console activity outside the operation allow-list. |
+| `unusual_api_call` | Principal uses a service operation absent from the preceding 30 days. |
+
+1. [Recompute each eligible rule](docs/adr/0001-recomputation-over-watermarks.md) over 24 hours of anchors with rule-specific context. Update or retract occurrences by stable ID.
+2. [Merge overlapping arrival hours](docs/adr/0002-time-window-staging-merge.md) with two hours of overlap. Deduplicate source keys before inserting missing rows, so retries are idempotent.
+3. [Store state in DynamoDB](docs/adr/0003-dynamodb-state-iceberg-projections.md) and project revisions into Iceberg. Pending delivery survives a crash.
+4. [Fence writers](docs/adr/0004-single-writer-per-iceberg-table.md) by checking running executions and outstanding Athena queries. Each owner compacts its own tables.
+5. [Isolate replay](docs/adr/0005-environments-accounts-and-raw-layout.md) with separate storage, state, roles and topics.
+
+The [fixture harness](detections/README.md) exercises the same rules in DuckDB and Athena. [Property tests](tests/test_alerts.py) check idempotence and escalation. The [crash harness](tests/test_crash_recovery.py) interrupts cycle steps, and the [replay suite](tools/recovery/) tests recovery on AWS.
+
+## Measured results
+
+**Skipped by owner decision** — the seven-day live measurement wait (#43) and the clean-clone `security-replay` bootstrap re-test (#45). The following snapshots and smoke tests provide partial evidence. They establish neither a seven-day latency percentile nor a clean rebuild.
+
+### Week 2 · [24-hour snapshot](docs/measurements/week2-security-live-24h.json)
+
+| Sample | Observation | Monthly projection |
+| --- | --- | --- |
+| Active cycles, n=287 | p50 38.0 s, p95 49.0 s, max 60.0 s | — |
+| `sec-live-writer` | 5,317 statements in 24 h | $7.61 |
+| `sec-live-cycle` | 288 runs in 24 h, 12.08 mean transitions across 50 sampled executions | $2.51 with free tier, $2.61 without |
+
+### Week 4 · [Iceberg maintenance](docs/measurements/week4-maintenance-before-after.json) and partition pruning
+
+| Measurement | Before | After |
+| --- | --- | --- |
+| `api_activity` data files | 2,939 | 11 (−99.6%) |
+| `run_log` data files | 5,902 | 13 (−99.8%) |
+| `run_log_7d_summary` scan | 650,878 bytes | 38,258 bytes (−94.1%) |
+| Same query, engine time | 3,310 ms | 758 ms (−77.1%) |
+| Daily dbt, one run each (operator-recorded live run) | Exceeded 5 GiB scan cap, failed in 303.21 s | `geo_ranges` read `ingest_date=2026-12-23`, built 4,323,361 rows in 24.53 s. Total dimensions scan 844,168,489 bytes (~805 MiB). |
+
+The file counts compare two snapshots across multiple maintenance passes. The query ran once per snapshot. Its seven-day lookback describes the query, not the observation period. The final `run_log` vacuum was deferred.
+
+At [readiness](docs/measurements/week4-live-readiness.json) (`T0 = 2026-12-24T05:13:03.975131+00:00`), 8/8 rules ran with none skipped, `obs_built_through = 2026-12-23` and `daily_dbt` succeeded. All 13/13 alarms were OK, DLQ visible/in-flight counts were 0/0, all four live schedules and `sec-sandbox-normal-activity-schedule` were enabled, and `sec_live_staged.api_activity` contained 36 recent sandbox events.
+
+### Week 4 · `make evaluate-live` smoke tests (operator-recorded live runs)
+
+The recent window ran from `2026-12-23T00:00:00Z` to `2026-12-24T05:53:29Z` (29.89 h). The separate post-T0 sample covered 0.72 h.
+
+| Window and sample | Result |
+| --- | --- |
+| Recent source delay, n=200 matches | p50 211 s, p95 301 s, max 308 s, 0/61 unresolved |
+| Recent staging delay, n=292 | p50 514 s, p95 637 s, max 695 s, 0 late (0.0%) |
+| Recent `unusual_api_call` baseline | 277/277 low confidence (100.0%). All fired at 05:10:53 UTC as observations caught up. This pre-T0 backlog inflated pipeline delay. |
+| Recent Athena cost | $0.52 actual → $12.50/month projected (writer $12.17, dbt $0.19, reader $0.14). Step Functions projected $2.61/month before free tier. |
+| Post-T0 source delay, n=50 | p50 261 s, p95 262 s, 0/4 unresolved |
+| Post-T0 active cycles, n=8 | 8/8 succeeded, p50 52.3 s, p95 65.5 s |
+| Post-T0 `discovery_burst`, **n=1** | 439 s staging + 67.8 s pipeline = **506.8 s** to SNS acceptance (8.4 min, within the 15 min target for this alert). |
+
+## Tradeoffs
+
+### Amazon Security Lake comparison
+
+[Amazon Security Lake](https://docs.aws.amazon.com/security-lake/latest/userguide/source-management.html) manages collection and OCSF Parquet conversion for supported sources. This project owns ingestion and uses flat OCSF-mapped fields, which adds schema and maintenance work. Its focus is the detection lifecycle, including late evidence, retractions and recovery. Recomputing windows spends Athena scans to simplify retries.
+
+### Seven deliberate limits
+
+1. The 24-hour detection horizon requires manual evaluation for older anchors.
+2. IPv6 addresses are not geolocated.
+3. Impossible travel ignores pairs under 500 km because GeoIP city estimates can be imprecise.
+4. GuardDuty correlation needs an exact access-key match.
+5. Novelty means new among facts known while the event was inside the horizon.
+6. Notifications are at least once. A retry can duplicate an email.
+7. The flaws.cloud backfill remains a stretch goal.
+
+### What next
+
+Collect seven continuous days after baseline warm-up, review alerts by rule and confidence, and report on-time and all-live latency separately. Rebuild replay from a clean clone and record the prerequisites and elapsed time.
 
 ## Getting started
 
-1. Follow [`docs/bootstrap.md`](docs/bootstrap.md): accounts, access, budget, day-1 trail, state bucket.
-2. `uv sync` then `make check` runs everything CI runs.
-3. `make plan ENV=<management|security-live|security-replay|sandbox>`, then `make apply ENV=…`.
+Run `uv sync` and `uv run pytest` locally. For AWS, follow [bootstrap](docs/bootstrap.md) and check Lambda concurrency before deployment. Each stack reserves concurrency 1 on `merge`, `project` and `maintain`, so both stacks together need at least 16 concurrent executions to reserve six and leave ten unreserved. Use `make help` for operator commands and `make readiness ENV=security-live` for a deployed environment.
 
-Before deploying `security-live` or `security-replay`, the host must check
-`aws lambda get-account-settings`: both `merge` and `project` reserve 1
-concurrent execution per environment (4 reserved in total when both stacks
-share the security account), so the account's Lambda concurrency quota must
-be at least 14 to leave 10 unreserved. The cycle Guard provides the writer fence.
+### Grafana dashboards
 
-The five-minute standard Step Functions cycle is implemented for `security-live`
-and `security-replay`, with a slot-naming starter, Guard, merge, skip logic and
-forward-only success markers. Guard fences old writer queries and exits successfully
-when busy. Retries preserve Guard's admission decision and do not duplicate cycle
-audits. The 20-minute no-success alarm watches MarkSuccess's `CycleSucceeded` metric,
-so busy exits cannot hide a stalled cycle.
-Use `make cycle ENV=<security-live|security-replay>` for a manual cycle run, `make dbt-daily ENV=<security-live|security-replay>` for the daily dbt job (dimensions, enrichment views, touched-day baselines, and dbt-owned maintenance), `make maintain ENV=<security-live|security-replay>` / `make maintain-measure ENV=<security-live|security-replay>` for owner-scoped Iceberg maintenance, `make readiness ENV=security-live` to verify live measurement preconditions, `make recovery` for the real-AWS recovery suite in `security-replay`, and `make measure ENV=<security-live|security-replay> [HOURS=24]` to inspect `run_log` durations, Athena bytes scanned, and Step Functions transitions; the five-minute
-schedule is enabled only in `security-live`, `make capture` reads `security-live`
-raw CloudTrail logs (and `sandbox` outputs), `make replay` and `make synthetic-logins` write only to
-`security-replay`, and `make iam-snapshot` / `make geoip-refresh` invoke the live enrichment refresh Lambdas.
-In `sandbox`, a scheduled normal-activity Lambda (`sec-sandbox-normal-activity-schedule`, every 15 minutes) generates low-volume read-only API calls for realistic live baselines.
-See the [cycle state and audit contract](docs/data-dictionary.md#cycle-state-and-audit-rows-17). The `moto` + DuckDB harness (`tests/test_crash_recovery.py`) verifies convergence and at-least-once notification bounds after kills at every cycle step.
+Follow the [local setup](dashboards/grafana/README.md) with a reader profile. Open Alerts, Principal Timeline, Login Map, Detection Latency and Pipeline Health share one Athena datasource.
 
-Detect and Reconcile run every rule over the last 24 hours on each full cycle
-and make the stored occurrences match: new ones are created, changed ones
-updated, and ones no longer produced are retracted. To add a rule, put
-`detections/rules/<id>.yaml` and `detections/sql/<id>.sql` side by side (see
-[detections/README.md](detections/README.md)); CI validates the YAML against
-`detections/rule.schema.json` and renders the SQL. See the
-[occurrence contract](docs/data-dictionary.md#detection-occurrences-18).
-Occurrences are grouped into alerts by dedup key and the rule's suppression
-window, and alerts are emailed through SNS at least once per severity increase;
-`make alert-close`/`make alert-ack` change an alert's status (see
-[alerts](docs/data-dictionary.md#alerts-and-notifications-19)). Every change to
-an occurrence or alert is projected into the Iceberg tables `detections` and
-`alerts` by an idempotent `MERGE` each cycle, for Athena and Grafana (see
-[projection](docs/data-dictionary.md#projection-iceberg-detections-and-alerts-20)).
+### Repository layout and docs
 
-## Layout
-
-| Path | Contents |
-| --- | --- |
-| `infra/` | Terraform: `modules/platform` (reusable), `modules/sec_lake`, one root module per environment |
-| `ingestion/` | normaliser, IAM snapshot, GeoIP refresh and `sandbox` normal-activity Lambdas |
-| `pipeline/` | the 5-minute cycle, maintenance and daily dbt orchestration steps |
-| `detections/` | rule YAML, SQL and fixtures (8 rules) |
-| `transform/` | dbt models (`dim_principal`, `geo_ranges`, enrichment views, `obs_*` baselines) |
-| `tools/` | host CLIs (`merge`, `cycle`, `alerts`, `project`, `measure`, `maintain`, `readiness`, `dbt_daily`, `iam_snapshot`, `geoip_refresh`), `capture`, `replay`, `recovery`, `synthetic_logins`, fixture and Athena harnesses |
-| `orchestration/` | Step Functions definitions and the local Airflow DAG |
-| `docs/` | plan, bootstrap, data dictionary, fixture inventory, measurements, ADRs, data sources, reviews |
-
-## Test data
-
-Rule fixtures combine Splunk Attack Data (referenced by pinned commit, not committed), our sanitised Stratus captures and synthetic scenarios. The [fixture inventory](docs/fixture-inventory.md) records source evidence and lists where synthetic data fills gaps. Synthetic scenarios run only in the replay environment or CI. Each rule's eight fixture cases run on DuckDB in `make check` and on real Athena with `make rules-athena` (see [detections/README.md](detections/README.md#harnesses)); `make dbt-ci` runs `dbt build` against a throwaway Glue database on Athena.
+- [Infrastructure](infra/), [ingestion](ingestion/), [cycle](pipeline/) and [orchestration](orchestration/)
+- [Rules](detections/), [dbt models](transform/models/), [operator tools](tools/) and [tests](tests/)
+- [ADRs](docs/adr/README.md), [build plan](docs/plan.md), [gate checklist](docs/gate-checklist.md), [fixture inventory](docs/fixture-inventory.md) and [captures](captures/README.md)

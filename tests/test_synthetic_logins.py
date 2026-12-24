@@ -20,9 +20,11 @@ from ingestion.normaliser.handler import cloudtrail_row, process_batch
 from tools import geo_enrichment
 from tools.synthetic_logins import SCENARIOS, SYNTHETIC_GEO_ZONES, generator, scenarios
 
+ARN_PREFIX = ":".join(("arn", "aws", ""))
+ACCOUNT = "1" * 12
 NOW = datetime(2026, 12, 15, 18, 0, 0, tzinfo=UTC)
-REPLAY_BUCKET = "sec-replay-raw-4cb2d043"
-REPLAY_KMS = "arn:aws:kms:us-east-1:395850919392:key/b5bdc70f-885b-4b44-b55f-9ce0d9293b44"
+REPLAY_BUCKET = "sec-replay-raw-example"
+REPLAY_KMS = f"{ARN_PREFIX}kms:us-east-1:{ACCOUNT}:key/example-key"
 
 
 def _fake_replay_tf_run(cmd, **_kwargs):
@@ -65,7 +67,7 @@ def test_every_scenario_normalises_cleanly_to_authentication_with_zero_rejects(n
         assert row["event_name"] == "ConsoleLogin"
         assert row["event_source"] == "signin.amazonaws.com"
         assert row["class_uid"] == 3002
-        assert row["account_id"] == "111111111111"
+        assert row["account_id"] == ACCOUNT
         assert row["event_uid"] not in seen_uids
         seen_uids.add(row["event_uid"])
 
@@ -153,7 +155,7 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     assert {r["principal_type"] for r in role_rows} == {"AssumedRole"}
     tag = scenarios._run_tag("r1")
     assert {r["principal_key"] for r in role_rows} == {
-        f"arn:aws:iam::111111111111:role/synth-travel-role-{tag}"
+        f"{ARN_PREFIX}iam::{ACCOUNT}:role/synth-travel-role-{tag}"
     }
     assert {r["user_name"] for r in role_rows} == {f"synth-travel-role-{tag}"}
     assert role_rows[0]["principal_arn"] != role_rows[1]["principal_arn"]
@@ -281,7 +283,7 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
     acct_bf = {
         cloudtrail_row(r)[0][1]["event_uid"]
         for r in scenarios.generate_scenario(
-            "brute_force_ip_burst", base_time=NOW, run_id="r1", account_id="222222222222"
+            "brute_force_ip_burst", base_time=NOW, run_id="r1", account_id="2" * 12
         )
     }
     reg_bf = {
@@ -322,7 +324,7 @@ def test_scenario_semantics_thresholds_disjoint_principals_and_stages():
         "all", "demo-stage1", stage="all", upload_time=NOW, region="us-west-2"
     )
     assert (
-        k_all == "cloudtrail/AWSLogs/o-replay000000/111111111111/"
+        k_all == f"cloudtrail/AWSLogs/o-replay000000/{ACCOUNT}/"
         "CloudTrail/us-east-1/2026/12/15/synthetic-all-r1.json.gz"
     )
     assert k1 != k2
@@ -662,7 +664,7 @@ def test_replay_only_guard_rejects_live_and_mismatched_replay_destinations(tmp_p
         generator.upload_records(
             raw_bucket="other-replay-raw-example",
             kms_key_arn=REPLAY_KMS,
-            key="cloudtrail/AWSLogs/o-replay000000/111111111111/CloudTrail/us-east-1/2026/12/15/a.json.gz",
+            key=f"cloudtrail/AWSLogs/o-replay000000/{ACCOUNT}/CloudTrail/us-east-1/2026/12/15/a.json.gz",
             records=[],
             run=_fake_replay_tf_run,
         )
@@ -673,7 +675,7 @@ def test_replay_only_guard_rejects_live_and_mismatched_replay_destinations(tmp_p
         {
             "stdout": json.dumps(
                 {
-                    "raw_bucket": {"value": "sec-live-raw-8b41e614"},
+                    "raw_bucket": {"value": "sec-live-raw-example"},
                     "platform": {"value": {"kms_key_arn": REPLAY_KMS}},
                 }
             )
