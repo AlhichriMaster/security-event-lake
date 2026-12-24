@@ -70,13 +70,13 @@ The [fixture harness](detections/README.md) exercises the same rules in DuckDB a
 | `run_log` data files | 5,902 | 13 (−99.8%) |
 | `run_log_7d_summary` scan | 650,878 bytes | 38,258 bytes (−94.1%) |
 | Same query, engine time | 3,310 ms | 758 ms (−77.1%) |
-| Daily dbt, one run each (run log 37) | Exceeded 5 GiB scan cap, failed in 303.21 s | `geo_ranges` read `ingest_date=2026-12-23`, built 4,323,361 rows in 24.53 s. Total dimensions scan 844,168,489 bytes (~805 MiB). |
+| Daily dbt, one run each (operator-recorded live run) | Exceeded 5 GiB scan cap, failed in 303.21 s | `geo_ranges` read `ingest_date=2026-12-23`, built 4,323,361 rows in 24.53 s. Total dimensions scan 844,168,489 bytes (~805 MiB). |
 
 The file counts compare two snapshots across multiple maintenance passes. The query ran once per snapshot. Its seven-day lookback describes the query, not the observation period. The final `run_log` vacuum was deferred.
 
 At [readiness](docs/measurements/week4-live-readiness.json) (`T0 = 2026-12-24T05:13:03.975131+00:00`), 8/8 rules ran with none skipped, `obs_built_through = 2026-12-23` and `daily_dbt` succeeded. All 13/13 alarms were OK, DLQ visible/in-flight counts were 0/0, all four live schedules and `sec-sandbox-normal-activity-schedule` were enabled, and `sec_live_staged.api_activity` contained 36 recent sandbox events.
 
-### Week 4 · `make evaluate-live` smoke tests (run log 38)
+### Week 4 · `make evaluate-live` smoke tests (operator-recorded live runs)
 
 The recent window ran from `2026-12-23T00:00:00Z` to `2026-12-24T05:53:29Z` (29.89 h). The separate post-T0 sample covered 0.72 h.
 
@@ -112,7 +112,7 @@ Collect seven continuous days after baseline warm-up, review alerts by rule and 
 
 ## Getting started
 
-Run `uv sync` and `uv run pytest` locally. For AWS, follow [bootstrap](docs/bootstrap.md) and check Lambda concurrency before deployment. Both stacks together need at least 14 concurrent executions to reserve four and leave ten unreserved. Use `make help` for operator commands and `make readiness ENV=security-live` for a deployed environment.
+Run `uv sync` and `uv run pytest` locally. For AWS, follow [bootstrap](docs/bootstrap.md) and check Lambda concurrency before deployment. Each stack reserves concurrency 1 on `merge`, `project` and `maintain`, so both stacks together need at least 16 concurrent executions to reserve six and leave ten unreserved. Use `make help` for operator commands and `make readiness ENV=security-live` for a deployed environment.
 
 ### Grafana dashboards
 
